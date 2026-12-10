@@ -1,0 +1,12 @@
+# The versions this kit was tested with (Talha's server, 2026-12-07). Studio > Backup > "Download installers"
+# writes a fresh copy from the running server. The base installer installs exactly this UmbrelOS.
+LOCK_MADE="2026-12-07 from vmi3767056"
+UMBREL_VERSION="2.0.1"
+UMBREL_IMAGE="dockurr/umbrel@sha256:e06387aabc65f72e947017924b351039064601701f361a887d0d11d73d1209d6"
+# Umbrel apps to install, in this order (the tunnel first: everything else is reached through it)
+UMBREL_APPS="cloudflared nextcloud onlyoffice-nextcloud immich"
+# App versions at the time (Umbrel's App Store installs its current version; the installer reports differences)
+APP_VERSIONS="cloudflared=2026.11.2 howlesh-foto-scale=0.2.6 immich=v3.4.2 nextcloud=35.0.3 onlyoffice-nextcloud=10.0.0-patch.1"
+KIT_VERSION_MADE="2.0"
+# Docker on the server the kit was tested on (kit 2.29: the update guard compares it)
+DOCKER_VERSION="29.10.1"

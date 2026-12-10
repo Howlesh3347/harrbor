@@ -1,0 +1,546 @@
+/* Harrbor Studio — Immich Extras (Gigapixel Cloud Upscale + Original-Res Stack Comparison Slider) */
+
+.hb-immich-dock {
+  position: fixed;
+  top: 72px;
+  right: 18px;
+  z-index: 9500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hb-immich-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 20, 26, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f3f4f8;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.hb-immich-btn:hover {
+  background: rgba(34, 38, 52, 0.96);
+  border-color: rgba(173, 203, 250, 0.55);
+}
+
+.hb-immich-btn:active {
+  transform: scale(0.97);
+}
+
+.hb-immich-btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.hb-immich-btn-primary {
+  background: rgba(66, 80, 175, 0.92);
+  border-color: rgba(173, 203, 250, 0.45);
+}
+
+.hb-immich-btn-primary:hover {
+  background: rgba(82, 99, 212, 0.98);
+}
+
+.hb-immich-select-dock {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Modal */
+.hb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 7, 10, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.hb-modal {
+  width: min(440px, 100%);
+  background: #16181f;
+  color: #f3f4f8;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  padding: 20px 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.hb-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.hb-modal-title {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.hb-icon-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f8;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hb-icon-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.hb-worker-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  margin: 6px 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.hb-worker-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5b952;
+  flex: none;
+}
+
+.hb-worker-badge.is-online {
+  border-color: rgba(110, 231, 160, 0.35);
+  background: rgba(110, 231, 160, 0.1);
+  color: #a9f5c8;
+}
+
+.hb-worker-badge.is-online .hb-worker-dot {
+  background: #4ade80;
+}
+
+.hb-field {
+  display: block;
+  margin-bottom: 13px;
+}
+
+.hb-field-label {
+  display: block;
+  font-size: 12.5px;
+  color: #aab0c0;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+
+.hb-select {
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0e1015;
+  color: #f3f4f8;
+  font-size: 14px;
+}
+
+.hb-scale-group {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.hb-scale-btn {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0e1015;
+  color: #d6dae6;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hb-scale-btn.is-active {
+  background: #4250af;
+  border-color: #9bb4ff;
+  color: #ffffff;
+}
+
+.hb-modal-note {
+  font-size: 12px;
+  color: #8f96a8;
+  margin: 8px 0 14px;
+  line-height: 1.45;
+}
+
+.hb-modal-err {
+  font-size: 12.5px;
+  color: #ff9c9c;
+  margin-bottom: 10px;
+}
+
+.hb-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.hb-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f8;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hb-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.hb-btn-accent {
+  background: #4250af;
+  border-color: #7c93ec;
+}
+
+.hb-btn-accent:hover {
+  background: #5161cf;
+}
+
+.hb-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Floating Queue Pill */
+.hb-queue-pill {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 9600;
+  width: min(360px, calc(100vw - 24px));
+  background: rgba(20, 22, 29, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f3f4f8;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+
+.hb-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hb-queue-list {
+  max-height: 240px;
+  overflow: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hb-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 13px;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.hb-queue-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.hb-queue-status {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #c5cbe0;
+  white-space: nowrap;
+}
+
+.hb-queue-status.is-done {
+  background: rgba(74, 222, 128, 0.16);
+  color: #9bf3b7;
+}
+
+.hb-queue-status.is-failed {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+}
+
+/* Stack Comparison Slider Overlay */
+.hb-cmp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  background: #08090c;
+  color: #f3f4f8;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hb-cmp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: rgba(16, 18, 24, 0.96);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  z-index: 3;
+}
+
+.hb-cmp-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hb-cmp-side select {
+  max-width: 210px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0e1015;
+  color: #f3f4f8;
+  font-size: 12.5px;
+}
+
+.hb-cmp-meta {
+  font-size: 11.5px;
+  color: #9ba3b8;
+  white-space: nowrap;
+}
+
+.hb-cmp-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.hb-cmp-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef0f7;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hb-cmp-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.hb-cmp-viewport {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: ew-resize;
+}
+
+.hb-cmp-viewport.is-zoomed {
+  cursor: grab;
+}
+
+.hb-cmp-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.hb-cmp-stage {
+  position: relative;
+  transform-origin: center center;
+  will-change: transform;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.hb-cmp-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  display: block;
+}
+
+.hb-cmp-left {
+  clip-path: inset(0 calc(100% - var(--hb-split, 50%)) 0 0);
+}
+
+.hb-cmp-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--hb-split, 50%);
+  width: 2px;
+  transform: translateX(-1px);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.hb-cmp-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(20, 22, 29, 0.92);
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.hb-cmp-tag {
+  position: absolute;
+  bottom: 14px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(12, 13, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+  color: #e6e9f2;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.hb-cmp-tag-l { left: 14px; }
+.hb-cmp-tag-r { right: 14px; }
+
+.hb-cmp-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(8, 9, 12, 0.72);
+  font-size: 13.5px;
+  color: #c9d1e4;
+  z-index: 4;
+}
+
+.hb-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #9bb4ff;
+  animation: hb-spin 0.8s linear infinite;
+}
+
+@keyframes hb-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 700px) {
+  .hb-immich-dock {
+    top: auto;
+    bottom: 70px;
+    right: 12px;
+  }
+  .hb-cmp-side select {
+    max-width: 135px;
+  }
+}
+
+.hb-range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hb-range-row input[type="range"] {
+  flex: 1;
+  accent-color: #6b7df2;
+}
+.hb-range-val {
+  min-width: 34px;
+  text-align: right;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #dbe2ff;
+}
+.hb-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #d6dae6;
+  margin-bottom: 10px;
+  cursor: pointer;
+}

@@ -1,0 +1,34 @@
+# Build & runtime artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.exe
+*.apk
+*.msi
+*.zip
+*.xpi
+node_modules/
+build/
+dist/
+venv/
+.venv/
+.gradle/
+setup-windows/out/
+harrbor/*/build/
+harrbor/*/dist/
+
+# Secrets & server-specific runtime state
+*.db
+*.sqlite*
+.env
+.env.*
+server-kit.conf
+saved-settings.conf
+studio-data/
+cloudflare-ready/
+router-secret
+settings.json
+config.json
+!foto-scale/app/extension/config.json
+!euro-office-helpers/plugins/*/config.json
+*.log

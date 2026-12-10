@@ -1,0 +1,40 @@
+/* Harrbor: an app window, not a browser.
+   On Windows the tab strip also holds the minimise, maximise and close buttons and the drag area, so it stays,
+   emptied of tabs, as a slim translucent bar that slides down when the pointer touches the top edge of the window
+   (a 5 px invisible strip) and slides away again a moment after the pointer leaves. Drag it to move the window,
+   double-click it to maximise; Windows 11's snap layouts appear when you hover the maximise button. */
+#nav-bar, #PersonalToolbar, #sidebar-box, #sidebar-main, #sidebar-splitter { visibility: collapse !important; }
+
+#navigator-toolbox {
+  position: fixed !important;
+  top: 0; left: 0; right: 0;
+  z-index: 2147483647 !important;
+  border: none !important;
+  background: rgba(16, 12, 24, 0.5) !important;
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  transform: translateY(calc(-100% + 5px));
+  transition: transform 0.18s ease 0.35s, opacity 0.18s ease 0.35s;
+}
+#navigator-toolbox:hover, #navigator-toolbox:focus-within {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+
+#TabsToolbar { min-height: 30px !important; background: transparent !important; color: rgba(255, 255, 255, 0.85) !important; }
+#TabsToolbar .toolbar-items { -moz-window-dragging: drag; }
+#TabsToolbar-customization-target > * { visibility: collapse !important; }
+#TabsToolbar-customization-target { -moz-window-dragging: drag; }
+#TabsToolbar-customization-target::before {
+  content: "Harrbor";
+  align-self: center;
+  padding-inline-start: 12px;
+  font: 12px system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+  -moz-window-dragging: drag;
+}
+.titlebar-buttonbox-container { -moz-window-dragging: no-drag; }
+.titlebar-button { padding: 7px 16px !important; }

@@ -1,0 +1,29 @@
+{
+  "name": "Auto Sync Content Controls",
+  "nameLocale": { "en": "Auto Sync Content Controls" },
+  "guid": "asc.{8A3F2C10-5B7E-4D21-9C64-1E0F7A2B9D35}",
+  "version": "2.37.0",
+  "variations": [
+    {
+      "description": "Keeps all content controls that share a tag in sync. Edit one and the others update.",
+      "descriptionLocale": { "en": "Keeps all content controls that share a tag in sync. Edit one and the others update." },
+      "url": "index.html",
+      "icons": ["icon.png"],
+      "isViewer": false,
+      "EditorsSupport": ["word"],
+      "isVisual": false,
+      "isModal": false,
+      "isInsideMode": false,
+      "isSystem": true,
+      "initDataType": "none",
+      "initData": "",
+      "buttons": [],
+      "events": [
+        "onDocumentContentReady",
+        "onChangeContentControl",
+        "onBlurContentControl",
+        "onTargetPositionChanged"
+      ]
+    }
+  ]
+}

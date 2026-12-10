@@ -1,0 +1,52 @@
+// Harrbor for Android: a thin shell around the Gecko engine (GeckoView, bundled in the app).
+// Values in @...@ are filled in by harrbor/build.sh on the server; nothing here is secret except the
+// keystore password, which only exists in the build folder on the server.
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.harrbor'
+    compileSdk @COMPILE_SDK@
+    compileSdkMinor @COMPILE_SDK_MINOR@
+
+    defaultConfig {
+        applicationId 'app.harrbor'
+        minSdk 26
+        targetSdk @TARGET_SDK@
+        versionCode @BUILD@
+        versionName '@VERSION@'
+        buildConfigField 'String', 'DASHBOARD', '"@DASH@"'
+        buildConfigField 'String', 'HOSTS', '"@HOSTS@"'
+        buildConfigField 'String', 'FEED', '"@FEED@"'
+        buildConfigField 'String', 'ENGINE', '"@ENGINE@"'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            storeFile file('/keys/android.jks')
+            storePassword '@PASS@'
+            keyAlias 'harrbor'
+            keyPassword '@PASS@'
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+            // 64-bit phones only (about 60 MB smaller than shipping every chip type)
+            excludes += ['lib/armeabi-v7a/**', 'lib/x86/**', 'lib/x86_64/**']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'org.mozilla.geckoview:geckoview:@GECKO@'
+}
