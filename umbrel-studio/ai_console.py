@@ -36,7 +36,7 @@ import tempfile
 import threading
 import time
 
-VERSION = "2.37.2"
+VERSION = "2.37.3"
 STATE_DIR = os.environ.get("AI_CONSOLE_STATE", "/var/lib/umbrel-studio/ai-console")
 STATE = os.path.join(STATE_DIR, "state.json")
 LOG = os.path.join(STATE_DIR, "activity.log")

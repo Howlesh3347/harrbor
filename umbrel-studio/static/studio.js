@@ -547,7 +547,7 @@
       window.WebSocket = Watched;
     }
   } catch (e) {}
-  var VERSION = "2.37.2";
+  var VERSION = "2.37.3";
   var API = "/studio/api";
   var CACHE_KEY = "umbrel-studio-config";
   var DOCK_RE = /\/assets\/dock\/dock-([a-z0-9-]+)\.(webp|png|jpe?g|svg)/i;
@@ -624,9 +624,9 @@
   function clampNum(v, lo, hi, dflt) { v = +v; return isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 2) / 2)) : dflt; }
   // Umbrel's own values (read from its stylesheet), used as the starting point and for Restore
   var LOOKS = {
-    dock:    { title: "Dock", sub: "The bar at the bottom of the screen, or the dock button and dial.", tint: 5, blur: 4.5 },
-    windows: { title: "App windows", sub: "Settings, App Store and other windows.", tint: 70, blur: 40 },
-    menus:   { title: "Menus and pop-ups", sub: "Context menus, search, dialogs and notifications.", tint: 40, blur: 20 }
+    dock:    { title: "Dock", sub: "Bottom bar, dock button, and app dial", tint: 5, blur: 4.5 },
+    windows: { title: "App windows", sub: "Settings, App Store, and app frames", tint: 70, blur: 40 },
+    menus:   { title: "Menus and pop-ups", sub: "Context menus, search, dialogs, and notifications", tint: 40, blur: 20 }
   };
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function normalize(c) {
@@ -1440,16 +1440,16 @@
   var NATIVE_ROWS = [
     { id: "appearance", style: "sheet", side: false, after: "Wallpaper", title: "Appearance", desc: "Wallpapers, themes, transparency, icons, dock and layout", tabs: ["visuals", "layout"],
       icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7H16c3.1 0 5.6-2.5 5.6-5.6C21.9 6 17.5 2 12 2z"/></svg>' },
-    { id: "appaddr", style: "sheet", side: true, after: ["umbrelOS*", "Software update"], title: "Harrbor Apps (Desktop / Android)", desc: "Build, update and download the Windows and Android apps of your dashboard", tabs: ["apps"],
+    { id: "appaddr", style: "sheet", side: true, after: ["umbrelOS*", "Software update"], title: "Harrbor Apps (Desktop / Android)", desc: "Build, update, and download the Windows and Android clients", tabs: ["apps"],
       icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>' },
-    { id: "offsite", style: "sheet", after: "Backups", pill: "More backups", title: "Harrbor backups", desc: "Studio backups, restore points and rebuilding on a new server", tabs: ["backup"],
+    { id: "offsite", style: "sheet", after: "Backups", pill: "More backups", title: "Harrbor backups", desc: "Studio backups, restore points, and server recovery", tabs: ["backup"],
       icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.5 12a3.5 3.5 0 0 0 .5 7z"/><path d="M12 12v6M9.5 15.5 12 18l2.5-2.5"/></svg>' },
-    { id: "kitupdate", style: "dialog", after: ["Software update", "umbrelOS*"], pill: "All updates", title: "All updates", desc: "Kit version, what changed, and saved versions to go back to", tabs: ["updates"],
+    { id: "kitupdate", style: "dialog", after: ["Software update", "umbrelOS*"], pill: "All updates", title: "All updates", desc: "System updates, changelog, and version rollback", tabs: ["updates"],
       icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>' },
-    { id: "speed", style: "dialog", after: "Advanced settings", title: "Speed and diagnostics", desc: "Opening apps, animations, notifications, network test, troubleshooting and Harrbor classic", tabs: ["optimize"],
+    { id: "speed", style: "dialog", after: "Advanced settings", title: "Speed and diagnostics", desc: "App launch, animations, notifications, network diagnostics, and classic view", tabs: ["optimize"],
       icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>' }
 ,
-    { id: "classic", classic: true, hidden: true, after: "Support", title: "Harrbor classic", desc: "Every Harrbor setting in one window, as before", tabs: [],
+    { id: "classic", classic: true, hidden: true, after: "Support", title: "Harrbor classic", desc: "All Harrbor settings in a single view", tabs: [],
       icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>' }
   ];
   // kit 2.25: Umbrel's settings that do nothing on a VPS (no Wi-Fi, drives, Thunderbolt; SMB and Tor not wanted) are
@@ -5916,9 +5916,9 @@
       document.body.appendChild(ta); ta.select();
       var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
       ta.remove();
-      say(status, ok ? "Report copied. Paste it into your chat with Claude." : "Could not copy by itself: select the report text and copy it.", !ok);
+      say(status, ok ? "Report copied to clipboard." : "Could not copy by itself: select the report text and copy it.", !ok);
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { say(status, "Report copied. Paste it into your chat with Claude."); }, fallback);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { say(status, "Report copied to clipboard."); }, fallback);
     else fallback();
   }
   // kit 2.18.4: Studio's own confirm and text boxes. The browser's confirm() and prompt() do nothing inside the
@@ -6089,7 +6089,7 @@
       box.appendChild(el("div", { class: "studio-label", text: "Log" }));
       box.appendChild(el("pre", { class: "studio-upd-log", text: (j.log || "").trim().split("\n").slice(-40).join("\n") }));
       if (j.share) box.appendChild(el("div", { class: "studio-actions" }, [
-        el("button", { type: "button", class: "studio-btn studio-btn-gold", text: "Copy report for Claude", onclick: function () { copyText(j.share, status); } }),
+        el("button", { type: "button", class: "studio-btn studio-btn-gold", text: "Copy diagnostic report", onclick: function () { copyText(j.share, status); } }),
         el("span", { class: "studio-sub", text: "What was done, what changed, the server's health and the log. No passwords or tokens." })
       ]));
     }).catch(function (err) { box.textContent = "Could not load: " + err.message; });
@@ -6425,13 +6425,13 @@
       use: "Double-click it on Windows, type the new server's IP and root password, and follow the Setup wizard.", tab: "backup" },
     { name: "Kit update", file: "server-kit-<version>.zip",
       what: "A newer version of Umbrel Studio, the app router and the installers. Not a backup.",
-      get: "Provided in the chat with Claude.", use: "Updates > Install kit file. A restore point is saved first.", tab: "updates" },
+      get: "Upload a release package.", use: "Updates > Install kit file. A restore point is saved first.", tab: "updates" },
     { name: "Restore points", file: "Stored on the server",
       what: "Previous versions of UmbrelOS and the installed kit, saved before each update. Does not include app data.",
       get: "Created before each update, or with Backup > Create restore point.", use: "Backup > Restore points > Restore.", tab: "restore" },
     { name: "Update report", file: "Copied text",
       what: "What an update changed, with its log. Contains no secrets.",
-      get: "Updates > Update history > Details > Copy report.", use: "Send it to Claude if something looks wrong.", tab: "updates" },
+      get: "Updates > Update history > Details > Copy report.", use: "Export a diagnostic report for troubleshooting.", tab: "updates" },
     { name: "Contabo snapshot", file: "Stored by Contabo",
       what: "A copy of the whole server disk, including app data and Ubuntu. The only way to undo app and Ubuntu updates.",
       get: "Contabo panel > VPS > Snapshots.", use: "Contabo panel > VPS > Snapshots > Restore." }
@@ -6660,7 +6660,7 @@
     };
     card.appendChild(opt("mcp", "AI agents get root tools", "Run commands and edit any file on the server through this connection"));
     // kit 2.33: one document that explains the whole setup to any AI (made fresh, no passwords or keys)
-    card.appendChild(umRow("Guide for any AI", "One document that explains this whole setup (servers, Studio, kit, Harrbor, backups, rules). Give it to any AI first. No passwords or keys in it.",
+    card.appendChild(umRow("Guide for any AI", "Export a sanitized architecture and system overview for AI assistants (excludes secrets)",
       umPill("Download", function () { aiGuideDownload(status); }, "studio-ai-guide")));
     card.appendChild(opt("terminal", "Terminal opens the server's shell", "Umbrel's Terminal becomes a root shell on the server itself"));
     // 3. PIN, commands, activity
@@ -6998,7 +6998,7 @@
     var blob = new Blob([ndReport()], { type: "text/plain" }), a = el("a", { href: URL.createObjectURL(blob),
       download: "network-diagnostics-" + location.host + "-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".txt", style: "display:none" });
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    say(status, "Log downloaded (" + ND.rounds.length + " rounds). Send that file to Claude.");
+    say(status, "Log downloaded (" + ND.rounds.length + " rounds).");
   }
   function ndPaint() {
     var box = ND.box; if (!box || !box.isConnected) return;
@@ -7018,7 +7018,7 @@
       el("div", {}, [el("div", { class: "studio-label", text: "Test the connection" }),
         el("div", { class: "studio-sub", text: "Checks each step from this device to the server (Cloudflare, dashboard, apps, speed, server load) and logs the results here." })]),
       el("button", { type: "button", class: "studio-btn", disabled: ND.busy || ND.running ? "disabled" : null, text: ND.busy && !ND.running ? "Testing..." : "Test once",
-        onclick: function () { say(status, "Testing (about 15 seconds)..."); ndRound().then(function () { say(status, "Done. Download the log to send it to Claude."); }); } })]));
+        onclick: function () { say(status, "Testing (about 15 seconds)..."); ndRound().then(function () { say(status, "Diagnostics complete. Download the log to review."); }); } })]));
     box.appendChild(el("div", { class: "studio-look-head studio-nd-keep" }, [
       el("div", {}, [el("div", { class: "studio-label", text: "Keep testing" }), el("div", { class: "studio-sub studio-nd-clock", text: ndClockText() })]),
       toggle(ND.running, "Keep testing", function (on) { if (on) { ndStart(); say(status, "Testing on repeat. Keep this tab open; it carries on with Studio closed."); } else ndStop("Stopped. The log is kept."); })]));
@@ -7080,7 +7080,7 @@
   }
   function renderNetDiag(body, status) {
     body.appendChild(el("div", { class: "studio-section-head" }, [el("div", {}, [el("div", { class: "studio-h", text: "Network diagnostics" }),
-      el("div", { class: "studio-sub", text: "When the dashboard or an app is slow: run it on that device, then send Claude the log." })])]));
+      el("div", { class: "studio-sub", text: "Run network diagnostics on this device and export a log." })])]));
     var box = el("div", { class: "studio-look studio-nd" });
     body.appendChild(box);
     ND.box = box; ND.status = status;
@@ -7111,7 +7111,7 @@
     // kit 2.25: safe mode, where you look when something breaks
     body.appendChild(el("div", { class: "studio-row", "data-part": "classic" }, [
       el("div", {}, [el("div", { class: "studio-label", text: "Harrbor classic" }),
-        el("div", { class: "studio-sub", text: "Every Harrbor setting in one window, as before. Use it if an Umbrel update ever hides Harrbor's rows in Settings." })]),
+        el("div", { class: "studio-sub", text: "All Harrbor settings in a single view (fallback if Umbrel Settings changes)." })]),
       el("button", { type: "button", class: "studio-btn", text: "Open", onclick: function () { openStudio("visuals", null); } })]));
     body.appendChild(el("div", { class: "studio-sub studio-tip", text: "If the dashboard misbehaves, open " + location.host + "/?studio=off to load it without Harrbor in that browser (/?studio=on brings it back)." }));
   }

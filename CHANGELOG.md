@@ -4,6 +4,9 @@ Newest first. Add a line for every change, and run `tools/set-version.py <versio
 Each heading is `## <version> — <date> — <short description>`: Studio's Updates tab shows that description
 for every kit installed (history and saved versions), so keep it short.
 
+## 2.37.3 — 2026-12-11 — UI copy polish across Studio, Foto Scale, Immich, Worker & Android
+- **Neutral, product-grade UI copy (`studio.js`, `foto-scale`, `immich-extras.js`, `worker.py`, `ShareActivity.java`):** Removed personal assistant references and internal jargon in Studio Settings, diagnostics, and update dialogs; removed the obsolete Topaz-Web tab and MP downscaler settings from Foto Scale UI; updated Windows worker tray mode label to `Automatic` / `Assisted`.
+
 ## 2.37.2 — 2026-12-11 — Gigapixel Worker transparent icon, startup modes & queue-gated start
 - **Windows Gigapixel Worker (`gigapixel-worker/worker.py`, `install-windows.ps1`):** Fixed dark/black corners on tray icon via antialiased 256->64 RGBA transparency; added `run_mode` dropdown (`system_startup`, `harrbor_startup`, `foto_scale_only`) synced with Foto Scale and `harrbor-worker://` URI handler; worker now starts only when the upscale queue is non-empty (`--if-queued`) and exits cleanly once idle.
 - **Foto Scale & Harrbor Desktop (`foto-scale/`, `harrbor/windows-chromium/main.js`):** Added `worker_run_mode` dropdown in Settings, **Start PC Worker** button on Queue, `GET /api/ext/worker/pending-count`, and `harrbor_startup` launch hook in Harrbor Desktop (`main.js`).

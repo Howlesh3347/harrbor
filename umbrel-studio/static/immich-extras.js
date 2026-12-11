@@ -227,7 +227,7 @@
           el("span", { class: "hb-field-label", text: "Scale Factor" }),
           scaleWrap
         ]),
-        el("p", { class: "hb-modal-note", text: "Upscaled files are saved as WebP (q90) and stacked on top of the original in Immich." }),
+        el("p", { class: "hb-modal-note", text: "Saved as WebP (q90) and stacked on top of the original." }),
         errBox,
         el("div", { class: "hb-modal-actions" }, [
           el("button", { class: "hb-btn", text: "Cancel", onclick: close }),
@@ -244,8 +244,8 @@
       state.lastWorkerOnline = !!cfg.worker_online;
       badge.className = "hb-worker-badge" + (cfg.worker_online ? " is-online" : "");
       badge.lastChild.textContent = cfg.worker_online
-        ? "PC Gigapixel Worker: Online (ready now)"
-        : "PC Gigapixel Worker: Offline (will queue and run automatically when online)";
+        ? "PC Worker online"
+        : "PC Worker offline — queued for next sync";
       modelSel.textContent = "";
       (cfg.models || ["Wonder 4"]).forEach(function (m) {
         modelSel.appendChild(el("option", { value: m, text: m }));
@@ -314,7 +314,7 @@
         ]),
         el("div", { class: "hb-worker-badge is-online" }, [
           el("span", { class: "hb-worker-dot" }),
-          el("span", { text: "Runs directly on your server — no PC required" })
+          el("span", { text: "Processed on server" })
         ]),
         el("label", { class: "hb-field" }, [
           el("span", { class: "hb-field-label", text: "WebP Quality (90 recommended)" }),
@@ -324,7 +324,7 @@
           stackChk,
           el("span", { text: "Stack compressed WebP on top of original" })
         ]),
-        el("p", { class: "hb-modal-note", text: "Converts large PNG/JPEG images to WebP without changing resolution." }),
+        el("p", { class: "hb-modal-note", text: "Converts to WebP at original resolution." }),
         errBox,
         el("div", { class: "hb-modal-actions" }, [
           el("button", { class: "hb-btn", text: "Cancel", onclick: close }),

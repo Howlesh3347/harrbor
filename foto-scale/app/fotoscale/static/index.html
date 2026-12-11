@@ -13,7 +13,6 @@
   <nav class="fs-tabs" role="tablist">
     <button class="fs-tab is-on" data-tab="queue" role="tab">Queue</button>
     <button class="fs-tab" data-tab="add" role="tab">Add</button>
-    <button class="fs-tab" data-tab="topaz" role="tab">Topaz</button>
     <button class="fs-tab" data-tab="settings" role="tab">Settings</button>
     <button class="fs-tab" data-tab="devices" role="tab">Devices</button>
   </nav>
@@ -25,24 +24,24 @@
   <section class="fs-pane is-on" data-pane="queue">
     <div class="fs-counts" data-testid="counts"></div>
     <div class="fs-row fs-row-end"><button class="fs-btn" data-testid="pause"></button></div>
-    <div class="fs-upscale-head"><span class="fs-pill" data-testid="worker-badge">PC Worker: checking…</span><a class="fs-btn fs-btn-sm" data-testid="worker-start-btn" href="harrbor-worker://start">Start PC Worker</a></div>
+    <div class="fs-upscale-head"><span class="fs-pill" data-testid="worker-badge">PC Worker: Checking…</span><a class="fs-btn fs-btn-sm" data-testid="worker-start-btn" href="harrbor-worker://start">Start PC Worker</a></div>
     <div class="fs-jobs" data-testid="upscale-jobs"></div>
     <div class="fs-jobs" data-testid="jobs"></div>
-    <p class="fs-empty" data-testid="empty" hidden>Nothing yet. Send a picture from your browser or phone, or use Add.</p>
+    <p class="fs-empty" data-testid="empty" hidden>Queue is empty.</p>
   </section>
 
   <section class="fs-pane" data-pane="add">
     <div class="fs-card">
-      <h2>Add a picture</h2>
-      <div class="fs-drop" data-testid="drop"><input type="file" accept="image/*" data-testid="file" multiple><span>Drop pictures here or click to choose</span></div>
-      <label class="fs-label">Or a link to a picture or post
+      <h2>Add image</h2>
+      <div class="fs-drop" data-testid="drop"><input type="file" accept="image/*" data-testid="file" multiple><span>Drop images here or click to browse</span></div>
+      <label class="fs-label">Image or post URL
         <input class="fs-input" data-testid="link" type="url" placeholder="https://pbs.twimg.com/media/... or https://i.pximg.net/...">
       </label>
       <div class="fs-grid2">
-        <label class="fs-label">What to do
+        <label class="fs-label">Action
           <select class="fs-input" data-testid="mode"><option value="send" selected>Send to Immich</option><option value="process">Send to Immich &amp; Queue Gigapixel (Wonder 4 · 6x)</option></select>
         </label>
-        <label class="fs-label">Where
+        <label class="fs-label">Album
           <select class="fs-input" data-testid="album"><option value="">Library (no album)</option></select>
         </label>
       </div>
@@ -51,56 +50,26 @@
     </div>
   </section>
 
-  <section class="fs-pane" data-pane="topaz">
-    <div class="fs-card">
-      <h2>Topaz</h2>
-      <p class="fs-status" data-testid="topaz-status">Not checked yet.</p>
-      <div class="fs-row"><button class="fs-btn" data-testid="topaz-check">Check sign-in</button><a class="fs-btn" data-testid="topaz-view" href="/vnc/" target="_blank" rel="noopener">Open Topaz browser to sign in</a></div>
-      <p class="fs-hint" data-testid="signin-hint">"Open Topaz browser" shows the browser Foto Scale uses, in a new tab. Sign in to Topaz there once; Foto Scale stays signed in. Then press Check sign-in.</p>
-      <div class="fs-grid2">
-        <label class="fs-label">Model
-          <select class="fs-input" data-testid="family"></select>
-        </label>
-        <label class="fs-label">Version
-          <select class="fs-input" data-testid="model"></select>
-        </label>
-      </div>
-      <div class="fs-row"><button class="fs-btn" data-testid="refresh-models">Read models from Topaz</button></div>
-      <label class="fs-label">Pictures in Topaz at once
-        <div class="fs-slider"><input type="range" min="1" max="4" step="1" data-key="max_in_flight" data-testid="inflight"><span class="fs-val"></span></div>
-      </label>
-      <p class="fs-hint">Each picture is its own Topaz run with its own scale (2x, 4x or 6x), and is downloaded as soon as it finishes.</p>
-    </div>
-  </section>
-
   <section class="fs-pane" data-pane="settings">
     <div class="fs-card">
       <h2>Immich</h2>
-      <label class="fs-label">Address<input class="fs-input" data-key="immich_url" data-testid="immich-url"></label>
+      <label class="fs-label">Server URL<input class="fs-input" data-key="immich_url" data-testid="immich-url"></label>
       <label class="fs-label">API key<input class="fs-input" data-key="immich_key" data-testid="immich-key" type="password" autocomplete="off"></label>
       <div class="fs-row"><button class="fs-btn" data-testid="immich-test">Test connection</button><span class="fs-msg" data-testid="immich-msg"></span></div>
     </div>
     <div class="fs-card">
-      <h2>Pictures</h2>
-      <div class="fs-grid2">
-        <label class="fs-label">Downscaler<select class="fs-input" data-key="downscaler" data-testid="downscaler"></select></label>
-        <label class="fs-label">Finished format<select class="fs-input" data-key="output_format" data-testid="output-format">
-          <option value="webp">WebP for everything</option><option value="match">Match the original (JPG stays JPG)</option></select></label>
-      </div>
+      <h2>Output &amp; worker</h2>
+      <label class="fs-label">Finished format<select class="fs-input" data-key="output_format" data-testid="output-format">
+        <option value="webp">WebP (all uploads)</option><option value="match">Match original (JPEG stays JPEG)</option></select></label>
       <label class="fs-label">WebP quality<div class="fs-slider"><input type="range" min="50" max="100" step="1" data-key="webp_quality" data-testid="webp-q"><span class="fs-val"></span></div></label>
-      <label class="fs-label">jpegli strength (JPG only)<div class="fs-slider"><input type="range" min="0.5" max="3" step="0.1" data-key="jpegli_distance"><span class="fs-val"></span></div></label>
-      <div class="fs-grid3">
-        <label class="fs-label">Skip Topaz from (MP)<input class="fs-input" type="number" step="0.5" data-key="min_mp"></label>
-        <label class="fs-label">Aim for (MP)<input class="fs-input" type="number" step="0.5" data-key="target_mp"></label>
-        <label class="fs-label">Never above (MP)<input class="fs-input" type="number" step="0.5" data-key="max_mp"></label>
-      </div>
-      <label class="fs-check"><input type="checkbox" data-key="stack_original" data-testid="stack"> Stack the original under the finished picture</label>
-      <label class="fs-label">Tag group in Immich<input class="fs-input" data-key="tag_root"></label>
-      <label class="fs-label">When to run the PC Gigapixel Worker
+      <label class="fs-label">jpegli strength (JPEG only)<div class="fs-slider"><input type="range" min="0.5" max="3" step="0.1" data-key="jpegli_distance"><span class="fs-val"></span></div></label>
+      <label class="fs-check"><input type="checkbox" data-key="stack_original" data-testid="stack"> Stack processed image on top of original</label>
+      <label class="fs-label">Immich tag root<input class="fs-input" data-key="tag_root"></label>
+      <label class="fs-label">PC Gigapixel Worker
         <select class="fs-input" data-key="worker_run_mode" data-testid="worker-run-mode">
-          <option value="system_startup">Run on system startup (only when queue has jobs)</option>
-          <option value="harrbor_startup">Run on Harrbor app startup (only when queue has jobs)</option>
-          <option value="foto_scale_only">Run from Foto Scale only</option>
+          <option value="system_startup">On system startup (when queued)</option>
+          <option value="harrbor_startup">On Harrbor app startup (when queued)</option>
+          <option value="foto_scale_only">Manual (Foto Scale only)</option>
         </select>
       </label>
     </div>
@@ -109,44 +78,44 @@
 
   <section class="fs-pane" data-pane="devices">
     <div class="fs-card">
-      <h2>Token for the extension and your phone</h2>
-      <p class="fs-hint">They use this token instead of your Umbrel login. Anyone with it can add pictures, so keep it private.</p>
+      <h2>Device access token</h2>
+      <p class="fs-hint">Used by the browser extension, Android share sheet, and Windows Gigapixel Worker. Keep this token private.</p>
       <div class="fs-row"><input class="fs-input fs-mono" data-testid="token" readonly><button class="fs-btn" data-testid="token-show">Show</button><button class="fs-btn" data-testid="token-copy">Copy</button><button class="fs-btn fs-btn-bad" data-testid="token-new">New token</button></div>
-      <label class="fs-label">Foto Scale address<input class="fs-input fs-mono" data-testid="address" readonly></label>
+      <label class="fs-label">Foto Scale URL<input class="fs-input fs-mono" data-testid="address" readonly></label>
     </div>
     <div class="fs-card" data-testid="harrbor-card">
-      <h2>Your phone: share pictures to Harrbor</h2>
-      <p class="fs-hint fs-hint-top">On Android, share a picture (or many) or a link from any app to <b>Harrbor</b> and choose <b>Send to Immich</b> or <b>Process</b> and an album. Connect Harrbor once from here, inside the Harrbor app.</p>
+      <h2>Android (Harrbor share)</h2>
+      <p class="fs-hint fs-hint-top">Share images or URLs from any Android app to <b>Harrbor</b> to upload directly to Immich.</p>
       <div class="fs-row" data-testid="harrbor-actions" hidden><button class="fs-btn fs-btn-gold" data-testid="harrbor-connect">Connect Harrbor</button><button class="fs-btn" data-testid="harrbor-disconnect">Disconnect</button></div>
       <p class="fs-hint" data-testid="harrbor-msg"></p>
     </div>
     <div class="fs-card" data-testid="extension-card">
-      <h2>Browser extension: right-click a picture to send it here</h2>
-      <p class="fs-hint fs-hint-top">Adds <b>Download and Send to Harrbor</b> and <b>Download and Process with Harrbor</b> to the menu you get when you right-click a picture, each with your albums. The download comes set up with this address and your token, so keep it private.</p>
+      <h2>Browser extension</h2>
+      <p class="fs-hint fs-hint-top">Adds <b>Send to Immich</b> with your Immich album list to the image context menu. Packages include your server URL and access token.</p>
       <div class="fs-row">
-        <a class="fs-btn fs-btn-gold" data-testid="ext-chrome" href="/api/extension/chrome" download>Chrome and Edge (.zip)</a>
+        <a class="fs-btn fs-btn-gold" data-testid="ext-chrome" href="/api/extension/chrome" download>Chrome / Edge (.zip)</a>
         <a class="fs-btn" data-testid="ext-firefox" href="/api/extension/firefox" download>Firefox (.xpi)</a>
       </div>
-      <div class="fs-row fs-connect"><button class="fs-btn" data-testid="ext-connect">Connect this browser's extension</button><span class="fs-msg" data-testid="ext-msg"></span></div>
-      <p class="fs-hint" data-testid="ext-phones">On phones, browsers can't add extension entries to the long-press menu (Firefox for Android has no such thing for extensions), so this is for computers. On your phone, sharing a picture to Harrbor will do the same.</p>
+      <div class="fs-row fs-connect"><button class="fs-btn" data-testid="ext-connect">Connect extension</button><span class="fs-msg" data-testid="ext-msg"></span></div>
+      <p class="fs-hint" data-testid="ext-phones">Desktop browsers only. On Android, share directly to the Harrbor app.</p>
       <details class="fs-how" data-testid="how-chrome"><summary>Install in Chrome or Edge</summary>
         <ol>
-          <li>Unzip the download. You get a folder called <span class="fs-mono">foto-scale-extension</span>; keep it somewhere it can stay (the browser runs it from there).</li>
-          <li>Open <span class="fs-mono">chrome://extensions</span> (Edge: <span class="fs-mono">edge://extensions</span>) and switch on <b>Developer mode</b>.</li>
-          <li>Press <b>Load unpacked</b> and choose the <span class="fs-mono">foto-scale-extension</span> folder.</li>
-          <li>Right-click any picture: the Foto Scale entries are there. Its settings open from the extension's icon.</li>
+          <li>Extract the downloaded archive to a permanent folder named <span class="fs-mono">foto-scale-extension</span>.</li>
+          <li>Open <span class="fs-mono">chrome://extensions</span> (or <span class="fs-mono">edge://extensions</span>) and enable <b>Developer mode</b>.</li>
+          <li>Click <b>Load unpacked</b> and select the <span class="fs-mono">foto-scale-extension</span> folder.</li>
+          <li>Right-click any image to access <b>Send to Immich</b>.</li>
         </ol>
       </details>
       <details class="fs-how" data-testid="how-firefox"><summary>Install in Firefox</summary>
         <ol data-testid="how-firefox-signed" hidden>
-          <li>In Firefox, press <b>Firefox (.xpi, signed)</b> above. Firefox asks whether to allow it: press <b>Continue to installation</b>, then <b>Add</b>. It is signed by Mozilla, so it stays installed. (Saved the file instead? In Firefox open <span class="fs-mono">about:addons</span>, the gear, <b>Install Add-on From File</b>.)</li>
-          <li>Come back here and press <b>Connect this browser's extension</b>, then <b>Connect</b> in the page the extension opens.</li>
+          <li>Open <b>https://howlesh-foto-scale.harrbor.com</b> in its own tab and click <b>Firefox (.xpi, signed)</b>, or right-click and save the file then install from <span class="fs-mono">about:addons</span>.</li>
+          <li>Return to this page and click <b>Connect extension</b>.</li>
         </ol>
         <ol data-testid="how-firefox-temp">
-          <li>Open <span class="fs-mono">about:debugging#/runtime/this-firefox</span> and press <b>Load Temporary Add-on</b>.</li>
-          <li>Choose the downloaded <span class="fs-mono">.xpi</span> file.</li>
+          <li>Open <span class="fs-mono">about:debugging#/runtime/this-firefox</span> and click <b>Load Temporary Add-on</b>.</li>
+          <li>Select the downloaded <span class="fs-mono">.xpi</span> file.</li>
         </ol>
-        <p class="fs-hint" data-testid="how-firefox-note">Firefox keeps only add-ons signed by Mozilla, so a temporary one is gone when Firefox closes and needs loading again. Firefox Developer Edition and Nightly can keep it: set <span class="fs-mono">xpinstall.signatures.required</span> to false in <span class="fs-mono">about:config</span>, then open the .xpi.</p>
+        <p class="fs-hint" data-testid="how-firefox-note">Standard Firefox keeps signed add-ons only. Unsigned add-ons remain active until Firefox restarts (or persistently in Firefox Developer Edition with <span class="fs-mono">xpinstall.signatures.required</span> set to false).</p>
       </details>
     </div>
   </section>

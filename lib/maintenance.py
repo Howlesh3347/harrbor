@@ -33,7 +33,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "2.37.2"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
+VERSION = "2.37.3"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
 STATE = os.environ.get("SERVER_KIT_STATE", "/var/lib/server-kit")
 SNAPS = os.path.join(STATE, "snapshots")
 JOBS = os.path.join(STATE, "jobs")

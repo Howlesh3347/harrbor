@@ -260,7 +260,7 @@ class GigapixelWorker:
         self.status_text = "Starting"
         self.tray = None
         self.session = requests.Session()
-        self.session.headers["User-Agent"] = "HarrborGigapixelWorker/2.37.2"
+        self.session.headers["User-Agent"] = "HarrborGigapixelWorker/2.37.3"
 
     def _headers(self) -> dict:
         return {"X-Foto-Scale-Token": self.cfg.get("token", "")}
@@ -625,7 +625,7 @@ class GigapixelWorker:
         menu = pystray.Menu(
             pystray.MenuItem(lambda item: f"Status: {self.status_text}", None, enabled=False),
             pystray.MenuItem(
-                lambda item: f"Mode: {'Auto (UIA)' if self.cfg.get('mode') == 'auto' else 'Assisted'}",
+                lambda item: f"Mode: {'Automatic' if self.cfg.get('mode') == 'auto' else 'Assisted'}",
                 toggle_mode,
             ),
             pystray.MenuItem("Run Mode", run_mode_menu),

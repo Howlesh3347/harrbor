@@ -103,7 +103,7 @@
     COUNTS.forEach(function (k) { counts.appendChild(el("div", { class: "fs-count", "data-count": k[0] }, [el("b", { text: String(vals[k[0]]) }), el("span", { text: k[1] })])); });
     var wb = T("worker-badge");
     if (wb) {
-      wb.textContent = st.worker_online ? "PC Gigapixel Worker: Online" : "PC Gigapixel Worker: Offline (queued jobs run when PC is online)";
+      wb.textContent = st.worker_online ? "PC Worker: Online" : "PC Worker: Offline (queued)";
       wb.className = "fs-pill " + (st.worker_online ? "fs-pill-online" : "fs-pill-offline");
     }
     var ulist = T("upscale-jobs");
@@ -138,14 +138,15 @@
     T("pause").textContent = st.paused ? "Resume" : "Pause";
     var b = T("banner"), problems = [];
     if (!st.immich_ready) problems.push("Add your Immich API key in Settings to start.");
-    if (st.topaz && st.topaz.signed_in === false) problems.push("Topaz is not signed in. Open the Topaz tab and sign in once.");
-    if (st.paused) problems.push("Paused: new pictures wait until you press Resume.");
+        if (st.paused) problems.push("Paused: new pictures wait until you press Resume.");
     b.hidden = !problems.length; b.textContent = problems.join(" ");
     var ts = T("topaz-status"), tz = st.topaz || {};
-    if (tz.reading) { ts.textContent = "Reading models from Topaz… (a minute or two: it opens each one, More included)"; ts.className = "fs-status"; }
-    else if (tz.signed_in === true) { ts.textContent = "Signed in to Topaz."; ts.className = "fs-status is-good"; }
-    else if (tz.signed_in === false) { ts.textContent = "Not signed in: " + (tz.error || ""); ts.className = "fs-status is-bad"; }
-    else if (tz.error) { ts.textContent = tz.error; ts.className = "fs-status is-bad"; }
+    if (ts) {
+      if (tz.reading) { ts.textContent = "Reading models…"; ts.className = "fs-status"; }
+      else if (tz.signed_in === true) { ts.textContent = "Signed in."; ts.className = "fs-status is-good"; }
+      else if (tz.signed_in === false) { ts.textContent = "Not signed in: " + (tz.error || ""); ts.className = "fs-status is-bad"; }
+      else if (tz.error) { ts.textContent = tz.error; ts.className = "fs-status is-bad"; }
+    }
   }
   function refresh() {
     return api("GET", "/api/status").then(paintStatus).catch(function (e) { var b = T("banner"); b.hidden = false; b.textContent = "Foto Scale is not answering: " + e.message; });
@@ -186,7 +187,7 @@
   ["dragleave", "drop"].forEach(function (n) { drop.addEventListener(n, function () { drop.classList.remove("is-over"); }); });
   T("file").addEventListener("change", function () {
     var n = T("file").files.length;
-    $("span", drop).textContent = n ? n + " picture" + (n > 1 ? "s" : "") + " chosen" : "Drop pictures here or click to choose";
+    $("span", drop).textContent = n ? n + " picture" + (n > 1 ? "s" : "") + " chosen" : "Drop images here or click to browse";
   });
   T("add-go").addEventListener("click", function () {
     var files = Array.prototype.slice.call(T("file").files), link = T("link").value.trim(), out = T("add-msg");
@@ -197,7 +198,7 @@
     T("add-go").disabled = true; msg(out, "Adding…");
     Promise.all(jobs.map(function (fd) { return api("POST", "/api/upload", fd); })).then(function (r) {
       msg(out, "Added " + r.length + " picture" + (r.length > 1 ? "s" : "") + ".", "good");
-      T("file").value = ""; T("link").value = ""; $("span", drop).textContent = "Drop pictures here or click to choose";
+      T("file").value = ""; T("link").value = ""; $("span", drop).textContent = "Drop images here or click to browse";
       refresh();
     }).catch(function (e) { msg(out, e.message, "bad"); }).then(function () { T("add-go").disabled = false; });
   });
@@ -210,16 +211,14 @@
   var DS_LABEL = { "lanczos3": "Lanczos3", "catmull-rom": "Catmull-Rom", "magic-kernel-sharp": "Magic Kernel Sharp", "area": "Area" };
   function paintSettings(r) {
     S.settings = r.settings;
-    if (r.downscalers) fillSelect(T("downscaler"), r.downscalers, r.downscalers.map(function (d) { return DS_LABEL[d] || d; }));
+    if (r.downscalers && T("downscaler")) fillSelect(T("downscaler"), r.downscalers, r.downscalers.map(function (d) { return DS_LABEL[d] || d; }));
     $$("[data-key]").forEach(function (inp) {
       var v = S.settings[inp.dataset.key];
       if (inp.type === "checkbox") inp.checked = !!v; else inp.value = v === undefined || v === null ? "" : v;
       paintVal(inp);
     });
     var fam = T("family"), models = S.settings.topaz_models || {};
-    fillSelect(fam, Object.keys(models));
-    fam.value = S.settings.topaz_family;
-    paintModels();
+    if (fam) { fillSelect(fam, Object.keys(models)); fam.value = S.settings.topaz_family; paintModels(); }
     T("address").value = location.origin;
     // 0.2.0: the extension downloads come set up with the address this page is open at
     T("ext-chrome").href = "/api/extension/chrome?address=" + encodeURIComponent(location.origin);
@@ -231,6 +230,7 @@
     }
   }
   function paintModels() {
+    if (!T("family") || !T("model")) return;
     var models = (S.settings.topaz_models || {})[T("family").value] || [];
     fillSelect(T("model"), models);
     T("model").value = models.indexOf(S.settings.topaz_model) >= 0 ? S.settings.topaz_model : (models[0] || "");
@@ -258,9 +258,9 @@
       .catch(function (e) { msg(T("save-msg"), e.message, "bad"); throw e; });
   }
   T("save").addEventListener("click", function () { save().catch(function () {}); });
-  T("inflight").addEventListener("change", function () { save().catch(function () {}); });
-  T("family").addEventListener("change", function () { paintModels(); save({ topaz_family: T("family").value, topaz_model: T("model").value }).catch(function () {}); });
-  T("model").addEventListener("change", function () { save({ topaz_family: T("family").value, topaz_model: T("model").value }).catch(function () {}); });
+  if (T("inflight")) T("inflight").addEventListener("change", function () { save().catch(function () {}); });
+  if (T("family")) T("family").addEventListener("change", function () { paintModels(); save({ topaz_family: T("family").value, topaz_model: T("model").value }).catch(function () {}); });
+  if (T("model")) T("model").addEventListener("change", function () { save({ topaz_family: T("family").value, topaz_model: T("model").value }).catch(function () {}); });
   T("immich-test").addEventListener("click", function () {
     var out = T("immich-msg"); msg(out, "Saving and testing…");
     save().then(function () { return api("POST", "/api/immich/test"); }).then(function (r) {
@@ -268,12 +268,12 @@
       else msg(out, r.error, "bad");
     }).catch(function (e) { msg(out, e.message, "bad"); });
   });
-  T("topaz-check").addEventListener("click", function () {
+  if (T("topaz-check")) T("topaz-check").addEventListener("click", function () {
     T("topaz-status").textContent = "Checking…"; T("topaz-status").className = "fs-status";
     api("POST", "/api/topaz/signin_check").then(function () { setTimeout(refresh, 4000); });
   });
-  T("topaz-view").addEventListener("click", function () { api("POST", "/api/topaz/open_signin").catch(function () {}); });
-  T("refresh-models").addEventListener("click", function () {
+  if (T("topaz-view")) T("topaz-view").addEventListener("click", function () { api("POST", "/api/topaz/open_signin").catch(function () {}); });
+  if (T("refresh-models")) T("refresh-models").addEventListener("click", function () {
     // 0.2.3: watch until the reading is done (it opens every model, More included), then show the new list
     var started = Date.now(), seenReading = false, btn = T("refresh-models");
     btn.disabled = true;

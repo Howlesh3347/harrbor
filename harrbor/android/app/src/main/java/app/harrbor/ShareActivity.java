@@ -157,7 +157,7 @@ public class ShareActivity extends Activity {
     private void refreshSend() {
         if (send == null) return;
         send.setEnabled(!copying);
-        if (copying) status.setText("Getting the pictures ready…");
+        if (copying) status.setText("Preparing images…");
     }
 
     private void notConnected() {
@@ -195,7 +195,7 @@ public class ShareActivity extends Activity {
                 albumPick.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
                 albumPick.setSelection(pick);
                 albumPick.setEnabled(true);
-                if (!r.ok()) status.setText("Albums could not be read (" + r.error + "). It can still go to the Library.");
+                if (!r.ok()) status.setText("Could not load albums (" + r.error + "). Uploading to Library.");
             });
         }, "harrbor-share-albums").start();
     }
