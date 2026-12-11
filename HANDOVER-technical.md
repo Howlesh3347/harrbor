@@ -356,6 +356,8 @@ In the plugins and copy-unlock: the document server's `local.json` path and `sdk
 
 ## Harrbor apps (kit 2.13.0)
 
+*Kit 2.37.1: Fix rebuild loop.* `lib/harrbor.py` `cmd_build()` saves `src_hash` & `kit` on success so 6-hourly `cmd_check()` stays idempotent.
+
 *Kit 2.37: Foto Scale rework, Gigapixel PC worker & Immich extras.* `foto-scale/` builds `harrbor-foto-scale:local` (`steps/2-custom/46-foto-scale.sh`, extension & Android Share simplified to Send-to-Immich; persistent `upscale_jobs` + `/api/ext/worker/*`; `Immich.stack_on_top` WebP q90; `POST /api/upscale/compress` server-side WebP compression). `app_router.py` injects `immich-extras.{js,css}` on `immich.*` (Upscale modal + original-resolution Stack Comparison Slider) and proxies `/__studio_router/upscale/*` after Umbrel cookie or Immich session validation. `gigapixel-worker/` runs in Windows tray (`Topaz Gigapixel.exe`, UIA + output watcher + WebP q90 conversion). Tests: `test_foto_scale_upscale.py`, `test_immich_extras.py`, `test_no_secrets.py`.
 
 *Kit 2.36: Harrbor Setup for Windows only.* Removed legacy `Server rebuild kit` (`GET /studio/api/installers` / `build_installers()`); rebuilds use **Harrbor Setup for Windows** (`GET /studio/api/setup-exe` -> `setup-windows/build.sh` -> `/opt/server-kit-builds/Harrbor-Setup-<version>.exe`, pruning older builds).

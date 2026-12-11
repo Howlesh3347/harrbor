@@ -4,6 +4,9 @@ Newest first. Add a line for every change, and run `tools/set-version.py <versio
 Each heading is `## <version> — <date> — <short description>`: Studio's Updates tab shows that description
 for every kit installed (history and saved versions), so keep it short.
 
+## 2.37.1 — 2026-12-11 — Fix Harrbor 6-hourly automatic rebuild loop
+- **Harrbor rebuild fix (`lib/harrbor.py`):** `cmd_build()` now saves `src_hash`, `kit`, and `checked` to `/var/lib/server-kit/harrbor/state.json` after every successful build so `harrbor.py check` no longer triggers spurious 6-hourly rebuilds when nothing changed (`test_build_records_src_hash_and_check_skips_rebuild`).
+
 ## 2.37.0 — 2026-12-10 — Foto Scale Send-to-Immich rework, Gigapixel PC worker & Immich stack comparison slider
 - **Reworked Foto Scale (`foto-scale/`, `steps/2-custom/46-foto-scale.sh`):** Simplified browser extension & Android Share sheet to direct **Send to Immich** (removing pre-downscaling / MP limit). Added persistent `upscale_jobs` / `workers` SQLite tables, Immich API endpoints (`/api/upscale/*`), and authenticated PC worker endpoints (`/api/ext/worker/*`) with WebP q90 conversion and automatic `stack_on_top` stacking.
 - **Immich Native UI (`umbrel-studio/static/immich-extras.{js,css}`, `app_router.py`):** Added **Compress WebP** (`POST /api/upscale/compress`, server-side WebP conversion with configurable quality `50–100` defaulting to `90` and optional stacking) alongside Injected **Upscale** button/modal (single photo + multi-select batch, defaulting to `Wonder 4 · 6x`, live floating queue pill) and original/maximum-resolution **Stack Comparison Slider** (draggable before/after split, synchronized zoom & pan, stack picker & swap) via `app_router.py` (`/__studio_router/upscale/*` session-guarded proxy).

@@ -141,5 +141,55 @@ class TestHarrborBundle(unittest.TestCase):
         self.assertNotEqual(k1, k4)
 
 
+    def test_build_records_src_hash_and_check_skips_rebuild(self):
+        # Static check that cmd_build persists src_hash and kit so cmd_check stays idempotent
+        harrbor_py = open(os.path.join(KIT, "lib", "harrbor.py"), encoding="utf-8").read()
+        self.assertIn('st["src_hash"] = src_hash()', harrbor_py)
+        self.assertIn('st["kit"] = kit_version()', harrbor_py)
+
+        with tempfile.TemporaryDirectory() as td:
+            orig_attrs = {k: getattr(harrbor, k) for k in ("STATE_DIR", "STATE", "SETTINGS", "LOCK", "LOG", "OUT", "WORK", "KEYS", "FEED", "BUNDLE_LIVE", "SRC")}
+            src_dir = os.path.join(td, "src")
+            os.makedirs(src_dir)
+            with open(os.path.join(src_dir, "main.js"), "w", encoding="utf-8") as fp:
+                fp.write("console.log(1);")
+            harrbor.STATE_DIR = td
+            harrbor.STATE = os.path.join(td, "state.json")
+            harrbor.SETTINGS = os.path.join(td, "settings.json")
+            harrbor.BUNDLE_LIVE = os.path.join(td, "bundle-live.json")
+            harrbor.SRC = src_dir
+            cur_hash = harrbor.src_hash()
+            harrbor.save(harrbor.SETTINGS, {"auto": True, "engine": "chromium"})
+            harrbor.save(harrbor.STATE, {
+                "build": 38,
+                "engine_key": "chromium",
+                "engine_version": "45.7.0",
+                "src_hash": cur_hash,
+                "kit": harrbor.kit_version(),
+                "bundle": {"key": "k-same"},
+                "windows": {"build": 38},
+                "android": {"build": 38},
+            })
+            orig_latest = harrbor.ENGINES["chromium"].latest
+            orig_manifest = harrbor.write_live_manifest
+            orig_cron = harrbor.ensure_cron
+            orig_build = harrbor.cmd_build
+            built = []
+            try:
+                harrbor.ENGINES["chromium"].latest = staticmethod(lambda: {"engine": "45.7.0", "android": "system"})
+                harrbor.write_live_manifest = lambda: {"key": "k-same"}
+                harrbor.ensure_cron = lambda: None
+                harrbor.cmd_build = lambda *a, **k: (built.append(a), 0)[1]
+                rc = harrbor.cmd_check([])
+                self.assertEqual(rc, 0)
+                self.assertEqual(built, [], "cmd_check must not rebuild when src_hash, engine, and bundle key match")
+            finally:
+                harrbor.ENGINES["chromium"].latest = orig_latest
+                harrbor.write_live_manifest = orig_manifest
+                harrbor.ensure_cron = orig_cron
+                harrbor.cmd_build = orig_build
+                for k, v in orig_attrs.items():
+                    setattr(harrbor, k, v)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

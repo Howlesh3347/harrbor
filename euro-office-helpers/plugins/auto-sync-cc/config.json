@@ -2,7 +2,7 @@
   "name": "Auto Sync Content Controls",
   "nameLocale": { "en": "Auto Sync Content Controls" },
   "guid": "asc.{8A3F2C10-5B7E-4D21-9C64-1E0F7A2B9D35}",
-  "version": "2.37.0",
+  "version": "2.37.1",
   "variations": [
     {
       "description": "Keeps all content controls that share a tag in sync. Edit one and the others update.",

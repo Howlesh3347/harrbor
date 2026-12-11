@@ -7,7 +7,7 @@
 # 3. opens the wizard in your browser at http://127.0.0.1:<port>/?k=<one-time key>
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Version = "2.37.0"
+$Version = "2.37.1"
 $Host.UI.RawUI.WindowTitle = "Harrbor Setup $Version"
 Add-Type -AssemblyName Microsoft.VisualBasic
 Add-Type -AssemblyName System.Windows.Forms

@@ -24,7 +24,7 @@ and does not start that job again until it has finished.
 """
 import fcntl, json, os, shutil, subprocess, sys, time
 
-VERSION = "2.37.0"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
+VERSION = "2.37.1"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
 
 BASE = os.environ.get("SERVER_KIT_JOBS_BASE", "/etc/server-kit")
 JOBS = os.path.join(BASE, "jobs.d")

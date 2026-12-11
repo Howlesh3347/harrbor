@@ -21,7 +21,7 @@
  * Everything else (logins, settings, files, app data) always goes to the server.
  * Opening the dashboard with ?studio=off skips the copy (and Studio removes this worker).
  */
-var VERSION = "2.37.0";
+var VERSION = "2.37.1";
 var CACHE = "umbrel-studio-v1";
 var HARRBOR = /Harrbor\//.test((self.navigator && self.navigator.userAgent) || "");
 var MAX_ASSETS = HARRBOR ? 50000 : 400;
