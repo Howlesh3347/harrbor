@@ -547,7 +547,7 @@
       window.WebSocket = Watched;
     }
   } catch (e) {}
-  var VERSION = "2.37.1";
+  var VERSION = "2.37.2";
   var API = "/studio/api";
   var CACHE_KEY = "umbrel-studio-config";
   var DOCK_RE = /\/assets\/dock\/dock-([a-z0-9-]+)\.(webp|png|jpe?g|svg)/i;

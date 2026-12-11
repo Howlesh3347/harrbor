@@ -25,7 +25,7 @@
   <section class="fs-pane is-on" data-pane="queue">
     <div class="fs-counts" data-testid="counts"></div>
     <div class="fs-row fs-row-end"><button class="fs-btn" data-testid="pause"></button></div>
-    <div class="fs-upscale-head"><span class="fs-pill" data-testid="worker-badge">PC Worker: checking…</span></div>
+    <div class="fs-upscale-head"><span class="fs-pill" data-testid="worker-badge">PC Worker: checking…</span><a class="fs-btn fs-btn-sm" data-testid="worker-start-btn" href="harrbor-worker://start">Start PC Worker</a></div>
     <div class="fs-jobs" data-testid="upscale-jobs"></div>
     <div class="fs-jobs" data-testid="jobs"></div>
     <p class="fs-empty" data-testid="empty" hidden>Nothing yet. Send a picture from your browser or phone, or use Add.</p>
@@ -96,6 +96,13 @@
       </div>
       <label class="fs-check"><input type="checkbox" data-key="stack_original" data-testid="stack"> Stack the original under the finished picture</label>
       <label class="fs-label">Tag group in Immich<input class="fs-input" data-key="tag_root"></label>
+      <label class="fs-label">When to run the PC Gigapixel Worker
+        <select class="fs-input" data-key="worker_run_mode" data-testid="worker-run-mode">
+          <option value="system_startup">Run on system startup (only when queue has jobs)</option>
+          <option value="harrbor_startup">Run on Harrbor app startup (only when queue has jobs)</option>
+          <option value="foto_scale_only">Run from Foto Scale only</option>
+        </select>
+      </label>
     </div>
     <div class="fs-row fs-row-end"><span class="fs-msg" data-testid="save-msg"></span><button class="fs-btn fs-btn-gold" data-testid="save">Save</button></div>
   </section>

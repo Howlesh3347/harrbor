@@ -2,7 +2,7 @@
   "name": "Auto Resize Cell Images",
   "nameLocale": { "en": "Auto Resize Cell Images" },
   "guid": "asc.{2C5C893A-6AF0-4455-A59F-7F8F8995ACFC}",
-  "version": "2.37.1",
+  "version": "2.37.2",
   "variations": [
     {
       "description": "Right-click menu: resize pictures in selected table cells, or switch on automatic resizing when you leave a cell.",

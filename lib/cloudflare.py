@@ -40,7 +40,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "2.37.1"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
+VERSION = "2.37.2"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
 
 API = os.environ.get("CF_API_BASE", "https://api.cloudflare.com/client/v4").rstrip("/")
 TOKEN = os.environ.get("CF_API_TOKEN", "").strip()

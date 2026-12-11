@@ -7,10 +7,10 @@ converts locally to WebP (q90), and uploads back to Foto Scale for Immich stacki
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
-import queue
 import shutil
 import socket
 import subprocess
@@ -36,6 +36,7 @@ except Exception:
 Image.MAX_IMAGE_PIXELS = None
 WEBP_MAX_SIDE = 16383
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
+RUN_MODES = ("system_startup", "harrbor_startup", "foto_scale_only")
 
 LOG_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "HarrborGigapixelWorker" / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -62,10 +63,12 @@ DEFAULT_CONFIG = {
     "work_dir": r"D:\Harrbor-Upscale\work",
     "extra_output_dir": "",
     "mode": "auto",  # "auto" (UIA) or "assisted"
+    "run_mode": "system_startup",  # "system_startup", "harrbor_startup", "foto_scale_only"
     "max_concurrent": 2,
     "webp_quality": 90,
     "poll_seconds": 10,
     "heartbeat_seconds": 20,
+    "idle_exit_seconds": 30,
 }
 
 
@@ -82,6 +85,8 @@ def load_config() -> dict:
             log.warning("Could not parse config.json: %s", e)
     else:
         p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    if cfg.get("run_mode") not in RUN_MODES:
+        cfg["run_mode"] = "system_startup"
     return cfg
 
 
@@ -91,6 +96,74 @@ def save_config(cfg: dict) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     os.replace(tmp, p)
+
+
+def startup_shortcut_path() -> Path:
+    appdata = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    return appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Harrbor Gigapixel Worker.lnk"
+
+
+def sync_startup_shortcut(run_mode: str) -> None:
+    """Keep Windows Startup shortcut present iff run_mode == 'system_startup'."""
+    if os.name != "nt":
+        return
+    lnk = startup_shortcut_path()
+    try:
+        if run_mode != "system_startup":
+            if lnk.exists():
+                lnk.unlink()
+            return
+        lnk.parent.mkdir(parents=True, exist_ok=True)
+        if getattr(sys, "frozen", False):
+            target = sys.executable
+            args = "--if-queued"
+            workdir = str(Path(sys.executable).parent)
+        else:
+            pyw = Path(sys.executable).with_name("pythonw.exe")
+            target = str(pyw if pyw.exists() else Path(sys.executable))
+            worker_file = Path(os.environ.get("LOCALAPPDATA", "")) / "HarrborGigapixelWorker" / "worker.py"
+            script = str(worker_file if worker_file.exists() else Path(__file__).resolve())
+            args = f'"{script}" --if-queued'
+            workdir = str(Path(script).parent)
+        ps = (
+            '$w = New-Object -ComObject WScript.Shell; '
+            f'$s = $w.CreateShortcut("{str(lnk)}"); '
+            f'$s.TargetPath = "{target}"; '
+            f'$s.Arguments = \'{args}\'; '
+            f'$s.WorkingDirectory = "{workdir}"; '
+            '$s.Description = "Harrbor Gigapixel Cloud Upscale Worker"; '
+            '$s.Save()'
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+            check=False,
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception as e:
+        log.warning("Could not sync startup shortcut: %s", e)
+
+
+def make_tray_icon_image() -> Image.Image:
+    """Generate a crisp 64x64 RGBA tray icon with transparent corners (no black edges)."""
+    scale = 4
+    size = 64 * scale
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    pad = 4 * scale
+    d.rounded_rectangle((pad, pad, size - pad, size - pad), radius=16 * scale, fill=(66, 80, 175, 255))
+    d.polygon(
+        [
+            (34 * scale, 12 * scale),
+            (20 * scale, 34 * scale),
+            (32 * scale, 34 * scale),
+            (28 * scale, 52 * scale),
+            (44 * scale, 28 * scale),
+            (32 * scale, 28 * scale),
+        ],
+        fill=(255, 255, 255, 255),
+    )
+    return img.resize((64, 64), Image.LANCZOS)
 
 
 def convert_to_webp_q90(src_path: str | Path, dst_path: str | Path, quality: int = 90) -> Path:
@@ -105,7 +178,6 @@ def convert_to_webp_q90(src_path: str | Path, dst_path: str | Path, quality: int
         elif im.mode not in ("RGB", "RGBA"):
             im = im.convert("RGB")
         if max(im.size) > WEBP_MAX_SIDE:
-            # Exceeds WebP max pixel side (16383); save high-quality JPEG fallback for server handling
             jpg_dst = dst_path.with_suffix(".jpg")
             rgb = im.convert("RGB") if im.mode != "RGB" else im
             kw = {"quality": 95, "subsampling": 0, "optimize": True}
@@ -172,19 +244,23 @@ def wait_file_stable(path: Path, settle_seconds: float = 2.5, timeout: float = 1
 
 
 class GigapixelWorker:
-    def __init__(self):
+    def __init__(self, exit_when_idle: bool = False):
         self.cfg = load_config()
         self.hostname = socket.gethostname()
         self.worker_id = f"win-{self.hostname.lower()}"
         self.stop_event = threading.Event()
         self.paused = False
+        self.exit_when_idle = exit_when_idle
+        self.idle_since: float | None = None
+        self.last_pending: int = 1 if exit_when_idle else 0
+        self.pending_run_mode_push: str | None = None
         self.active_lock = threading.Lock()
         self.active_jobs: dict[str, dict] = {}
         self.ui_lock = threading.Lock()
         self.status_text = "Starting"
         self.tray = None
         self.session = requests.Session()
-        self.session.headers["User-Agent"] = "HarrborGigapixelWorker/2.37.0"
+        self.session.headers["User-Agent"] = "HarrborGigapixelWorker/2.37.2"
 
     def _headers(self) -> dict:
         return {"X-Foto-Scale-Token": self.cfg.get("token", "")}
@@ -200,28 +276,66 @@ class GigapixelWorker:
             except Exception:
                 pass
 
+    def _apply_run_mode(self, mode: str, push_to_server: bool = False) -> None:
+        if mode not in RUN_MODES:
+            return
+        changed = mode != self.cfg.get("run_mode")
+        self.cfg["run_mode"] = mode
+        save_config(self.cfg)
+        if changed:
+            sync_startup_shortcut(mode)
+        if push_to_server:
+            self.pending_run_mode_push = mode
+
+    def check_pending_count(self) -> int:
+        if not self.cfg.get("token"):
+            return 0
+        try:
+            r = self.session.get(
+                self._url("/api/ext/worker/pending-count"),
+                headers=self._headers(),
+                timeout=12,
+            )
+            if r.status_code != 200:
+                return 0
+            data = r.json() or {}
+            srv_mode = data.get("run_mode")
+            if srv_mode in RUN_MODES and srv_mode != self.cfg.get("run_mode"):
+                self._apply_run_mode(srv_mode, push_to_server=False)
+            return int(data.get("pending") or 0)
+        except Exception:
+            return 0
+
     def send_heartbeat(self) -> bool:
         if not self.cfg.get("token"):
             self.status_text = "Missing Foto Scale token in config.json"
             return False
         with self.active_lock:
             n_active = len(self.active_jobs)
+        payload = {
+            "worker_id": self.worker_id,
+            "hostname": self.hostname,
+            "mode": self.cfg.get("mode", "auto"),
+            "active_jobs": n_active,
+        }
+        if self.pending_run_mode_push in RUN_MODES:
+            payload["set_run_mode"] = self.pending_run_mode_push
         try:
             r = self.session.post(
                 self._url("/api/ext/worker/heartbeat"),
                 headers=self._headers(),
-                json={
-                    "worker_id": self.worker_id,
-                    "hostname": self.hostname,
-                    "mode": self.cfg.get("mode", "auto"),
-                    "active_jobs": n_active,
-                },
+                json=payload,
                 timeout=15,
             )
             if r.status_code == 401:
                 self.status_text = "Token rejected (401)"
                 return False
             r.raise_for_status()
+            self.pending_run_mode_push = None
+            data = r.json() or {}
+            srv_mode = data.get("run_mode")
+            if srv_mode in RUN_MODES and srv_mode != self.cfg.get("run_mode"):
+                self._apply_run_mode(srv_mode, push_to_server=False)
             self.status_text = f"Online · {n_active} active" if not self.paused else "Paused"
             return True
         except Exception as e:
@@ -231,6 +345,23 @@ class GigapixelWorker:
     def heartbeat_loop(self) -> None:
         while not self.stop_event.is_set():
             self.send_heartbeat()
+            if self.exit_when_idle and not self.paused:
+                with self.active_lock:
+                    n_active = len(self.active_jobs)
+                if n_active > 0 or self.last_pending > 0:
+                    self.idle_since = None
+                else:
+                    if self.idle_since is None:
+                        self.idle_since = time.time()
+                    elif time.time() - self.idle_since >= float(self.cfg.get("idle_exit_seconds", 30)):
+                        log.info("Queue idle for %ss; exiting cleanly.", self.cfg.get("idle_exit_seconds", 30))
+                        self.stop_event.set()
+                        if self.tray is not None:
+                            try:
+                                self.tray.stop()
+                            except Exception:
+                                pass
+                        return
             self.stop_event.wait(max(5, int(self.cfg.get("heartbeat_seconds", 20))))
 
     def report_progress(self, jid: str, status: str, error: str = "") -> None:
@@ -268,7 +399,6 @@ class GigapixelWorker:
                 win.set_focus()
                 time.sleep(0.8)
 
-                # Select scale button (6x, 4x, 2x, 1x) if exposed by QML UIA
                 try:
                     scale_btn = win.child_window(title=scale, control_type="Button")
                     if scale_btn.exists(timeout=1.5):
@@ -277,7 +407,6 @@ class GigapixelWorker:
                 except Exception:
                     pass
 
-                # Select requested model if exposed directly or inside version dropdown
                 try:
                     mod_ctrl = win.child_window(title_re=f".*{model}.*")
                     if mod_ctrl.exists(timeout=1.0):
@@ -286,7 +415,6 @@ class GigapixelWorker:
                 except Exception:
                     pass
 
-                # Click "Cloud render"
                 cloud_btn = win.child_window(title_re=".*Cloud render.*")
                 if cloud_btn.exists(timeout=4.0):
                     cloud_btn.click_input()
@@ -331,7 +459,6 @@ class GigapixelWorker:
             self.report_progress(jid, "upscaling")
             self._automate_gigapixel(input_path, job["model"], job["scale"])
 
-            # Wait up to 45 minutes for Cloud render to download output into job_dir or extra_dir
             deadline = time.time() + 2700
             last_ping = time.time()
             out_img: Path | None = None
@@ -355,7 +482,6 @@ class GigapixelWorker:
             self.report_progress(jid, "uploading")
             webp_path = convert_to_webp_q90(out_img, job_dir / "output.webp", int(self.cfg.get("webp_quality", 90)))
 
-            # Upload result with exponential retry if connection briefly drops
             for wait_s in (0, 5, 15, 30, 60):
                 if wait_s:
                     self.stop_event.wait(wait_s)
@@ -409,6 +535,9 @@ class GigapixelWorker:
                         )
                         if r.status_code == 200:
                             jobs = (r.json() or {}).get("jobs") or []
+                            self.last_pending = len(jobs)
+                            if jobs:
+                                self.idle_since = None
                             for j in jobs:
                                 jid = j["id"]
                                 with self.active_lock:
@@ -421,17 +550,19 @@ class GigapixelWorker:
             self.stop_event.wait(max(3, int(self.cfg.get("poll_seconds", 10))))
 
     def make_tray_icon(self) -> Image.Image:
-        img = Image.new("RGBA", (64, 64), (24, 27, 36, 255))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle((4, 4, 60, 60), radius=14, fill=(66, 80, 175, 255))
-        d.polygon([(34, 12), (20, 34), (32, 34), (28, 52), (44, 28), (32, 28)], fill=(255, 255, 255, 255))
-        return img
+        return make_tray_icon_image()
 
     def run(self, no_tray: bool = False) -> None:
         Path(self.cfg.get("work_dir", DEFAULT_CONFIG["work_dir"])).mkdir(parents=True, exist_ok=True)
         threading.Thread(target=self.heartbeat_loop, daemon=True).start()
         threading.Thread(target=self.poll_loop, daemon=True).start()
-        log.info("Harrbor Gigapixel Worker started (worker_id=%s, mode=%s)", self.worker_id, self.cfg.get("mode"))
+        log.info(
+            "Harrbor Gigapixel Worker started (worker_id=%s, mode=%s, run_mode=%s, exit_when_idle=%s)",
+            self.worker_id,
+            self.cfg.get("mode"),
+            self.cfg.get("run_mode"),
+            self.exit_when_idle,
+        )
 
         if no_tray or pystray is None:
             try:
@@ -446,6 +577,17 @@ class GigapixelWorker:
             save_config(self.cfg)
             self.notify_user("Mode Switched", f"Worker mode is now {self.cfg['mode']}.")
 
+        def set_run_mode(target_mode: str):
+            def _handler(icon, item):
+                self._apply_run_mode(target_mode, push_to_server=True)
+                labels = {
+                    "system_startup": "Run on system startup",
+                    "harrbor_startup": "Run on Harrbor app startup",
+                    "foto_scale_only": "Run from Foto Scale only",
+                }
+                self.notify_user("Run Mode Updated", labels.get(target_mode, target_mode))
+            return _handler
+
         def toggle_pause(icon, item):
             self.paused = not self.paused
             self.send_heartbeat()
@@ -459,12 +601,34 @@ class GigapixelWorker:
             self.stop_event.set()
             icon.stop()
 
+        run_mode_menu = pystray.Menu(
+            pystray.MenuItem(
+                "Run on system startup",
+                set_run_mode("system_startup"),
+                checked=lambda item: self.cfg.get("run_mode") == "system_startup",
+                radio=True,
+            ),
+            pystray.MenuItem(
+                "Run on Harrbor app startup",
+                set_run_mode("harrbor_startup"),
+                checked=lambda item: self.cfg.get("run_mode") == "harrbor_startup",
+                radio=True,
+            ),
+            pystray.MenuItem(
+                "Run from Foto Scale only",
+                set_run_mode("foto_scale_only"),
+                checked=lambda item: self.cfg.get("run_mode") == "foto_scale_only",
+                radio=True,
+            ),
+        )
+
         menu = pystray.Menu(
             pystray.MenuItem(lambda item: f"Status: {self.status_text}", None, enabled=False),
             pystray.MenuItem(
                 lambda item: f"Mode: {'Auto (UIA)' if self.cfg.get('mode') == 'auto' else 'Assisted'}",
                 toggle_mode,
             ),
+            pystray.MenuItem("Run Mode", run_mode_menu),
             pystray.MenuItem(lambda item: "Resume" if self.paused else "Pause", toggle_pause),
             pystray.MenuItem("Open Work Folder", open_work),
             pystray.MenuItem("Quit", quit_app),
@@ -473,9 +637,45 @@ class GigapixelWorker:
         self.tray.run()
 
 
+def handle_uri(uri: str, worker: GigapixelWorker) -> tuple[bool, bool]:
+    """Handle harrbor-worker:// URIs. Returns (should_exit_now, exit_when_idle)."""
+    u = urllib.parse.urlsplit(uri.strip())
+    action = (u.netloc or u.path.strip("/")).lower()
+    if action == "configure":
+        q = urllib.parse.parse_qs(u.query)
+        mode = (q.get("mode") or [""])[0]
+        if mode in RUN_MODES:
+            worker._apply_run_mode(mode, push_to_server=False)
+            log.info("Configured run_mode=%s via URI.", mode)
+        return True, False
+    if action == "start":
+        pending = worker.check_pending_count()
+        if pending <= 0:
+            log.info("URI start requested, but queue is empty; exiting immediately.")
+            return True, False
+        return False, True
+    return False, worker.exit_when_idle
+
+
 def main() -> None:
-    no_tray = "--no-tray" in sys.argv
-    GigapixelWorker().run(no_tray=no_tray)
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("--no-tray", action="store_true")
+    ap.add_argument("--if-queued", action="store_true")
+    ap.add_argument("--uri", default="")
+    args, _ = ap.parse_known_args()
+
+    worker = GigapixelWorker(exit_when_idle=bool(args.if_queued))
+    if args.uri:
+        should_exit, exit_idle = handle_uri(args.uri, worker)
+        if should_exit:
+            return
+        worker.exit_when_idle = exit_idle
+    elif args.if_queued:
+        pending = worker.check_pending_count()
+        if pending <= 0:
+            log.info("Queue is empty on startup; not keeping worker running.")
+            return
+    worker.run(no_tray=bool(args.no_tray))
 
 
 if __name__ == "__main__":

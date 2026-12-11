@@ -296,6 +296,13 @@ class Jobs:
             )
             self.conn.commit()
 
+    def pending_upscale_count(self):
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT COUNT(*) FROM upscale_jobs WHERE status='pending' AND model != 'WebP Compress'"
+            ).fetchone()
+        return int(row[0] if row else 0)
+
     def worker_status(self, stale_seconds=60.0, now=None):
         now = time.time() if now is None else float(now)
         with self.lock:

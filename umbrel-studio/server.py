@@ -90,7 +90,7 @@ APP_ICONS = os.path.join(DATA, "app-icons")
 CONFIG = os.path.join(DATA, "config.json")
 PORT = int(os.environ.get("STUDIO_PORT", "8790"))
 UMBREL = os.environ.get("STUDIO_UMBREL", "http://127.0.0.1:80")
-VERSION = "2.37.1"
+VERSION = "2.37.2"
 
 STATIC_FILES = {"studio.js": "application/javascript; charset=utf-8", "studio.css": "text/css; charset=utf-8",
                 "sw.js": "application/javascript; charset=utf-8"}

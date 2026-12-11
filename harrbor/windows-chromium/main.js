@@ -209,7 +209,7 @@ function createWindow() {
   const wc = win.webContents;
   wc.setWindowOpenHandler(({ url }) => {
     if (ours(url)) { wc.loadURL(url); return { action: "deny" }; }      // one window: open it here
-    if (/^(https?|mailto|tel):/i.test(url)) shell.openExternal(url);
+    if (/^(https?|mailto|tel|harrbor-worker):/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   wc.on("will-navigate", (e, url) => {
@@ -267,5 +267,24 @@ app.on("second-instance", (e, argv) => {
   const u = argv.find(a => /^https?:\/\//i.test(a));
   if (u && ours(u)) win.loadURL(u);
 });
-app.whenReady().then(() => { Menu.setApplicationMenu(null); hooks(session.defaultSession); createWindow(); });
+
+function maybeLaunchGigapixelWorker() {
+  try {
+    const appData = process.env.APPDATA || "";
+    const localAppData = process.env.LOCALAPPDATA || "";
+    if (!appData || !localAppData) return;
+    const cfgPath = path.join(appData, "HarrborGigapixelWorker", "config.json");
+    if (!fs.existsSync(cfgPath)) return;
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8") || "{}");
+    if (cfg.run_mode !== "harrbor_startup") return;
+    const pyw = path.join(localAppData, "HarrborGigapixelWorker", "venv", "Scripts", "pythonw.exe");
+    const wrk = path.join(localAppData, "HarrborGigapixelWorker", "worker.py");
+    if (fs.existsSync(pyw) && fs.existsSync(wrk)) {
+      const child = spawn(pyw, [wrk, "--if-queued"], { detached: true, stdio: "ignore", windowsHide: true });
+      child.unref();
+    }
+  } catch (e) {}
+}
+
+app.whenReady().then(() => { Menu.setApplicationMenu(null); hooks(session.defaultSession); createWindow(); maybeLaunchGigapixelWorker(); });
 app.on("window-all-closed", () => app.quit());

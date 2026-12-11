@@ -143,7 +143,8 @@ class TestHarrborBundle(unittest.TestCase):
 
     def test_build_records_src_hash_and_check_skips_rebuild(self):
         # Static check that cmd_build persists src_hash and kit so cmd_check stays idempotent
-        harrbor_py = open(os.path.join(KIT, "lib", "harrbor.py"), encoding="utf-8").read()
+        with open(os.path.join(KIT, "lib", "harrbor.py"), encoding="utf-8") as fp:
+            harrbor_py = fp.read()
         self.assertIn('st["src_hash"] = src_hash()', harrbor_py)
         self.assertIn('st["kit"] = kit_version()', harrbor_py)
 

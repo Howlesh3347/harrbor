@@ -34,7 +34,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "2.37.1"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
+VERSION = "2.37.2"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
 STATE = os.environ.get("SERVER_KIT_STATE", "/var/lib/server-kit")
 SECRETS = os.environ.get("SERVER_KIT_SECRETS", "/root/.server-kit")
 UMBREL_DIR = os.environ.get("UMBREL_DIR", "/opt/umbrel")

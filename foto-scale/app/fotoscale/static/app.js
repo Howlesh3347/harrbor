@@ -254,7 +254,7 @@
   function save(extra) {
     var body = collect();
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
-    return api("PUT", "/api/settings", body).then(function (r) { paintSettings(r); msg(T("save-msg"), "Saved.", "good"); return r; })
+    return api("PUT", "/api/settings", body).then(function (r) { paintSettings(r); msg(T("save-msg"), "Saved.", "good"); if (body.worker_run_mode) { try { var a = document.createElement("a"); a.href = "harrbor-worker://configure?mode=" + encodeURIComponent(body.worker_run_mode); a.click(); } catch (e) {} } return r; })
       .catch(function (e) { msg(T("save-msg"), e.message, "bad"); throw e; });
   }
   T("save").addEventListener("click", function () { save().catch(function () {}); });

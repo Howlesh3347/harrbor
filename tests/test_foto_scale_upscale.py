@@ -146,6 +146,28 @@ with tempfile.TemporaryDirectory() as td:
     assert ("orig-cmp-1", "asset-upscaled-1") in ctx.fake_im.copied
     assert ["asset-upscaled-1", "orig-cmp-1"] in ctx.fake_im.stacked
 
+
+    # worker_run_mode setting validation & /api/ext/worker/pending-count
+    with urllib.request.urlopen(base + "/api/ext/worker/pending-count", timeout=5) if False else urllib.request.urlopen(
+        urllib.request.Request(base + "/api/ext/worker/pending-count", headers={"X-Foto-Scale-Token": tok})
+    ) as r:
+        pc = json.loads(r.read().decode())
+    assert pc["pending"] == 0 and pc["run_mode"] == "system_startup", pc
+    s_req = urllib.request.Request(
+        base + "/api/settings",
+        data=json.dumps({"worker_run_mode": "harrbor_startup"}).encode(),
+        method="PUT",
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(s_req) as r:
+        assert r.status == 200
+    ctx.jobs.enqueue_upscale("orig-p1", "p1.png", "Wonder 4", "6x")
+    with urllib.request.urlopen(
+        urllib.request.Request(base + "/api/ext/worker/pending-count", headers={"X-Foto-Scale-Token": tok})
+    ) as r:
+        pc2 = json.loads(r.read().decode())
+    assert pc2["pending"] == 1 and pc2["run_mode"] == "harrbor_startup", pc2
+
     srv.should_exit = True
     ctx.jobs.close()
     t.join(2)
@@ -212,6 +234,28 @@ class FotoScaleUpscaleTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
 
+
+    def test_worker_icon_has_transparent_corners(self):
+        # Verify worker.py builds an RGBA icon with alpha==0 at corners (no black square border)
+        gw_dir = os.path.join(KIT, "gigapixel-worker")
+        with open(os.path.join(gw_dir, "worker.py"), encoding="utf-8") as fp:
+            src = fp.read()
+        script = (
+            "import json, sys\n"
+            "ns = {'__name__': 'worker_mod', '__file__': '/tmp/worker.py'}\n"
+            "exec(json.loads(sys.stdin.read()), ns)\n"
+            "im = ns['make_tray_icon_image']()\n"
+            "assert im.mode == 'RGBA' and im.size == (64, 64) and im.getpixel((0, 0))[3] == 0, im.getpixel((0, 0))\n"
+        )
+        import json as _json
+        res = subprocess.run(
+            ["docker", "exec", "-i", "howlesh-foto-scale_web_1", "python3", "-c", script],
+            input=_json.dumps(src),
+            text=True,
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,7 @@ GIGAPIXEL_MODELS = [
     "Text Refine",
 ]
 GIGAPIXEL_SCALES = ["6x", "4x", "2x", "1x"]
+WORKER_RUN_MODES = ["system_startup", "harrbor_startup", "foto_scale_only"]
 
 DEFAULTS = {
     "immich_url": "http://immich_server_1:2283",
@@ -47,6 +48,7 @@ DEFAULTS = {
     "tag_root": "Foto Scale",
     "stack_original": True,
     "human_delay": [0.6, 2.2],              # seconds between steps in the Topaz page, like a person
+    "worker_run_mode": "system_startup",
     "paused": False,
 }
 
@@ -89,6 +91,9 @@ def validate(new, current):
         elif k == "output_format":
             if v not in OUTPUT_FORMATS:
                 raise SettingsError("unknown output format")
+        elif k == "worker_run_mode":
+            if v not in WORKER_RUN_MODES:
+                raise SettingsError("unknown worker_run_mode")
         elif k == "max_in_flight":
             v = _num(v, 1, 4, "Pictures in Topaz at once", int)
         elif k == "webp_quality":

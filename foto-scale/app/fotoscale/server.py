@@ -29,6 +29,7 @@ from .config import (
     GIGAPIXEL_MODELS,
     GIGAPIXEL_SCALES,
     OUTPUT_FORMATS,
+    WORKER_RUN_MODES,
     SettingsError,
 )
 from .db import ACTIVE, STATES, to_json
@@ -231,6 +232,7 @@ def create_app(ctx):
             "scales": GIGAPIXEL_SCALES,
             "worker_online": ws["worker_online"],
             "worker_last_seen": ws["worker_last_seen"],
+            "worker_run_mode": ctx.settings.get("worker_run_mode"),
             "workers": ws["workers"],
         })
 
@@ -414,13 +416,23 @@ def create_app(ctx):
         except Exception:
             body = {}
         wid = str((body or {}).get("worker_id") or "pc-worker").strip() or "pc-worker"
+        if isinstance(body, dict) and body.get("set_run_mode") in WORKER_RUN_MODES:
+            ctx.settings.update({"worker_run_mode": body["set_run_mode"]})
         ctx.jobs.heartbeat_worker(
             wid,
             hostname=(body or {}).get("hostname") or "",
             mode=(body or {}).get("mode") or "auto",
             active_jobs=(body or {}).get("active_jobs") or 0,
         )
-        return JSONResponse({"ok": True, "server_time": time.time()})
+        return JSONResponse({"ok": True, "server_time": time.time(), "run_mode": ctx.settings.get("worker_run_mode")})
+
+    async def ext_worker_pending_count(request):
+        if not token_ok(request):
+            return err("wrong or missing token", 401)
+        return JSONResponse({
+            "pending": ctx.jobs.pending_upscale_count(),
+            "run_mode": ctx.settings.get("worker_run_mode"),
+        })
 
     async def ext_worker_claim(request):
         if not token_ok(request):
@@ -591,6 +603,7 @@ def create_app(ctx):
             "upscale_jobs": ctx.jobs.list_upscale(limit=40),
             "worker_online": ws["worker_online"],
             "worker_last_seen": ws["worker_last_seen"],
+            "worker_run_mode": ctx.settings.get("worker_run_mode"),
             "topaz": ctx.pipeline.topaz_state, "paused": s["paused"],
             "immich_ready": bool(ctx.settings.get("immich_key")),
         })
@@ -812,6 +825,7 @@ def create_app(ctx):
         Route("/api/ext/jobs", ext_jobs),
         Route("/api/ext/jobs/{jid:int}/thumb", ext_thumb),
         Route("/api/ext/worker/heartbeat", ext_worker_heartbeat, methods=["POST"]),
+        Route("/api/ext/worker/pending-count", ext_worker_pending_count),
         Route("/api/ext/worker/claim", ext_worker_claim, methods=["POST"]),
         Route("/api/ext/worker/jobs/{jid}/source", ext_worker_source),
         Route("/api/ext/worker/jobs/{jid}/progress", ext_worker_progress, methods=["POST"]),
