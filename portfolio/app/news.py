@@ -69,6 +69,12 @@ def classify_news_item(
             matched_sym = "KSE100"
         elif not matched_sym and any(k in blob for k in ("BITCOIN", "BTC")):
             matched_sym = "BTC-USD"
+        elif not matched_sym and any(k in blob for k in ("ETHEREUM", "ETH")):
+            matched_sym = "ETH-USD"
+        elif not matched_sym and any(k in blob for k in ("SOLANA", "SOL")):
+            matched_sym = "SOL-USD"
+        elif not matched_sym and any(k in blob for k in ("RIPPLE", "XRP", "BINANCE COIN", "BNB", "CARDANO", "ADA")):
+            matched_sym = "CRYPTO"
         elif not matched_sym and any(k in blob for k in ("GOLD", "TOLA", "XAU", "BULLION")):
             matched_sym = "GOLD"
 

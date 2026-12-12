@@ -155,7 +155,11 @@ def evaluate_drawdowns(
     for sym in settings.watchlist.psx_tickers:
         if sym.upper() not in [x[0] for x in tracked]:
             tracked.append((sym.upper(), "psx"))
-    tracked.append(("BTC-USD", "btc"))
+    cryptos = list(dict.fromkeys([c.upper() for c in (settings.watchlist.crypto_tickers or ["BTC"])]))
+    if "BTC" not in cryptos:
+        cryptos.insert(0, "BTC")
+    for csym in cryptos:
+        tracked.append((f"{csym}-USD", "btc"))
     gold_sym = "GOLD-TOLA-PKR" if settings.gold_config.display_unit == "tola" else "GOLD-GRAM-PKR"
     tracked.append((gold_sym, "gold"))
 

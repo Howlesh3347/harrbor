@@ -203,6 +203,8 @@ class FakeElement extends FakeNode {
   get id() { return this._attrs.id || ""; }
   set id(v) { this._attrs.id = String(v); }
   get className() { return this._attrs["class"] || ""; }
+  get hidden() { return Object.prototype.hasOwnProperty.call(this._attrs, "hidden"); }
+  set hidden(v) { if (v) this._attrs.hidden = ""; else delete this._attrs.hidden; }
   set className(v) { this._attrs["class"] = String(v); }
   get href() { return this._attrs.href || ""; }
   set href(v) { this._attrs.href = String(v); }
@@ -399,7 +401,7 @@ function bootStudio({ seedStorage = {}, onFetch, onWsSend, startOnline = true, s
     document,
     navigator: { userAgent: "Mozilla/5.0 Chrome/130.0 Harrbor/2.34.0", onLine: startOnline, clipboard: null },
     location: { protocol: "https:", host: "harrbor.com", hostname: "harrbor.com", port: "", origin: "https://harrbor.com", pathname: startPath, search: "", hash: "" },
-    history: { state: null, length: 2, pushState() {}, replaceState() {}, back() {}, go() {} },
+    history: { _backs: 0, state: null, length: 2, pushState(st) { this.state = st || null; this.length++; }, replaceState(st) { this.state = st || null; }, back() { this._backs++; }, go() {} },
     innerWidth: 1280,
     innerHeight: 800,
     devicePixelRatio: 1,
@@ -696,7 +698,32 @@ async function runTests() {
     assert(tbl.textContent.includes("Time until visible") && tbl.textContent.includes("App dial time until visible"));
   }
 
-  console.log("All 6 local-first regression tests passed.");
+  // 7. Pill Home & Close hide the app overlay cleanly without stepping backward into iframe history
+  {
+    const env = bootStudio();
+    const US = env.sandbox.UmbrelStudio;
+    const w = US.openWindow("immich", "https://immich.harrbor.com/");
+    assert.strictEqual(US.wmState.open, true, "window manager must open");
+    assert.strictEqual(US.wmState.count, 1);
+    assert(env.sandbox.history.state && env.sandbox.history.state.studioWin, "studioWin history flag expected");
+
+    const backsBefore = env.sandbox.history._backs;
+    US.homeWindow();
+    assert.strictEqual(env.sandbox.history._backs, backsBefore, "Home must not call history.back() into iframe history");
+    assert.strictEqual(US.wmState.open, false, "Home must hide wmRoot immediately");
+    assert(!env.sandbox.history.state || !env.sandbox.history.state.studioWin, "studioWin flag must be cleared on hide");
+
+    // Re-open app, simulate navigation inside iframe, then close via × -> must not leave empty black overlay
+    const w2 = US.openWindow("immich", "https://immich.harrbor.com/");
+    assert.strictEqual(US.wmState.open, true);
+    US.closeWindow(w2);
+    assert.strictEqual(env.sandbox.history._backs, backsBefore, "Close must not call history.back() into detached iframe history");
+    assert.strictEqual(US.wmState.count, 0);
+    assert.strictEqual(US.wmState.open, false, "Closing last app must hide wmRoot (no black screen)");
+    assert(!env.document.documentElement.classList.contains("studio-wm-open"), "studio-wm-open class must be removed");
+  }
+
+  console.log("All 7 local-first & window-manager regression tests passed.");
 }
 
 runTests().catch((err) => {

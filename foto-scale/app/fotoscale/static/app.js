@@ -101,11 +101,11 @@
     var vals = { queued: c.queued || 0, working: working, upscaling: c.upscaling || 0, finished: c.finished || 0, failed: c.failed || 0 };
     var counts = T("counts"); counts.textContent = "";
     COUNTS.forEach(function (k) { counts.appendChild(el("div", { class: "fs-count", "data-count": k[0] }, [el("b", { text: String(vals[k[0]]) }), el("span", { text: k[1] })])); });
-    var wb = T("worker-badge");
-    if (wb) {
+    [T("worker-badge"), T("settings-worker-badge")].forEach(function (wb) {
+      if (!wb) return;
       wb.textContent = st.worker_online ? "PC Worker: Online" : "PC Worker: Offline (queued)";
       wb.className = "fs-pill " + (st.worker_online ? "fs-pill-online" : "fs-pill-offline");
-    }
+    });
     var ulist = T("upscale-jobs");
     if (ulist) {
       ulist.textContent = "";

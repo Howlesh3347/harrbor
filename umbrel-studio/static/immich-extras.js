@@ -7,7 +7,7 @@
   window.__harrborImmichExtras = 1;
 
   var UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-  var PHOTO_URL_RE = /\/photos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:$|[/?#])/i;
+  var PHOTO_URL_RE = /\/(?:photos|assets)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:$|[/?#])/i;
 
   var state = {
     currentAssetId: null,
@@ -79,7 +79,24 @@
 
   function currentViewerAssetId() {
     var m = PHOTO_URL_RE.exec(location.pathname || "");
-    return m ? m[1] : null;
+    if (m) return m[1];
+    try {
+      var sp = new URLSearchParams(location.search || "");
+      var qp = sp.get("assetId") || sp.get("photoId");
+      if (qp && UUID_RE.test(qp)) return UUID_RE.exec(qp)[0];
+    } catch (e) {}
+    var viewer = document.getElementById("immich-asset-viewer");
+    if (viewer) {
+      var direct = viewer.getAttribute("data-asset-id") || "";
+      if (UUID_RE.test(direct)) return UUID_RE.exec(direct)[0];
+      var node = viewer.querySelector('[data-asset-id], img[src*="/assets/"], video[src*="/assets/"]');
+      if (node) {
+        var raw = node.getAttribute("data-asset-id") || node.getAttribute("src") || "";
+        var dm = UUID_RE.exec(raw);
+        if (dm) return dm[0];
+      }
+    }
+    return null;
   }
 
   function selectedGridAssetIds() {
@@ -122,39 +139,103 @@
     return Promise.resolve(list);
   }
 
-  // ---- Docks (Viewer + Multi-Select) ----
+  // ---- Docks (Viewer Toolbar + Menu Injection + Multi-Select) ----
+  function makeViewerButtons(vid, compact) {
+    var btns = [];
+    var sm = compact ? " hb-immich-btn-sm" : "";
+    if (state.stackAssets.length >= 2) {
+      btns.push(el("button", {
+        type: "button",
+        class: "hb-immich-btn" + sm,
+        "data-testid": "hb-compare-btn",
+        title: "Compare images in stack (original resolution)",
+        onclick: function (e) { e.stopPropagation(); openCompare(state.stackAssets, vid); }
+      }, [svgIcon("M12 3v18M4 6h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm11 0h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"), el("span", { text: "Compare" })]));
+    }
+    btns.push(el("button", {
+      type: "button",
+      class: "hb-immich-btn" + sm,
+      "data-testid": "hb-compress-btn",
+      title: "Compress and convert to WebP on server (reduces file size)",
+      onclick: function (e) { e.stopPropagation(); openCompressModal([vid]); }
+    }, [svgIcon("M4 14v6h6M20 10V4h-6M4 20l6-6M20 4l-6 6"), el("span", { text: "Compress WebP" })]));
+    btns.push(el("button", {
+      type: "button",
+      class: "hb-immich-btn hb-immich-btn-primary" + sm,
+      "data-testid": "hb-upscale-btn",
+      title: "Queue for Topaz Gigapixel Cloud Upscale",
+      onclick: function (e) { e.stopPropagation(); openUpscaleModal([vid]); }
+    }, [svgIcon("M12 3l1.9 5.8L20 10.7l-5.1 3.6L16.8 20 12 16.5 7.2 20l1.9-5.7L4 10.7l6.1-1.9z"), el("span", { text: "Upscale" })]));
+    return btns;
+  }
+
+  function injectViewerMenu(vid) {
+    if (!vid) return;
+    var candidates = document.querySelectorAll('[role="menu"], ul, [role="dialog"], div');
+    for (var i = 0; i < candidates.length; i++) {
+      var box = candidates[i];
+      if (!box || box.id === "hb-modal-root" || box.closest("#hb-modal-root") || box.closest("#hb-cmp-overlay")) continue;
+      if (box.children.length < 4 || box.children.length > 25) continue;
+      var txt = (box.textContent || "");
+      if (!/Refresh thumbnails|Move to locked folder|Upload and create stack/i.test(txt)) continue;
+      if (!/Download|Slideshow|Archive/i.test(txt)) continue;
+      if (box.querySelector('[data-hb-menu="1"]')) continue;
+      box.appendChild(el("div", { class: "hb-menu-divider", "data-hb-menu": "1" }));
+      box.appendChild(el("button", {
+        type: "button",
+        class: "hb-menu-item hb-menu-item-accent",
+        "data-hb-menu": "1",
+        "data-testid": "hb-menu-upscale",
+        onclick: function (e) { e.stopPropagation(); openUpscaleModal([vid]); }
+      }, [el("span", { text: "Upscale with Gigapixel" })]));
+      box.appendChild(el("button", {
+        type: "button",
+        class: "hb-menu-item",
+        "data-hb-menu": "1",
+        "data-testid": "hb-menu-compress",
+        onclick: function (e) { e.stopPropagation(); openCompressModal([vid]); }
+      }, [el("span", { text: "Compress to WebP" })]));
+      if (state.stackAssets.length >= 2) {
+        box.appendChild(el("button", {
+          type: "button",
+          class: "hb-menu-item",
+          "data-hb-menu": "1",
+          "data-testid": "hb-menu-compare",
+          onclick: function (e) { e.stopPropagation(); openCompare(state.stackAssets, vid); }
+        }, [el("span", { text: "Compare stack images" })]));
+      }
+      break;
+    }
+  }
+
   function renderDocks() {
     var vid = currentViewerAssetId();
+    var vBar = document.getElementById("hb-viewer-toolbar");
     var vDock = document.getElementById("hb-viewer-dock");
-    if (vid) {
+    var hostActions = vid ? document.querySelector('[data-testid="asset-viewer-navbar-actions"]') : null;
+
+    if (vid && hostActions) {
+      if (vDock) vDock.remove();
+      if (!vBar || vBar.parentElement !== hostActions) {
+        if (vBar) vBar.remove();
+        vBar = el("div", { id: "hb-viewer-toolbar", class: "hb-immich-toolbar-group" });
+        hostActions.insertBefore(vBar, hostActions.firstChild);
+      }
+      vBar.textContent = "";
+      makeViewerButtons(vid, true).forEach(function (b) { vBar.appendChild(b); });
+    } else if (vid) {
+      if (vBar) vBar.remove();
       if (!vDock) {
         vDock = el("div", { id: "hb-viewer-dock", class: "hb-immich-dock" });
         document.body.appendChild(vDock);
       }
       vDock.textContent = "";
-      if (state.stackAssets.length >= 2) {
-        vDock.appendChild(el("button", {
-          class: "hb-immich-btn",
-          "data-testid": "hb-compare-btn",
-          title: "Compare images in stack (original resolution)",
-          onclick: function () { openCompare(state.stackAssets, vid); }
-        }, [svgIcon("M12 3v18M4 6h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm11 0h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"), el("span", { text: "Compare" })]));
-      }
-      vDock.appendChild(el("button", {
-        class: "hb-immich-btn",
-        "data-testid": "hb-compress-btn",
-        title: "Compress and convert to WebP on server (reduces file size)",
-        onclick: function () { openCompressModal([vid]); }
-      }, [svgIcon("M4 14v6h6M20 10V4h-6M4 20l6-6M20 4l-6 6"), el("span", { text: "Compress WebP" })]));
-      vDock.appendChild(el("button", {
-        class: "hb-immich-btn hb-immich-btn-primary",
-        "data-testid": "hb-upscale-btn",
-        title: "Queue for Topaz Gigapixel Cloud Upscale",
-        onclick: function () { openUpscaleModal([vid]); }
-      }, [svgIcon("M12 3l1.9 5.8L20 10.7l-5.1 3.6L16.8 20 12 16.5 7.2 20l1.9-5.7L4 10.7l6.1-1.9z"), el("span", { text: "Upscale" })]));
-    } else if (vDock) {
-      vDock.remove();
+      makeViewerButtons(vid, false).forEach(function (b) { vDock.appendChild(b); });
+    } else {
+      if (vBar) vBar.remove();
+      if (vDock) vDock.remove();
     }
+    injectViewerMenu(vid);
 
     var sDock = document.getElementById("hb-select-dock");
     var sel = !vid ? selectedGridAssetIds() : [];
@@ -663,6 +744,7 @@
   }
 
   hookHistory(refreshViewerAsset);
+  setInterval(function () { if (!document.hidden) refreshViewerAsset(); }, 600);
   new MutationObserver(onDomChange).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-checked", "checked"] });
   document.addEventListener("change", onDomChange, true);
   refreshViewerAsset();

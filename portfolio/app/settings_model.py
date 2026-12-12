@@ -144,6 +144,19 @@ class BtcConfig(BaseModel):
 class WatchlistConfig(BaseModel):
     psx_tickers: List[str] = Field(default_factory=lambda: ["MEBL", "LUCK", "OGDC", "EFERT", "HUBC"])
     benchmarks: List[str] = Field(default_factory=lambda: ["KSE100"])
+    crypto_tickers: List[str] = Field(default_factory=lambda: ["BTC"])
+
+    @field_validator("crypto_tickers", mode="before")
+    @classmethod
+    def _clean_crypto(cls, v: Any) -> List[str]:
+        if not v:
+            return ["BTC"]
+        seen = []
+        for item in v:
+            s = re.sub(r"[-/](USD|USDT)$", "", str(item).strip().upper())
+            if s and re.match(r"^[A-Z0-9]{2,12}$", s) and s not in seen:
+                seen.append(s)
+        return seen or ["BTC"]
 
     @field_validator("psx_tickers", "benchmarks", mode="before")
     @classmethod

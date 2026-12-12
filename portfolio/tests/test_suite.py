@@ -299,3 +299,27 @@ def test_fastapi_routes_and_custom_provider(tmp_path: Path) -> None:
 
     news_res = client.get("/api/news").json()
     assert "brief" in news_res and "items" in news_res
+
+
+def test_multi_crypto_watchlist_and_drawdown(tmp_path: Path) -> None:
+    db = PortfolioDB(str(tmp_path))
+    s = db.get_settings()
+    s.watchlist.crypto_tickers = ["BTC", "ETH-USD", "sol", "BTC"]
+    saved = db.save_settings(s)
+    assert saved.watchlist.crypto_tickers == ["BTC", "ETH", "SOL"]
+
+    db.upsert_latest_quote("ETH-USD", "btc", 2100.0, "USD", "binance")
+    db.upsert_latest_quote("ETH-PKR", "btc", 580000.0, "PKR", "derived")
+    db.upsert_history_points("ETH-USD", "btc", _make_history(3000.0, 2100.0), "binance")
+
+    quotes = db.get_all_latest_quotes()
+    histories = {"ETH-USD": db.get_history("ETH-USD", 120)}
+    rows, alerts, _ = evaluate_drawdowns(saved, quotes, histories, {}, [])
+    eth_row = next(r for r in rows if r["symbol"] == "ETH-USD")
+    assert eth_row["active_tier"] == 2  # -30% drop triggers Tier 2
+    assert any(a["symbol"] == "ETH-USD" for a in alerts)
+
+    app = create_app(db=db, enable_scheduler=False)
+    client = TestClient(app)
+    r_eth = client.get("/api/market/latest/ETH-USD")
+    assert r_eth.status_code == 200 and r_eth.json()["price"] == 2100.0

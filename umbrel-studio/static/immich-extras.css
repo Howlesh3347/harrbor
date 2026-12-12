@@ -2,9 +2,9 @@
 
 .hb-immich-dock {
   position: fixed;
-  top: 72px;
+  bottom: 76px;
   right: 18px;
-  z-index: 9500;
+  z-index: 20000;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -60,7 +60,7 @@
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 9500;
+  z-index: 20000;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -252,7 +252,7 @@
   position: fixed;
   right: 18px;
   bottom: 18px;
-  z-index: 9600;
+  z-index: 20010;
   width: min(360px, calc(100vw - 24px));
   background: rgba(20, 22, 29, 0.94);
   backdrop-filter: blur(12px);
@@ -543,4 +543,49 @@
   color: #d6dae6;
   margin-bottom: 10px;
   cursor: pointer;
+}
+
+.hb-immich-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+}
+
+.hb-immich-btn-sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.hb-menu-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.hb-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hb-menu-item:hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.hb-menu-item-accent {
+  color: #38bdf8;
+  font-weight: 600;
 }

@@ -34,6 +34,9 @@ class ImmichExtrasTests(unittest.TestCase):
         self.assertIn("openCompressModal", js)
         self.assertIn("/original", js)
         self.assertIn("Compare", js)
+        self.assertIn("asset-viewer-navbar-actions", js)
+        self.assertIn("injectViewerMenu", js)
+        self.assertIn("immich-asset-viewer", js)
 
         ar = load_router()
         self.assertIn(b"immich-extras.js", ar.HELPER_JS)

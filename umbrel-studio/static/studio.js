@@ -547,7 +547,7 @@
       window.WebSocket = Watched;
     }
   } catch (e) {}
-  var VERSION = "2.38.0";
+  var VERSION = "2.38.1";
   var API = "/studio/api";
   var CACHE_KEY = "umbrel-studio-config";
   var DOCK_RE = /\/assets\/dock\/dock-([a-z0-9-]+)\.(webp|png|jpe?g|svg)/i;
@@ -4096,6 +4096,7 @@
       wmChips.appendChild(chip);
     });
     var n = wins.length;
+    if (!n && wmRoot && !wmRoot.hidden) wmRoot.hidden = true;
     wmPill.hidden = !(n && wmRoot.hidden);
     if (wmRoot.hidden) wmDockOpen(false);
     wmPill.textContent = n === 1 ? appName(wins[0].id) : n + " apps open";
@@ -4278,13 +4279,25 @@
     wmPaint();
     try { w.frame.focus(); } catch (e) {}
   }
+  function wmClearWinHistoryState() {
+    if (history.state && history.state.studioWin) {
+      try {
+        var st = Object.assign({}, history.state);
+        delete st.studioWin;
+        history.replaceState(st, "");
+      } catch (e) {}
+    }
+  }
   function wmHide() {
-    if (!wmRoot || wmRoot.hidden) return;
+    if (!wmRoot) return;
     wmRoot.hidden = true;
+    wmClearWinHistoryState();
+    wmDockOpen(false);
+    edgeOpen(false);
     wmPaint();
   }
   function wmHomeClick() {
-    if (history.state && history.state.studioWin) history.back(); else wmHide();
+    wmHide();
   }
   function wmClose(w, quiet) {
     var i = wins.indexOf(w);
@@ -4296,12 +4309,12 @@
     if (quiet) return;
     if (wmActive === w) {
       wmActive = wins[i] || wins[i - 1] || null;
-      if (wmActive) wmShow(wmActive); else wmHomeClick();
+      if (wmActive) wmShow(wmActive); else wmHide();
     }
     wmPaint();
   }
   window.addEventListener("popstate", function (e) {
-    if (wmRoot && !wmRoot.hidden && !(e.state && e.state.studioWin)) wmHide();
+    if (wmRoot && !wmRoot.hidden && (!wins.length || !(e.state && e.state.studioWin))) wmHide();
   });
   function wmFromAddress() {   // ?studio-app=<id> opens that app in a window straight away (handy for shortcuts)
     var m = /[?&]studio-app=([a-z0-9-]+)/.exec(location.search);
@@ -7861,7 +7874,7 @@
   window.UmbrelStudio = { version: VERSION, mcpFix: mcpFix, unstickPage: unstickPage, open: openStudio, openRow: openNative, rows: NATIVE_ROWS, close: closeStudio,
     dialOpen: dialOpen, dialClose: dialClose, setOnline: setStudioOnline, animateGreeting: animateGreetingName, speedTables: speedTables, SPEED_ROWS: SPEED_ROWS,
     get config() { return clone(config); }, netReport: ndReport,
-    openWindow: function (id, url) { return wmOpen({ id: id, url: url }); } };
+    openWindow: function (id, url) { return wmOpen({ id: id, url: url }); }, closeWindow: wmClose, homeWindow: wmHomeClick, get wmState() { return { open: wmRoot ? !wmRoot.hidden : false, count: wins.length }; } };
 })();
 
 /* @harrbor-escape-back (kit 2.18.22): in Harrbor for Windows, Escape goes back one step, like Android's back button.

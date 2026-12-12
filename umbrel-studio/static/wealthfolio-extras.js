@@ -438,6 +438,7 @@
       '    <div class="hb-wf-field"><label>Gold Unit / Sarafa Premium %</label><div class="hb-wf-row"><select id="cfg-gold-unit" class="hb-wf-select"><option value="tola"' + (s.gold_config.display_unit === "tola" ? " selected" : "") + '>Tola</option><option value="gram"' + (s.gold_config.display_unit === "gram" ? " selected" : "") + '>Gram</option></select><input id="cfg-gold-prem" class="hb-wf-input" type="number" step="0.5" style="width:80px" value="' + esc(s.gold_config.sarafa_premium_pct) + '" /></div></div>' +
       '    <div class="hb-wf-field"><label>BTC Batch Withdraw Threshold ($)</label><input id="cfg-btc-thresh" class="hb-wf-input" type="number" value="' + esc(s.btc_config.binance_withdraw_threshold_usd) + '" /></div>' +
       '    <div class="hb-wf-field"><label>PSX Watchlist (comma tickers)</label><input id="cfg-watchlist" class="hb-wf-input" value="' + esc((s.watchlist.psx_tickers || []).join(", ")) + '" /></div>' +
+      '    <div class="hb-wf-field"><label>Crypto Watchlist (comma e.g. BTC, ETH, SOL)</label><input id="cfg-crypto-wl" class="hb-wf-input" value="' + esc((s.watchlist.crypto_tickers || ["BTC"]).join(", ")) + '" /></div>' +
       '    <div class="hb-wf-field"><label>Per-Ticker Drawdown Overrides (JSON)</label><input id="cfg-overrides" class="hb-wf-input" value="' + esc(ovJson) + '" /></div>' +
       '  </div>' +
       '</div>' +
@@ -666,6 +667,7 @@
           next.btc_config.binance_withdraw_threshold_usd = Number(document.getElementById("cfg-btc-thresh").value || 400);
           next.btc_config.readonly_addresses = document.getElementById("cfg-btc-addrs").value.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
           next.watchlist.psx_tickers = document.getElementById("cfg-watchlist").value.split(",").map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
+          next.watchlist.crypto_tickers = document.getElementById("cfg-crypto-wl").value.split(",").map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
           next.schedule.health_failure_threshold = parseInt(document.getElementById("cfg-fail-th").value || "3", 10);
           next.telegram.enabled = document.getElementById("cfg-tg-en").value === "true";
 

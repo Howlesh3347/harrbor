@@ -22,6 +22,13 @@ from .db import PortfolioDB, utc_now_iso
 from .settings_model import PortfolioSettings
 
 TROY_OUNCE_GRAMS = 31.1034768
+COINGECKO_IDS = {
+    "BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana", "BNB": "binancecoin",
+    "XRP": "ripple", "ADA": "cardano", "DOGE": "dogecoin", "LINK": "chainlink",
+    "AVAX": "avalanche-2", "TON": "the-open-network", "SUI": "sui", "LTC": "litecoin",
+    "DOT": "polkadot", "POL": "polygon-ecosystem-token", "MATIC": "matic-network",
+    "UNI": "uniswap", "ATOM": "cosmos", "NEAR": "near", "TRX": "tron", "ARB": "arbitrum",
+}
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "application/json, text/html, */*; q=0.8",
@@ -261,10 +268,10 @@ def parse_binance_klines(payload: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def parse_coingecko_price(payload: Any) -> float:
-    p = _to_float((payload or {}).get("bitcoin", {}).get("usd") if isinstance(payload, dict) else None)
+def parse_coingecko_price(payload: Any, coin_id: str = "bitcoin") -> float:
+    p = _to_float((payload or {}).get(coin_id, {}).get("usd") if isinstance(payload, dict) else None)
     if not p or p <= 0:
-        raise ValueError("Invalid CoinGecko BTC payload")
+        raise ValueError(f"Invalid CoinGecko payload for {coin_id}")
     return p
 
 
@@ -460,40 +467,64 @@ class MarketDataService:
 
         return usd_pkr, xau_usd
 
-    def refresh_btc(self, client: httpx.Client, usd_pkr: Optional[float]) -> Optional[float]:
+    def refresh_crypto(self, client: httpx.Client, settings: PortfolioSettings, usd_pkr: Optional[float]) -> Dict[str, Optional[float]]:
+        coins = list(dict.fromkeys([c.upper() for c in (settings.watchlist.crypto_tickers or ["BTC"])]))
+        if "BTC" not in coins:
+            coins.insert(0, "BTC")
+        prices: Dict[str, Optional[float]] = {}
+        ok_count = 0
+        last_err = ""
         t0 = time.monotonic()
-        btc_usd: Optional[float] = None
-        try:
-            r = client.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT")
-            r.raise_for_status()
-            price = parse_binance_ticker(r.json())
-            btc_usd = self._safe_store_quote("BTC-USD", "btc", price, "USD", "binance", "btc", int((time.monotonic() - t0) * 1000))
-            if len(self.db.get_history("BTC-USD", 120)) < 60:
-                rk = client.get("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=120")
-                if rk.status_code == 200:
-                    self.db.upsert_history_points("BTC-USD", "btc", parse_binance_klines(rk.json()), "binance")
-        except Exception as e1:
-            try:
-                r2 = client.get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd")
-                r2.raise_for_status()
-                price = parse_coingecko_price(r2.json())
-                btc_usd = self._safe_store_quote("BTC-USD", "btc", price, "USD", "coingecko-fallback", "btc", int((time.monotonic() - t0) * 1000))
-            except Exception as e2:
-                try:
-                    r3 = client.get("https://api.kraken.com/0/public/Ticker?pair=XBTUSD")
-                    r3.raise_for_status()
-                    price = parse_kraken_btc(r3.json())
-                    btc_usd = self._safe_store_quote("BTC-USD", "btc", price, "USD", "kraken-fallback", "btc", int((time.monotonic() - t0) * 1000))
-                except Exception as e3:
-                    self.db.record_provider_failure("btc", f"binance={e1}; cg={e2}; kraken={e3}")
-                    self.db.mark_quote_stale("BTC-USD")
-                    cached = self.db.get_latest_quote("BTC-USD")
-                    btc_usd = cached["price"] if cached else None
 
-        if btc_usd and usd_pkr:
-            btc_pkr = round(btc_usd * usd_pkr, 2)
-            self.db.upsert_latest_quote("BTC-PKR", "btc", btc_pkr, "PKR", "derived")
-        return btc_usd
+        for sym in coins:
+            q_key = f"{sym}-USD"
+            p_key = f"{sym}-PKR"
+            coin_usd: Optional[float] = None
+            try:
+                r = client.get(f"https://api.binance.com/api/v3/ticker/price?symbol={sym}USDT")
+                r.raise_for_status()
+                price = parse_binance_ticker(r.json())
+                coin_usd = self._safe_store_quote(q_key, "btc", price, "USD", "binance", "btc", int((time.monotonic() - t0) * 1000))
+                if len(self.db.get_history(q_key, 120)) < 60:
+                    rk = client.get(f"https://api.binance.com/api/v3/klines?symbol={sym}USDT&interval=1d&limit=120")
+                    if rk.status_code == 200:
+                        self.db.upsert_history_points(q_key, "btc", parse_binance_klines(rk.json()), "binance")
+                ok_count += 1
+            except Exception as e1:
+                cg_id = COINGECKO_IDS.get(sym, sym.lower())
+                try:
+                    r2 = client.get(f"https://api.coingecko.com/api/v3/simple/price?ids={cg_id}&vs_currencies=usd")
+                    r2.raise_for_status()
+                    price = parse_coingecko_price(r2.json(), cg_id)
+                    coin_usd = self._safe_store_quote(q_key, "btc", price, "USD", "coingecko-fallback", "btc", int((time.monotonic() - t0) * 1000))
+                    ok_count += 1
+                except Exception as e2:
+                    if sym == "BTC":
+                        try:
+                            r3 = client.get("https://api.kraken.com/0/public/Ticker?pair=XBTUSD")
+                            r3.raise_for_status()
+                            price = parse_kraken_btc(r3.json())
+                            coin_usd = self._safe_store_quote(q_key, "btc", price, "USD", "kraken-fallback", "btc", int((time.monotonic() - t0) * 1000))
+                            ok_count += 1
+                        except Exception as e3:
+                            last_err = f"{sym}: binance={e1}; cg={e2}; kraken={e3}"
+                    else:
+                        last_err = f"{sym}: binance={e1}; cg={e2}"
+                    if coin_usd is None:
+                        self.db.mark_quote_stale(q_key)
+                        cached = self.db.get_latest_quote(q_key)
+                        coin_usd = cached["price"] if cached else None
+
+            if coin_usd and usd_pkr:
+                self.db.upsert_latest_quote(p_key, "btc", round(coin_usd * usd_pkr, 2), "PKR", "derived")
+            prices[sym] = coin_usd
+
+        if ok_count == 0 and last_err:
+            self.db.record_provider_failure("btc", last_err)
+        return prices
+
+    def refresh_btc(self, client: httpx.Client, usd_pkr: Optional[float]) -> Optional[float]:
+        return self.refresh_crypto(client, self.db.get_settings(), usd_pkr).get("BTC")
 
     def refresh_psx(self, client: httpx.Client, settings: PortfolioSettings) -> List[Dict[str, Any]]:
         announcements_collected: List[Dict[str, Any]] = []
@@ -597,7 +628,8 @@ class MarketDataService:
         cfg = settings or self.db.get_settings()
         with self._client() as client:
             usd_pkr, xau_usd = self.refresh_fx_and_gold(client, cfg)
-            btc_usd = self.refresh_btc(client, usd_pkr)
+            crypto_map = self.refresh_crypto(client, cfg, usd_pkr)
+            btc_usd = crypto_map.get("BTC")
             announcements = self.refresh_psx(client, cfg)
         return {
             "usd_pkr": usd_pkr,
