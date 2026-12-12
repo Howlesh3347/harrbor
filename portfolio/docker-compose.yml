@@ -1,0 +1,24 @@
+services:
+  portfolio:
+    image: harrbor-portfolio:local
+    container_name: harrbor-portfolio
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8095:8095"
+    environment:
+      PORTFOLIO_DATA_DIR: /data
+      WEALTHFOLIO_DATA_DIR: /wealthfolio-data
+      TZ: Asia/Karachi
+    volumes:
+      - /var/lib/server-kit/portfolio:/data
+      - /opt/umbrel/data/app-data/wealthfolio/data:/wealthfolio-data:ro
+    networks:
+      - umbrel_main_network
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+networks:
+  umbrel_main_network:
+    external: true

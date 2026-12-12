@@ -4,6 +4,11 @@ Newest first. Add a line for every change, and run `tools/set-version.py <versio
 Each heading is `## <version> — <date> — <short description>`: Studio's Updates tab shows that description
 for every kit installed (history and saved versions), so keep it short.
 
+## 2.38.0 — 2026-12-12 — Wealthfolio portfolio tracker, PKR action planner, dip radar & live news
+- **Wealthfolio + Harrbor Portfolio Companion (`portfolio/`, `steps/2-custom/47-portfolio.sh`):** Deployed Wealthfolio from Umbrel App Store paired with a modular Python/FastAPI companion (`harrbor-portfolio:local`, internal `8095`) and read-only SQLite sync (`wealthfolio_sync.py`).
+- **Unified In-App Workspace (`umbrel-studio/app_router.py`, `wealthfolio-extras.{js,css}`):** Injected a single **Strategy & Alerts** workspace inside Wealthfolio (`/__studio_router/portfolio/*` session-guarded proxy) featuring the PKR **Action Planner** (80/20 split & Rebalance-Weighted modes), **Dip Radar** (rolling 90-day high + 52w reference, Tier 1/2 triggers & cooldowns), **News & Brief** (official PSX DPS filings + Business Recorder/Dawn/Google News/Cointelegraph RSS + deterministic suggestions), full **Settings**, and **System Health** watchdog.
+- **Resilient Feeds, Watchdog, Backups & Tests (`offsite.py`, `tests/test_portfolio.py`):** Added multi-source PSX/KSE-100/BTC/Gold-PKR adapters with sanity guards, Wealthfolio Custom Market Data endpoints (`/api/market/latest|history/{symbol}`), optional Telegram bot commands, nightly Hetzner `restic` SQLite `.backup()` snapshots (`portfolio.db` + Wealthfolio `app.db`), and comprehensive `pytest` + contract tests (10/10 suites passing).
+
 ## 2.37.3 — 2026-12-11 — UI copy polish across Studio, Foto Scale, Immich, Worker & Android
 - **Neutral, product-grade UI copy (`studio.js`, `foto-scale`, `immich-extras.js`, `worker.py`, `ShareActivity.java`):** Removed personal assistant references and internal jargon in Studio Settings, diagnostics, and update dialogs; removed the obsolete Topaz-Web tab and MP downscaler settings from Foto Scale UI; updated Windows worker tray mode label to `Automatic` / `Assisted`.
 

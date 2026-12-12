@@ -135,6 +135,8 @@ install_service() {
   install -m 644 "$SRC/static/sw.js" "$HOME_DIR/static/sw.js"
   install -m 644 "$SRC/static/immich-extras.js" "$HOME_DIR/static/immich-extras.js"
   install -m 644 "$SRC/static/immich-extras.css" "$HOME_DIR/static/immich-extras.css"
+  install -m 644 "$SRC/static/wealthfolio-extras.js" "$HOME_DIR/static/wealthfolio-extras.js"
+  install -m 644 "$SRC/static/wealthfolio-extras.css" "$HOME_DIR/static/wealthfolio-extras.css"
   install -m 755 "$SRC/install.sh" "$HOME_DIR/install.sh"
   cat > "/etc/systemd/system/$SERVICE.service" <<EOF
 [Unit]

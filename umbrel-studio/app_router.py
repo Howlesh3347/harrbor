@@ -59,10 +59,13 @@ HELPER_PATH = "/__studio_router/app.js"     # 2.18.17: a small helper added to a
 IMMICH_EXTRAS_JS_PATH = "/__studio_router/immich-extras.js"
 IMMICH_EXTRAS_CSS_PATH = "/__studio_router/immich-extras.css"
 UPSCALE_PROXY_PREFIX = "/__studio_router/upscale/"
+WEALTHFOLIO_EXTRAS_JS_PATH = "/__studio_router/wealthfolio-extras.js"
+WEALTHFOLIO_EXTRAS_CSS_PATH = "/__studio_router/wealthfolio-extras.css"
+PORTFOLIO_PROXY_PREFIX = "/__studio_router/portfolio/"
 DASHBOARD_PORT = int(os.environ.get("DASHBOARD_PORT", "80"))     # Umbrel's own web interface on this server
 STUDIO_PORT = int(os.environ.get("STUDIO_PORT", "8790"))         # Studio's service, for /studio/ if it arrives here
 REFRESH_SECONDS = 30
-VERSION = "2.37.3"
+VERSION = "2.38.0"
 IDLE_SECONDS = 120          # how long a kept-open connection may wait for its next request
 UMBREL_DATA = os.environ.get("UMBREL_DATA", "/opt/umbrel/data")
 LABEL = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -419,21 +422,28 @@ def _escape_back_js():
 
 
 HELPER_JS += _escape_back_js()
-HELPER_JS += b"""
+HELPER_JS += rb"""
 ;(function () {
   try {
-    if (!/^immich\./i.test(location.hostname || "")) return;
+    var hname = location.hostname || "";
+    var isImmich = /^immich\./i.test(hname);
+    var isWealth = /^wealthfolio\./i.test(hname);
+    if (!isImmich && !isWealth) return;
     function mount() {
       var h = document.head || document.documentElement;
       if (!h) return;
-      if (!document.getElementById("hb-immich-css")) {
+      var cssId = isImmich ? "hb-immich-css" : "hb-wealthfolio-css";
+      var cssHref = isImmich ? "/__studio_router/immich-extras.css" : "/__studio_router/wealthfolio-extras.css";
+      var jsId = isImmich ? "hb-immich-js" : "hb-wealthfolio-js";
+      var jsSrc = isImmich ? "/__studio_router/immich-extras.js" : "/__studio_router/wealthfolio-extras.js";
+      if (!document.getElementById(cssId)) {
         var l = document.createElement("link");
-        l.id = "hb-immich-css"; l.rel = "stylesheet"; l.href = "/__studio_router/immich-extras.css";
+        l.id = cssId; l.rel = "stylesheet"; l.href = cssHref;
         h.appendChild(l);
       }
-      if (!document.getElementById("hb-immich-js")) {
+      if (!document.getElementById(jsId)) {
         var sc = document.createElement("script");
-        sc.id = "hb-immich-js"; sc.defer = true; sc.src = "/__studio_router/immich-extras.js";
+        sc.id = jsId; sc.defer = true; sc.src = jsSrc;
         h.appendChild(sc);
       }
     }
@@ -603,12 +613,18 @@ async def _one(reader, writer, head, first):
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nCache-Control: no-cache\r\n"
                      b"X-Content-Type-Options: nosniff\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(HELPER_JS) + HELPER_JS)
         return False
-    if path_only in (IMMICH_EXTRAS_JS_PATH, IMMICH_EXTRAS_CSS_PATH) and len(host.split(".")) >= 3:
-        fname = "immich-extras.js" if path_only == IMMICH_EXTRAS_JS_PATH else "immich-extras.css"
+    _router_extras = {
+        IMMICH_EXTRAS_JS_PATH: "immich-extras.js",
+        IMMICH_EXTRAS_CSS_PATH: "immich-extras.css",
+        WEALTHFOLIO_EXTRAS_JS_PATH: "wealthfolio-extras.js",
+        WEALTHFOLIO_EXTRAS_CSS_PATH: "wealthfolio-extras.css",
+    }
+    if path_only in _router_extras and len(host.split(".")) >= 3:
+        fname = _router_extras[path_only]
         ctype = "text/javascript; charset=utf-8" if fname.endswith(".js") else "text/css; charset=utf-8"
         data = _read_router_static(fname)
         if data is None:
-            writer.write(_page("404 Not Found", "Not found", "Immich extras asset missing."))
+            writer.write(_page("404 Not Found", "Not found", "App extras asset missing."))
             return False
         writer.write(("HTTP/1.1 200 OK\r\nContent-Type: %s\r\nCache-Control: no-cache\r\n"
                       "X-Content-Type-Options: nosniff\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
@@ -654,6 +670,7 @@ async def _one(reader, writer, head, first):
         return False
 
     upscale_proxy = (mode == "app" and app_id == "immich" and path_only.startswith(UPSCALE_PROXY_PREFIX))
+    portfolio_proxy = (mode == "app" and app_id == "wealthfolio" and path_only.startswith(PORTFOLIO_PROXY_PREFIX))
     if upscale_proxy:
         authed = bool(verify(cookies.get(COOKIE, ""), "c", host))
         if not authed:
@@ -675,6 +692,15 @@ async def _one(reader, writer, head, first):
             up_host, up_port = fs_app["app_ip"], fs_app["app_port"]
         else:
             up_host, up_port = "127.0.0.1", fs_app["proxy_port"]
+    elif portfolio_proxy:
+        if not verify(cookies.get(COOKIE, ""), "c", host):
+            body = json.dumps({"error": "unauthorized"}).encode()
+            writer.write(b"HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n"
+                         b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
+            return False
+        new_target = "/api/" + target[len(PORTFOLIO_PROXY_PREFIX):]
+        lines[0] = "%s %s %s" % (method, new_target, version)
+        up_host, up_port = "127.0.0.1", int(os.environ.get("PORTFOLIO_PORT", "8095"))
     elif mode == "app" and needs_login(app, path_only) and not verify(cookies.get(COOKIE, ""), "c", host):
         if method in ("GET", "HEAD") and hget("upgrade") == "":
             writer.write(_redirect("https://%s/studio/app-login?h=%s&r=%s"

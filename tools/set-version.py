@@ -29,7 +29,8 @@ FILES = [("umbrel-studio/static/studio.js", r'(var VERSION = ")[^"]+(")'),
          ("lib/cloudflare.py", r'(^VERSION = ")[^"]+(")'),
          ("lib/jobs.py", r'(^VERSION = ")[^"]+(")'),
          ("euro-office-helpers/plugins/auto-sync-cc/config.json", r'("version":\s*")[^"]+(")'),
-         ("euro-office-helpers/plugins/fit-images-menu/config.json", r'("version":\s*")[^"]+(")')]
+         ("euro-office-helpers/plugins/fit-images-menu/config.json", r'("version":\s*")[^"]+(")'),
+         ("portfolio/app/__init__.py", r'(^VERSION = ")[^"]+(")')]
 
 def main(v):
     if not re.match(r"^\d+\.\d+\.\d+$", v):

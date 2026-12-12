@@ -26,7 +26,7 @@ set -u   # (no pipefail: "grep -q" ends pipes early on purpose)
 KIT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")" && pwd)"
 CONF_FILE="${SERVER_KIT_CONF:-/etc/server-kit.conf}"
 LOG_FILE="${SERVER_KIT_LOG:-/var/log/server-kit.log}"
-KIT_VERSION="2.37.3 (2026-12-11)"
+KIT_VERSION="2.38.0 (2026-12-12)"
 
 # The steps live in steps/<n>-<name>/*.sh, one file per feature, found automatically (see DEVELOPING.md).
 # Each file calls register_step <id> <installer 1|2> <order> "<title>" and defines step_<id>.

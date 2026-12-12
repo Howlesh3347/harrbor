@@ -37,7 +37,7 @@ import urllib.parse
 
 import ai_console
 
-VERSION = "2.37.3"
+VERSION = "2.38.0"
 BODY_MAX = 8 * 1024 * 1024
 READ_MAX = 256 * 1024          # file contents returned per server_read_file call
 TRANSFER_MAX = 4 * 1024 ** 3   # one HTTP upload (kit 2.28)

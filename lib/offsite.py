@@ -34,7 +34,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "2.37.3"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
+VERSION = "2.38.0"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
 STATE = os.environ.get("SERVER_KIT_STATE", "/var/lib/server-kit")
 SECRETS = os.environ.get("SERVER_KIT_SECRETS", "/root/.server-kit")
 UMBREL_DIR = os.environ.get("UMBREL_DIR", "/opt/umbrel")
@@ -407,24 +407,36 @@ def dump_databases(log):
     return made, skip
 
 
+def _backup_sqlite(src_path, dst_path, label, log):
+    if not os.path.exists(src_path):
+        return
+    try:
+        src = sqlite3.connect("file:%s?mode=ro" % src_path, uri=True, timeout=30)
+        out_db = sqlite3.connect(dst_path + ".tmp")
+        src.backup(out_db)
+        out_db.close(); src.close()
+        os.replace(dst_path + ".tmp", dst_path)
+    except sqlite3.Error as e:
+        log("%s database: %s" % (label, e))
+
+
 def umbrel_settings(log):
-    """Umbrel's settings (umbrel.yaml) and its database, copied consistently."""
+    """Umbrel's settings (umbrel.yaml) and databases, copied consistently."""
     dst = os.path.join(ODIR, "umbrel")
     os.makedirs(dst, mode=0o700, exist_ok=True)
     try:
         shutil.copy2(os.path.join(DATA, "umbrel.yaml"), os.path.join(dst, "umbrel.yaml"))
     except OSError:
         pass
-    db = os.path.join(DATA, "umbrel.db")
-    if os.path.exists(db):
-        try:
-            src = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=30)
-            out_db = sqlite3.connect(os.path.join(dst, "umbrel.db.tmp"))
-            src.backup(out_db)
-            out_db.close(); src.close()
-            os.replace(os.path.join(dst, "umbrel.db.tmp"), os.path.join(dst, "umbrel.db"))
-        except sqlite3.Error as e:
-            log("Umbrel's database: %s" % e)
+    _backup_sqlite(os.path.join(DATA, "umbrel.db"), os.path.join(dst, "umbrel.db"), "Umbrel's", log)
+    os.makedirs(DUMPS, mode=0o700, exist_ok=True)
+    _backup_sqlite(os.path.join(STATE, "portfolio", "portfolio.db"), os.path.join(DUMPS, "portfolio.db"), "Portfolio", log)
+    wf_profiles = os.path.join(DATA, "app-data", "wealthfolio", "data", "profiles")
+    if os.path.isdir(wf_profiles):
+        for prof in sorted(os.listdir(wf_profiles)):
+            wf_db = os.path.join(wf_profiles, prof, "app.db")
+            if re.match(r"^[A-Za-z0-9_-]+$", prof) and os.path.isfile(wf_db):
+                _backup_sqlite(wf_db, os.path.join(DUMPS, "wealthfolio-%s.db" % prof), "Wealthfolio(%s)" % prof, log)
 
 
 def cmd_run(reason="by hand"):

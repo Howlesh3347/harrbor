@@ -19,7 +19,7 @@ import subprocess
 import time
 import sys
 
-VERSION = "2.37.3"
+VERSION = "2.38.0"
 
 KIT_DIRS = [os.environ.get("SERVER_KIT_DIR", ""), "/opt/server-kit", "/root/server-kit"]
 

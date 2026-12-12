@@ -21,7 +21,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "2.37.3"
+VERSION = "2.38.0"
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SETUP = os.environ.get("WIZARD_SETUP") or os.path.join(KIT, "setup.sh")      # tests point this at a fake
 PAGE = os.path.join(KIT, "wizard", "index.html")

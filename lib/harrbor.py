@@ -30,7 +30,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = "2.37.3"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
+VERSION = "2.38.0"          # the kit's version: every part of the kit carries the same one (tools/set-version.py)
 KIT = os.environ.get("HARRBOR_KIT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(KIT, "harrbor")
 STATE_DIR = os.environ.get("HARRBOR_STATE", "/var/lib/server-kit/harrbor")
