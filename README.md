@@ -12,7 +12,11 @@ Harrbor Native is a modular Flutter application for **Windows** and **Android** 
   - `mod_fotosuper` (removable) — Cross-platform Foto Scale and Gigapixel queue (Wonder 4 / 6x / WebP q90 defaults, compress-only mode, worker startup mode dropdown, desktop execution notice on Android)
   - `mod_portfolio` (removable) — Pure Dart PKR portfolio engine & dashboard (configurable 35/25/20/20 targets, 80/20 monthly DCA calculator, Dip Reserve 10–15% cap warning, Tier 1/2 drawdown alerts with cooldown deduplication, ±5% drift detection, dividend recycler, and news summaries)
 - **Layer 2 — External App Adapters (live integration next):** Windows headless Topaz runner (`Harrbor\apps\topaz\` or existing install), portable EXE launcher, and Android `PackageInstaller` app manager with optional Shizuku silent updates.
-- **Layer 3 — Storage & No-KVM Server (`server/harrbor-api/`):** Lean FastAPI service (health, bearer-protected settings sync, host telemetry, cached GitHub release tracker), 5 TB Google Drive for originals/files, Immich server on VPS SSD for DB/thumbnails, isolated Team Nextcloud, and encrypted nightly backups.
+- **Layer 3 — Storage & No-KVM Server (`server/`):**
+  - `server/harrbor-api/` (`v0.2.0`) — FastAPI + SQLite service for preference sync, Google Drive photo index & stacking (**no Immich Server required**), Foto Scale queue, portfolio quotes, telemetry, logs, and Umbrel release/commit watcher
+  - `server/nextcloud-work/` — Isolated Team Nextcloud (`mariadb:11`, `redis:7-alpine`, `nextcloud:30-apache`, no ONLYOFFICE server, `/Work-Nextcloud` only)
+  - `server/cloudflared/` — Zero-open-port Cloudflare Tunnel kit (`api.harrbor.com` + `work.harrbor.com`, leaving `harrbor.com` free)
+  - `server/backups/` — `rclone` Google Drive mount service + nightly encrypted Hetzner `restic` backup script
 
 ## Documentation
 

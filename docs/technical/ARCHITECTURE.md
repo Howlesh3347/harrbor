@@ -31,9 +31,9 @@ Each module is an isolated Dart/Flutter package under `packages/mod_*` implement
 
 ## Layer 3 — Storage & No-KVM Server
 
-- **`server/harrbor-api/`:** Implemented FastAPI scaffold (`GET /health`, `GET/PUT /api/v1/settings`, `GET /api/v1/system/telemetry`, `GET /api/v1/system/umbrel-releases`) with bearer token auth, Dockerfile, docker-compose, and unit tests.
-- **5 TB Google Drive:** Primary storage for `/Personal-Harrbor` and `/Work-Nextcloud`.
-- **Immich Server (VPS):** Databases, Redis, and fast thumbnails on VPS SSD; originals mounted from Google Drive via `rclone` VFS.
-- **Team Nextcloud:** Isolated instance scoped solely to `/Work-Nextcloud`. No ONLYOFFICE Document Server required since teammates edit locally with ONLYOFFICE Desktop.
-- **Backups:** Encrypted nightly `restic` / `rclone` snapshots pushed off-site.
+- **`server/harrbor-api/` (`v0.2.0`):** FastAPI + SQLite service deployed on Oracle Cloud Always Free ARM64 (`me-dubai-1`, 2 OCPUs / 12 GB RAM / 145 GB SSD). Serves preference sync, photo index & stacking (SHA-256 dedupe), cross-platform Foto Scale queue, zero-custody portfolio store & live BTC/USD + USD/PKR quotes, host telemetry, structured logs, and cached Umbrel release/commit tracking.
+- **No Immich Server Required:** Photo originals and `_thumbs/` live directly on 5 TB Google Drive (`/Personal-Harrbor/Photos/`), indexed by `harrbor-api` SQLite and cached locally on Windows/Android.
+- **Isolated Team Nextcloud (`server/nextcloud-work/`):** `mariadb:11`, `redis:7-alpine`, and `nextcloud:30-apache` bound to `127.0.0.1:8081`, mounting only `/mnt/gdrive/Work-Nextcloud` (no ONLYOFFICE Document Server).
+- **Cloudflare Tunnel (`server/cloudflared/`):** Routes `api.harrbor.com` (`127.0.0.1:8080`) and `work.harrbor.com` (`127.0.0.1:8081`) with zero open inbound ports, leaving `harrbor.com` reserved.
+- **Backups (`server/backups/`):** `rclone-gdrive.service` mounts Google Drive with a 25 GB VFS cap; `nightly-backup.sh` creates atomic SQLite + MariaDB dumps encrypted client-side with `restic` to Hetzner Storage Box.
 - **No-KVM Guarantee:** Every server component runs in standard Docker/Linux userspace with zero KVM requirement.

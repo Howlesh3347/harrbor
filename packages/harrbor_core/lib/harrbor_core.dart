@@ -1,3 +1,4 @@
+export 'src/api_client.dart';
 export 'src/module_contract.dart';
 export 'src/module_registry.dart';
 export 'src/setting_keys.dart';

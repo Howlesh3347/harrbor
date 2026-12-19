@@ -47,6 +47,8 @@ class HarrborSettingKeys {
   static const String hubGlassLiteMode = 'hub.glass_lite_mode';
   static const String hubLauncherLayout = 'hub.launcher_layout';
   static const String hubBootAnimation = 'hub.boot_animation';
+  static const String syncServerUrl = 'sync.server_url';
+  static const String syncEnabled = 'sync.enabled';
 
   static const String defaultDisplayName = 'Howlesh';
   static const String defaultGreetingMode = 'timeOfDay';
@@ -55,4 +57,6 @@ class HarrborSettingKeys {
   static const bool defaultGlassLiteMode = false;
   static const String defaultLauncherLayout = 'dial';
   static const bool defaultBootAnimation = true;
+  static const String defaultSyncServerUrl = 'https://api.harrbor.com';
+  static const bool defaultSyncEnabled = false;
 }

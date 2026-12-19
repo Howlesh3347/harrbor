@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +191,102 @@ void main() {
       final reports = await registry.runAllHealthChecks();
       expect(reports.length, 2);
       expect(reports.every((r) => r.status == ModuleHealthStatus.healthy), isTrue);
+    });
+  });
+
+  group('HarrborApiClient', () {
+    test('checks health, enforces bearer auth, and syncs settings over loopback',
+        () async {
+      Map<String, dynamic> stored = {
+        'shared': <String, Object?>{},
+        'overrides': {'desktop': <String, Object?>{}, 'android': <String, Object?>{}},
+      };
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        if (req.uri.path == '/health') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({
+              'ok': true,
+              'version': '0.2.0',
+              'kvm_required': false,
+              'immich_required': false,
+              'db_ok': true,
+            }));
+          await req.response.close();
+          return;
+        }
+
+        final auth = req.headers.value(HttpHeaders.authorizationHeader);
+        if (auth != 'Bearer test-token') {
+          req.response.statusCode = HttpStatus.unauthorized;
+          await req.response.close();
+          return;
+        }
+
+        if (req.uri.path == '/api/v1/settings' && req.method == 'PUT') {
+          final raw = await utf8.decoder.bind(req).join();
+          stored = jsonDecode(raw) as Map<String, dynamic>;
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'ok': true}));
+          await req.response.close();
+          return;
+        }
+
+        if (req.uri.path == '/api/v1/settings' && req.method == 'GET') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode(stored));
+          await req.response.close();
+          return;
+        }
+
+        req.response.statusCode = HttpStatus.notFound;
+        await req.response.close();
+      });
+
+      final baseUrl = 'http://${server.address.host}:${server.port}';
+      final client = HarrborApiClient(
+        config: HarrborServerConfig(baseUrl: baseUrl, apiToken: 'test-token'),
+      );
+
+      final health = await client.checkHealth();
+      expect(health.ok, isTrue);
+      expect(health.version, '0.2.0');
+      expect(health.kvmRequired, isFalse);
+      expect(health.immichRequired, isFalse);
+      expect(health.dbOk, isTrue);
+
+      final local = SettingsStore()
+        ..setShared<String>(HarrborSettingKeys.hubDisplayName, 'SyncedUser');
+      await client.pushSettings(local);
+
+      final pulled = SettingsStore();
+      await client.pullSettingsInto(pulled);
+      expect(
+        pulled.resolve<String>(
+          HarrborSettingKeys.hubDisplayName,
+          device: DeviceKind.desktop,
+          fallback: 'Howlesh',
+        ),
+        'SyncedUser',
+      );
+
+      // Invalid token must throw HttpException (401).
+      final badClient = HarrborApiClient(
+        config: HarrborServerConfig(baseUrl: baseUrl, apiToken: 'wrong'),
+      );
+      expect(
+        () => badClient.pullSettingsInto(SettingsStore()),
+        throwsA(isA<HttpException>()),
+      );
     });
   });
 }

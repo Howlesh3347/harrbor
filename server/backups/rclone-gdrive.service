@@ -1,0 +1,23 @@
+[Unit]
+Description=rclone mount for Google Drive (Harrbor + Work)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=ubuntu
+ExecStart=/usr/bin/rclone mount gdrive: /mnt/gdrive \
+  --config=/home/ubuntu/.config/rclone/rclone.conf \
+  --allow-other \
+  --vfs-cache-mode=writes \
+  --vfs-cache-max-size=25G \
+  --vfs-cache-max-age=72h \
+  --dir-cache-time=12h \
+  --poll-interval=30s \
+  --log-level=INFO
+ExecStop=/bin/fusermount -uz /mnt/gdrive
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [Unreleased]
 
 ### Added
+- Upgraded `server/harrbor-api` to `v0.2.0` with SQLite persistence (`/data/harrbor.db`), SHA-256 photo index & stacking endpoints (replacing Immich Server), cross-platform Foto Scale job queue, zero-custody portfolio config/state + live BTC/USD & USD/PKR quotes, structured logs, and fixed `getumbrel/umbrel-apps` commit tracking.
+- Added isolated `server/nextcloud-work/` stack (`mariadb:11`, `redis:7-alpine`, `nextcloud:30-apache`, no ONLYOFFICE server, `/Work-Nextcloud` only).
+- Added `server/cloudflared/` tunnel kit (`api.harrbor.com` + `work.harrbor.com`, reserving `harrbor.com`) and `server/backups/` (`rclone-gdrive.service` + nightly encrypted Hetzner `restic` script).
+- Added `HarrborApiClient` (`packages/harrbor_core/lib/src/api_client.dart`) with loopback HTTP server tests and live **Server sync (`harrbor-api`)** controls in `SettingsScreen`.
 - Design analysis in `docs/design/06_portfolio_dashboard.md`.
 - Pure Dart `PortfolioEngine` and responsive dashboard in `packages/mod_portfolio` covering configurable 35/25/20/20 allocation targets, 80/20 monthly DCA calculator, Dip Reserve 10–15% cap warning, Tier 1/Tier 2 rolling drawdown alerts with cooldown deduplication, ±5% drift detection, dividend recycler, and market news summaries.
 - Design analysis in `docs/design/05_photos_and_fotosuper.md` and `HarrborCompareSlider` in `packages/harrbor_design`.

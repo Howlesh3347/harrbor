@@ -85,8 +85,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _searchController;
   late final TextEditingController _nameController;
   late final TextEditingController _customGreetingController;
+  late final TextEditingController _serverUrlController;
+  late final TextEditingController _apiTokenController;
   Map<String, ModuleHealthReport> _healthReports = {};
   bool _checkingHealth = false;
+  HarrborApiHealth? _apiHealth;
+  bool _testingServer = false;
+  bool _syncingServer = false;
 
   @override
   void initState() {
@@ -95,6 +100,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _nameController = TextEditingController(text: widget.displayName);
     _customGreetingController =
         TextEditingController(text: widget.customGreeting);
+    final initialUrl = widget.runtime.settings.resolve<String>(
+      HarrborSettingKeys.syncServerUrl,
+      device: widget.previewDevice,
+      fallback: HarrborSettingKeys.defaultSyncServerUrl,
+    );
+    _serverUrlController = TextEditingController(text: initialUrl);
+    _apiTokenController = TextEditingController();
   }
 
   @override
@@ -113,6 +125,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _searchController.dispose();
     _nameController.dispose();
     _customGreetingController.dispose();
+    _serverUrlController.dispose();
+    _apiTokenController.dispose();
     super.dispose();
   }
 
@@ -173,6 +187,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Settings snapshot copied to clipboard.')),
     );
+  }
+
+  HarrborApiClient _buildApiClient() {
+    return HarrborApiClient(
+      config: HarrborServerConfig(
+        baseUrl: _serverUrlController.text.trim(),
+        apiToken: _apiTokenController.text.trim(),
+      ),
+    );
+  }
+
+  Future<void> _testServerConnection() async {
+    widget.runtime.settings.setShared<String>(
+      HarrborSettingKeys.syncServerUrl,
+      _serverUrlController.text.trim(),
+    );
+    setState(() => _testingServer = true);
+    final health = await _buildApiClient().checkHealth();
+    if (!mounted) return;
+    setState(() {
+      _apiHealth = health;
+      _testingServer = false;
+    });
+  }
+
+  Future<void> _pushPreferencesToServer() async {
+    setState(() => _syncingServer = true);
+    try {
+      await _buildApiClient().pushSettings(widget.runtime.settings);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Preferences synced to harrbor-api.')),
+      );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Sync failed: $err')),
+      );
+    } finally {
+      if (mounted) setState(() => _syncingServer = false);
+    }
   }
 
   @override
@@ -665,10 +720,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildStorageAndSyncSection(HarrborThemeTokens t) {
+    final health = _apiHealth;
+    final badgeLabel = health == null
+        ? 'Not connected'
+        : (health.ok ? 'Connected (v${health.version})' : 'Offline');
+    final badgeTone = health == null
+        ? HarrborBadgeTone.neutral
+        : (health.ok ? HarrborBadgeTone.healthy : HarrborBadgeTone.error);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const HarrborSectionHeader(title: 'Storage & Sync'),
+        HarrborWindowFrame(
+          title: 'Server sync (harrbor-api)',
+          subtitle: 'Syncs lightweight preferences only. Media stays on Google Drive.',
+          trailing: HarrborStatusBadge(label: badgeLabel, tone: badgeTone),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('sync_server_url_field'),
+                controller: _serverUrlController,
+                decoration: const InputDecoration(
+                  labelText: 'Server URL',
+                  hintText: 'https://api.harrbor.com',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('sync_api_token_field'),
+                controller: _apiTokenController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Bearer token (session only)',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('test_server_connection'),
+                    onPressed: _testingServer ? null : _testServerConnection,
+                    icon: const Icon(Icons.wifi_tethering, size: 17),
+                    label: Text(
+                      _testingServer ? 'Testing...' : 'Test connection',
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('push_server_settings'),
+                    onPressed: _syncingServer ? null : _pushPreferencesToServer,
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+                    label: Text(
+                      _syncingServer ? 'Syncing...' : 'Sync preferences',
+                    ),
+                  ),
+                ],
+              ),
+              if (health != null && !health.ok && health.errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    health.errorMessage!,
+                    style: TextStyle(color: t.statusError, fontSize: 11.5),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.spaceMd),
         HarrborWindowFrame(
           title: 'Storage fallback',
           subtitle: 'Non-removable Layer 0 service protecting file access.',
