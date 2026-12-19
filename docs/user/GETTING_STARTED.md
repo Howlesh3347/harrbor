@@ -4,26 +4,26 @@ Harrbor Native is a single personal app for **Windows** and **Android**. It give
 
 ## Main Areas
 
-- **Hub:** Shows the modules currently enabled on this device.
-- **Settings > App & Module Manager:** Lets you turn modules on or off, check module health, and choose whether a setting applies to **All devices (Shared)** or only **Desktop** / **Android**.
+- **Hub:** Dark-glass home screen with ambient wallpaper presets, greeting animation, a radial **App Dial** (toggleable to **Grid**), and a floating capsule dock for pinned modules and Settings.
+- **Settings & App Manager:** Categorized sidebar on desktop (chips on mobile) with live search, visual wallpaper swatches, greeting mode controls, lite glass mode, module health checks, safe removable-module uninstall, and **Shared vs. Desktop/Android override** scope controls.
 
-## Included Modules (Phase 0 Foundation)
+## Included Modules
 
 | Module | What It Does | Can Be Removed? |
 | :--- | :--- | :--- |
-| **System** | Live server usage, logs, backup status, and upstream release checks. | Core protected |
-| **Files** | Unified file explorer for your Google Drive personal folder and work browse view. | Yes (falls back to system Explorer/Files) |
-| **Photos** | Native photos client connected to your Immich server. | Yes (swap with official Immich anytime) |
-| **Foto Scale** | Cross-platform image compressor (WebP q90) and Gigapixel queue controller. | Yes |
-| **Portfolio** | Investment allocation targets, monthly split calculator, and dip alerts. | Yes |
+| **System** | CPU, memory, VPS SSD, and Google Drive gauges; filterable copyable logs; backup summary; upstream Umbrel release watcher. | Core protected |
+| **Files** | Cloud file explorer with `/Personal-Harrbor` (read/write) and `/Work-Nextcloud` (read-only), breadcrumbs, search, Grid/List toggle, and inspector. | Yes (falls back to system Explorer/Files) |
+| **Photos** | Date-grouped Immich timeline with variable zoom density, arrow-free swipe viewer (direct Back exit), and Before/After comparison slider. | Yes (swap with official Immich anytime) |
+| **Foto Scale** | Cross-platform queue for Wonder 4 / 6x / WebP q90 upscaling, compress-only jobs, and Desktop worker startup mode settings. | Yes |
+| **Portfolio** | Zero-custody PKR allocation tracker (35/25/20/20 defaults), interactive 80/20 DCA calculator, Dip Reserve cap warning, drawdown alerts, drift checks, dividend recycler, and news summaries. | Yes |
 
 ## Desktop vs. Android Settings
 
-Some settings make sense on every device (for example, display name or portfolio targets). Others belong to one device (for example, default module layout or startup behavior).
+Some settings apply to every device (such as display name or wallpaper). Others can differ between desktop and phone (such as `Dial` vs. `Grid` layout or lite glass mode).
 
-- **Shared:** Synced between your PC and phone through the lightweight server.
-- **Device override:** Applies only to Desktop or only to Android. You can reset an override back to the shared value anytime.
+- **Shared:** Synced between your PC and phone through `harrbor-api`.
+- **Device override:** Applies only to Desktop or only to Android. Use **Reset** anytime to inherit the shared value again.
 
 ## Work Separation
 
-**Nextcloud** and **ONLYOFFICE Desktop** are intentionally kept outside Harrbor as standalone apps on both Windows and Android. Your personal Harrbor data stays in `/Personal-Harrbor` on Google Drive; team work stays in `/Work-Nextcloud`.
+**Nextcloud** and **ONLYOFFICE Desktop** stay completely outside Harrbor as standalone apps on both Windows and Android (no Android Work Profile required). Personal data lives in `/Personal-Harrbor` on Google Drive; team work lives in `/Work-Nextcloud`.
