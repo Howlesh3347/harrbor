@@ -1,3 +1,9 @@
+export 'src/boot_overlay.dart';
 export 'src/components.dart';
+export 'src/floating_dock.dart';
+export 'src/glass.dart';
+export 'src/radial_dial.dart';
 export 'src/surfaces.dart';
 export 'src/tokens.dart';
+export 'src/underline_morph_text.dart';
+export 'src/wallpaper.dart';

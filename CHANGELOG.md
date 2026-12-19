@@ -3,6 +3,14 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Typed Hub settings keys (`HarrborSettingKeys`, `HubLauncherLayout`, `HubGreetingMode`) in `packages/harrbor_core`.
+- Dark-glass design system primitives in `packages/harrbor_design`: `HarrborGlassSurface` (with blur and lite fallback), `HarrborWallpaperBackdrop` (4 built-in dark presets with legibility scrims), `HarrborUnderlineMorphText`, `HarrborBootOverlay`, `HarrborRadialDial` (smooth reflow + center preview hub), and `HarrborFloatingDock`.
+- Phase 1 Step 1 `HubScreen` (`app/lib/features/hub/hub_screen.dart`) with top status bar, time-of-day/custom greeting, Dial/Grid launcher toggle, floating capsule dock, and Hub appearance controls in Settings.
+- Expanded widget tests across `packages/harrbor_design` and `app/` covering desktop (`1440×900`), mobile (`390×844`), boot overlay, radial dial reflow, and device-specific Hub layout overrides.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

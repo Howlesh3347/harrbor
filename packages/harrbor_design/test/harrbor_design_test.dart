@@ -1,9 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_design/harrbor_design.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('HarrborTheme and window/surface variants render cleanly', (tester) async {
+  testWidgets('HarrborTheme and window/surface variants render cleanly',
+      (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: HarrborTheme.dark(),
@@ -24,5 +25,185 @@ void main() {
     expect(find.text('Sample panel'), findsOneWidget);
     expect(find.text('Reusable frame behavior'), findsOneWidget);
     expect(find.text('Healthy'), findsOneWidget);
+  });
+
+  testWidgets('HarrborGlassSurface renders blur and lite modes',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: const Scaffold(
+          body: Column(
+            children: [
+              HarrborGlassSurface(child: Text('Glass default')),
+              HarrborGlassSurface(liteMode: true, child: Text('Glass lite')),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Glass default'), findsOneWidget);
+    expect(find.text('Glass lite'), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsOneWidget);
+  });
+
+  testWidgets('HarrborWallpaperBackdrop switches preset cleanly',
+      (tester) async {
+    expect(HarrborWallpapers.byId('unknown').id, 'midnight_anchor');
+    expect(
+      HarrborWallpapers.nextAfter('midnight_anchor').id,
+      'obsidian_gold',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: const Scaffold(
+          body: HarrborWallpaperBackdrop(
+            wallpaperId: 'obsidian_gold',
+            child: Center(child: Text('Foreground')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Foreground'), findsOneWidget);
+  });
+
+  testWidgets('HarrborUnderlineMorphText transitions to updated text',
+      (tester) async {
+    Widget buildFor(String name) => MaterialApp(
+          theme: HarrborTheme.dark(),
+          home: Scaffold(
+            body: Center(child: HarrborUnderlineMorphText(text: name)),
+          ),
+        );
+
+    await tester.pumpWidget(buildFor('Howlesh'));
+    expect(find.text('Howlesh'), findsOneWidget);
+
+    await tester.pumpWidget(buildFor('Talha'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Talha'), findsOneWidget);
+    expect(find.text('Howlesh'), findsNothing);
+  });
+
+  testWidgets('HarrborBootOverlay animates and triggers completion callback',
+      (tester) async {
+    var done = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: Scaffold(
+          body: HarrborBootOverlay(
+            onCompleted: () => done = true,
+            duration: const Duration(milliseconds: 300),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Harrbor'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(done, isTrue);
+  });
+
+  testWidgets('HarrborRadialDial selects items and reflows when removed',
+      (tester) async {
+    String? selected;
+    const allItems = [
+      HarrborDialItem(
+        id: 'mod_system',
+        label: 'System',
+        subtitle: 'Health and telemetry',
+        categoryLabel: 'System',
+        icon: Icons.monitor_heart_outlined,
+        isFeatured: true,
+      ),
+      HarrborDialItem(
+        id: 'mod_files',
+        label: 'Files',
+        subtitle: 'File browser',
+        categoryLabel: 'Files',
+        icon: Icons.folder_outlined,
+      ),
+      HarrborDialItem(
+        id: 'mod_photos',
+        label: 'Photos',
+        subtitle: 'Immich photos',
+        categoryLabel: 'Media',
+        icon: Icons.photo_library_outlined,
+      ),
+    ];
+
+    Widget buildDial(List<HarrborDialItem> items) => MaterialApp(
+          theme: HarrborTheme.dark(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 420,
+                height: 420,
+                child: HarrborRadialDial(
+                  items: items,
+                  onSelect: (id) => selected = id,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(buildDial(allItems));
+    await tester.pumpAndSettle();
+    expect(find.text('3 modules'), findsOneWidget);
+
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
+    expect(selected, 'mod_files');
+
+    await tester.pumpWidget(buildDial([allItems[0], allItems[2]]));
+    await tester.pumpAndSettle();
+    expect(find.text('2 modules'), findsOneWidget);
+    expect(find.text('Files'), findsNothing);
+  });
+
+  testWidgets('HarrborFloatingDock triggers actions', (tester) async {
+    var tapped = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: HarrborFloatingDock(
+              actions: [
+                HarrborDockAction(
+                  id: 'dial',
+                  label: 'Toggle Dial',
+                  icon: Icons.donut_large_outlined,
+                  isPrimaryTrigger: true,
+                  onTap: () => tapped = 'dial',
+                ),
+                HarrborDockAction(
+                  id: 'settings',
+                  label: 'Settings',
+                  icon: Icons.settings_outlined,
+                  onTap: () => tapped = 'settings',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('dock_dial')));
+    expect(tapped, 'dial');
+
+    await tester.tap(find.byKey(const ValueKey('dock_settings')));
+    expect(tapped, 'settings');
   });
 }

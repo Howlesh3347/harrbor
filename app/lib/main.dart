@@ -1,8 +1,9 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'bootstrap.dart';
+import 'features/hub/hub_screen.dart';
 
 void main() {
   final runtime = bootstrapHarrbor();
@@ -10,9 +11,14 @@ void main() {
 }
 
 class HarrborApp extends StatelessWidget {
-  const HarrborApp({super.key, required this.runtime});
+  const HarrborApp({
+    super.key,
+    required this.runtime,
+    this.showBootOverlay = true,
+  });
 
   final HarrborRuntime runtime;
+  final bool showBootOverlay;
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +26,10 @@ class HarrborApp extends StatelessWidget {
       title: 'Harrbor',
       debugShowCheckedModeBanner: false,
       theme: HarrborTheme.dark(),
-      home: HarrborShell(runtime: runtime),
+      home: HarrborShell(
+        runtime: runtime,
+        showBootOverlay: showBootOverlay,
+      ),
     );
   }
 }
@@ -28,9 +37,14 @@ class HarrborApp extends StatelessWidget {
 enum _ShellDestination { hub, settings }
 
 class HarrborShell extends StatefulWidget {
-  const HarrborShell({super.key, required this.runtime});
+  const HarrborShell({
+    super.key,
+    required this.runtime,
+    this.showBootOverlay = true,
+  });
 
   final HarrborRuntime runtime;
+  final bool showBootOverlay;
 
   @override
   State<HarrborShell> createState() => _HarrborShellState();
@@ -41,11 +55,18 @@ class _HarrborShellState extends State<HarrborShell> {
   String? _activeModuleId;
   late DeviceKind _previewDevice;
   bool _applyAsDeviceOverride = false;
+  late bool _bootVisible;
 
   @override
   void initState() {
     super.initState();
     _previewDevice = widget.runtime.defaultDeviceKind;
+    final bootEnabled = widget.runtime.settings.resolve<bool>(
+      HarrborSettingKeys.hubBootAnimation,
+      device: _previewDevice,
+      fallback: HarrborSettingKeys.defaultBootAnimation,
+    );
+    _bootVisible = widget.showBootOverlay && bootEnabled;
   }
 
   void _openModule(String moduleId) {
@@ -57,8 +78,24 @@ class _HarrborShellState extends State<HarrborShell> {
 
   void _returnToHub() {
     setState(() {
+      _destination = _ShellDestination.hub;
       _activeModuleId = null;
     });
+  }
+
+  void _openSettings() {
+    setState(() {
+      _destination = _ShellDestination.settings;
+      _activeModuleId = null;
+    });
+  }
+
+  void _setSetting<T>(String key, T value, {DeviceKind? device}) {
+    if (device == null) {
+      widget.runtime.settings.setShared<T>(key, value);
+    } else {
+      widget.runtime.settings.setDeviceOverride<T>(key, device, value);
+    }
   }
 
   @override
@@ -68,117 +105,221 @@ class _HarrborShellState extends State<HarrborShell> {
       builder: (context, _) {
         final t = HarrborTheme.tokensOf(context);
         final registry = widget.runtime.registry;
+        final settings = widget.runtime.settings;
+
+        final displayName = settings.resolve<String>(
+          HarrborSettingKeys.hubDisplayName,
+          device: _previewDevice,
+          fallback: HarrborSettingKeys.defaultDisplayName,
+        );
+        final greetingMode = HubGreetingMode.fromStorage(
+          settings.resolve<String>(
+            HarrborSettingKeys.hubGreetingMode,
+            device: _previewDevice,
+            fallback: HarrborSettingKeys.defaultGreetingMode,
+          ),
+        );
+        final customGreeting = settings.resolve<String>(
+          HarrborSettingKeys.hubCustomGreeting,
+          device: _previewDevice,
+          fallback: HarrborSettingKeys.defaultCustomGreeting,
+        );
+        final wallpaperId = settings.resolve<String>(
+          HarrborSettingKeys.hubWallpaperId,
+          device: _previewDevice,
+          fallback: HarrborSettingKeys.defaultWallpaperId,
+        );
+        final liteMode = settings.resolve<bool>(
+          HarrborSettingKeys.hubGlassLiteMode,
+          device: _previewDevice,
+          fallback: HarrborSettingKeys.defaultGlassLiteMode,
+        );
+        final layout = HubLauncherLayout.fromStorage(
+          settings.resolve<String>(
+            HarrborSettingKeys.hubLauncherLayout,
+            device: _previewDevice,
+            fallback: HarrborSettingKeys.defaultLauncherLayout,
+          ),
+        );
+
         final activeModule =
             _activeModuleId == null ? null : registry.byId(_activeModuleId!);
-
-        // If the currently open module was disabled/uninstalled, return smoothly to Hub.
         final moduleAvailable = activeModule != null &&
             registry.isEnabled(activeModule.id, _previewDevice);
 
         final host = ModuleHost(
           deviceKind: _previewDevice,
-          settings: widget.runtime.settings,
+          settings: settings,
           storage: widget.runtime.storage,
           openModule: _openModule,
         );
 
-        final Widget body = switch (_destination) {
-          _ShellDestination.hub => moduleAvailable
-              ? Column(
-                  children: [
-                    _ModuleHeaderBar(
-                      module: activeModule,
-                      onBack: _returnToHub,
-                    ),
-                    Expanded(child: activeModule.buildHome(context, host)),
-                  ],
-                )
-              : _HubHomeView(
-                  modules: registry.enabledModulesFor(_previewDevice),
-                  deviceKind: _previewDevice,
-                  onOpenModule: _openModule,
-                  onOpenSettings: () => setState(() {
-                    _destination = _ShellDestination.settings;
-                    _activeModuleId = null;
-                  }),
-                ),
-          _ShellDestination.settings => _AppManagerSettingsView(
-              runtime: widget.runtime,
-              previewDevice: _previewDevice,
-              applyAsDeviceOverride: _applyAsDeviceOverride,
-              onPreviewDeviceChanged: (kind) =>
-                  setState(() => _previewDevice = kind),
-              onApplyScopeChanged: (isOverride) =>
-                  setState(() => _applyAsDeviceOverride = isOverride),
+        final targetDevice = _applyAsDeviceOverride ? _previewDevice : null;
+
+        final Widget shellContent;
+        if (_destination == _ShellDestination.hub && !moduleAvailable) {
+          shellContent = Scaffold(
+            body: HubScreen(
+              modules: registry.enabledModulesFor(_previewDevice),
+              deviceKind: _previewDevice,
+              displayName: displayName,
+              greetingMode: greetingMode,
+              customGreeting: customGreeting,
+              wallpaperId: wallpaperId,
+              layout: layout,
+              liteMode: liteMode,
+              onOpenModule: _openModule,
+              onOpenSettings: _openSettings,
+              onCycleWallpaper: () {
+                final next = HarrborWallpapers.nextAfter(wallpaperId);
+                _setSetting<String>(
+                  HarrborSettingKeys.hubWallpaperId,
+                  next.id,
+                  device: targetDevice,
+                );
+              },
+              onToggleLayout: () {
+                final next = layout == HubLauncherLayout.dial
+                    ? HubLauncherLayout.grid
+                    : HubLauncherLayout.dial;
+                _setSetting<String>(
+                  HarrborSettingKeys.hubLauncherLayout,
+                  next.name,
+                  device: targetDevice,
+                );
+              },
             ),
-        };
+          );
+        } else {
+          final Widget body = switch (_destination) {
+            _ShellDestination.hub => Column(
+                children: [
+                  _ModuleHeaderBar(
+                    module: activeModule!,
+                    onBack: _returnToHub,
+                  ),
+                  Expanded(child: activeModule.buildHome(context, host)),
+                ],
+              ),
+            _ShellDestination.settings => _AppManagerSettingsView(
+                runtime: widget.runtime,
+                previewDevice: _previewDevice,
+                applyAsDeviceOverride: _applyAsDeviceOverride,
+                displayName: displayName,
+                wallpaperId: wallpaperId,
+                layout: layout,
+                liteMode: liteMode,
+                onPreviewDeviceChanged: (kind) =>
+                    setState(() => _previewDevice = kind),
+                onApplyScopeChanged: (isOverride) =>
+                    setState(() => _applyAsDeviceOverride = isOverride),
+                onDisplayNameChanged: (name) => _setSetting<String>(
+                  HarrborSettingKeys.hubDisplayName,
+                  name,
+                  device: targetDevice,
+                ),
+                onWallpaperChanged: (id) => _setSetting<String>(
+                  HarrborSettingKeys.hubWallpaperId,
+                  id,
+                  device: targetDevice,
+                ),
+                onLayoutChanged: (next) => _setSetting<String>(
+                  HarrborSettingKeys.hubLauncherLayout,
+                  next.name,
+                  device: targetDevice,
+                ),
+                onLiteModeChanged: (value) => _setSetting<bool>(
+                  HarrborSettingKeys.hubGlassLiteMode,
+                  value,
+                  device: targetDevice,
+                ),
+              ),
+          };
 
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final isDesktop = constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
+          shellContent = LayoutBuilder(
+            builder: (context, constraints) {
+              final isDesktop =
+                  constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
 
-            if (isDesktop) {
-              return Scaffold(
-                body: Row(
-                  children: [
-                    NavigationRail(
-                      selectedIndex: _destination.index,
-                      onDestinationSelected: (index) {
-                        setState(() {
-                          _destination = _ShellDestination.values[index];
-                          _activeModuleId = null;
-                        });
-                      },
-                      labelType: NavigationRailLabelType.all,
-                      leading: Padding(
-                        padding: EdgeInsets.symmetric(vertical: t.spaceMd),
-                        child: Icon(Icons.anchor, color: t.accent, size: 28),
+              if (isDesktop) {
+                return Scaffold(
+                  body: Row(
+                    children: [
+                      NavigationRail(
+                        selectedIndex: _destination.index,
+                        onDestinationSelected: (index) {
+                          setState(() {
+                            _destination = _ShellDestination.values[index];
+                            _activeModuleId = null;
+                          });
+                        },
+                        labelType: NavigationRailLabelType.all,
+                        leading: Padding(
+                          padding: EdgeInsets.symmetric(vertical: t.spaceMd),
+                          child: Icon(Icons.anchor, color: t.accent, size: 28),
+                        ),
+                        destinations: const [
+                          NavigationRailDestination(
+                            icon: Icon(Icons.grid_view_outlined),
+                            selectedIcon: Icon(Icons.grid_view),
+                            label: Text('Hub'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Icon(Icons.settings_outlined),
+                            selectedIcon: Icon(Icons.settings),
+                            label: Text('Settings'),
+                          ),
+                        ],
                       ),
-                      destinations: const [
-                        NavigationRailDestination(
-                          icon: Icon(Icons.grid_view_outlined),
-                          selectedIcon: Icon(Icons.grid_view),
-                          label: Text('Hub'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.settings_outlined),
-                          selectedIcon: Icon(Icons.settings),
-                          label: Text('Settings'),
-                        ),
-                      ],
+                      VerticalDivider(width: 1, color: t.borderSubtle),
+                      Expanded(child: SafeArea(child: body)),
+                    ],
+                  ),
+                );
+              }
+
+              return Scaffold(
+                body: SafeArea(child: body),
+                bottomNavigationBar: NavigationBar(
+                  selectedIndex: _destination.index,
+                  onDestinationSelected: (index) {
+                    setState(() {
+                      _destination = _ShellDestination.values[index];
+                      _activeModuleId = null;
+                    });
+                  },
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.grid_view_outlined),
+                      selectedIcon: Icon(Icons.grid_view),
+                      label: 'Hub',
                     ),
-                    VerticalDivider(width: 1, color: t.borderSubtle),
-                    Expanded(child: SafeArea(child: body)),
+                    NavigationDestination(
+                      icon: Icon(Icons.settings_outlined),
+                      selectedIcon: Icon(Icons.settings),
+                      label: 'Settings',
+                    ),
                   ],
                 ),
               );
-            }
+            },
+          );
+        }
 
-            return Scaffold(
-              body: SafeArea(child: body),
-              bottomNavigationBar: NavigationBar(
-                selectedIndex: _destination.index,
-                onDestinationSelected: (index) {
-                  setState(() {
-                    _destination = _ShellDestination.values[index];
-                    _activeModuleId = null;
-                  });
-                },
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.grid_view_outlined),
-                    selectedIcon: Icon(Icons.grid_view),
-                    label: 'Hub',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.settings_outlined),
-                    selectedIcon: Icon(Icons.settings),
-                    label: 'Settings',
-                  ),
-                ],
+        return Stack(
+          children: [
+            shellContent,
+            if (_bootVisible)
+              Positioned.fill(
+                child: HarrborBootOverlay(
+                  onCompleted: () {
+                    if (mounted) {
+                      setState(() => _bootVisible = false);
+                    }
+                  },
+                ),
               ),
-            );
-          },
+          ],
         );
       },
     );
@@ -230,158 +371,70 @@ class _ModuleHeaderBar extends StatelessWidget {
   }
 }
 
-class _HubHomeView extends StatelessWidget {
-  const _HubHomeView({
-    required this.modules,
-    required this.deviceKind,
-    required this.onOpenModule,
-    required this.onOpenSettings,
-  });
-
-  final List<HarrborModule> modules;
-  final DeviceKind deviceKind;
-  final ValueChanged<String> onOpenModule;
-  final VoidCallback onOpenSettings;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-
-    return ListView(
-      padding: EdgeInsets.all(t.spaceLg),
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: t.spaceMd,
-          runSpacing: t.spaceSm,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Harrbor',
-                  style: TextStyle(
-                    color: t.textPrimary,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                SizedBox(height: t.spaceXs),
-                Text(
-                  'Personal workspace · ${deviceKind.label} profile',
-                  style: TextStyle(color: t.textMuted, fontSize: 13),
-                ),
-              ],
-            ),
-            HarrborStatusBadge(
-              label: '${modules.length} active modules',
-              tone: HarrborBadgeTone.healthy,
-            ),
-          ],
-        ),
-        SizedBox(height: t.spaceLg),
-        if (modules.isEmpty)
-          HarrborEmptyState(
-            icon: Icons.extension_off_outlined,
-            title: 'No modules enabled',
-            message: 'Enable modules in Settings > App & Module Manager.',
-            action: FilledButton(
-              onPressed: onOpenSettings,
-              child: const Text('Open App Manager'),
-            ),
-          )
-        else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 900
-                  ? 3
-                  : constraints.maxWidth >= 560
-                      ? 2
-                      : 1;
-              final spacing = t.spaceMd;
-              final tileWidth =
-                  (constraints.maxWidth - (spacing * (columns - 1))) / columns;
-
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  for (final module in modules)
-                    SizedBox(
-                      width: tileWidth,
-                      child: HarrborSurface(
-                        variant: module.isCoreProtected
-                            ? HarrborSurfaceVariant.framedAccent
-                            : HarrborSurfaceVariant.standard,
-                        onTap: () => onOpenModule(module.id),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  module.icon,
-                                  color: module.isCoreProtected
-                                      ? t.accent
-                                      : t.textPrimary,
-                                  size: 24,
-                                ),
-                                const Spacer(),
-                                HarrborStatusBadge(label: module.category.label),
-                              ],
-                            ),
-                            SizedBox(height: t.spaceMd),
-                            Text(
-                              module.displayName,
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            SizedBox(height: t.spaceXs),
-                            Text(
-                              module.description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: t.textSecondary,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-      ],
-    );
-  }
-}
-
-class _AppManagerSettingsView extends StatelessWidget {
+class _AppManagerSettingsView extends StatefulWidget {
   const _AppManagerSettingsView({
     required this.runtime,
     required this.previewDevice,
     required this.applyAsDeviceOverride,
+    required this.displayName,
+    required this.wallpaperId,
+    required this.layout,
+    required this.liteMode,
     required this.onPreviewDeviceChanged,
     required this.onApplyScopeChanged,
+    required this.onDisplayNameChanged,
+    required this.onWallpaperChanged,
+    required this.onLayoutChanged,
+    required this.onLiteModeChanged,
   });
 
   final HarrborRuntime runtime;
   final DeviceKind previewDevice;
   final bool applyAsDeviceOverride;
+  final String displayName;
+  final String wallpaperId;
+  final HubLauncherLayout layout;
+  final bool liteMode;
   final ValueChanged<DeviceKind> onPreviewDeviceChanged;
   final ValueChanged<bool> onApplyScopeChanged;
+  final ValueChanged<String> onDisplayNameChanged;
+  final ValueChanged<String> onWallpaperChanged;
+  final ValueChanged<HubLauncherLayout> onLayoutChanged;
+  final ValueChanged<bool> onLiteModeChanged;
+
+  @override
+  State<_AppManagerSettingsView> createState() =>
+      _AppManagerSettingsViewState();
+}
+
+class _AppManagerSettingsViewState extends State<_AppManagerSettingsView> {
+  late final TextEditingController _nameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.displayName);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppManagerSettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.displayName != _nameController.text) {
+      _nameController.text = widget.displayName;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final registry = runtime.registry;
+    final registry = widget.runtime.registry;
+    final device = widget.previewDevice;
 
     return ListView(
       padding: EdgeInsets.all(t.spaceLg),
@@ -396,13 +449,14 @@ class _AppManagerSettingsView extends StatelessWidget {
         ),
         SizedBox(height: t.spaceXs),
         Text(
-          'Manage modules, device-specific overrides, and storage fallback.',
+          'Manage hub appearance, modules, device-specific overrides, and storage fallback.',
           style: TextStyle(color: t.textMuted, fontSize: 13),
         ),
         SizedBox(height: t.spaceLg),
         HarrborWindowFrame(
           title: 'Settings scope',
-          subtitle: 'Choose whether toggles apply to all devices or only the selected profile.',
+          subtitle:
+              'Choose whether changes apply to all devices or only the selected profile.',
           child: Wrap(
             spacing: t.spaceSm,
             runSpacing: t.spaceSm,
@@ -421,17 +475,103 @@ class _AppManagerSettingsView extends StatelessWidget {
                     icon: Icon(Icons.phone_android_outlined),
                   ),
                 ],
-                selected: {previewDevice},
-                onSelectionChanged: (set) => onPreviewDeviceChanged(set.first),
+                selected: {device},
+                onSelectionChanged: (set) =>
+                    widget.onPreviewDeviceChanged(set.first),
               ),
               FilterChip(
+                key: const ValueKey('scope_override_chip'),
                 label: Text(
-                  applyAsDeviceOverride
-                      ? 'Save as ${previewDevice.label} override'
+                  widget.applyAsDeviceOverride
+                      ? 'Save as ${device.label} override'
                       : 'Save as shared setting',
                 ),
-                selected: applyAsDeviceOverride,
-                onSelected: onApplyScopeChanged,
+                selected: widget.applyAsDeviceOverride,
+                onSelected: widget.onApplyScopeChanged,
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: t.spaceLg),
+        HarrborWindowFrame(
+          title: 'Hub appearance',
+          subtitle: 'Launcher mode, ambient wallpaper, glass blur, and greeting.',
+          bodyPadding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              HarrborSettingsRow(
+                title: 'Launcher layout',
+                subtitle: 'Choose between the radial App Dial and a module grid.',
+                trailing: SegmentedButton<HubLauncherLayout>(
+                  segments: const [
+                    ButtonSegment(
+                      value: HubLauncherLayout.dial,
+                      label: Text('Dial'),
+                    ),
+                    ButtonSegment(
+                      value: HubLauncherLayout.grid,
+                      label: Text('Grid'),
+                    ),
+                  ],
+                  selected: {widget.layout},
+                  onSelectionChanged: (set) =>
+                      widget.onLayoutChanged(set.first),
+                ),
+              ),
+              Divider(height: 1, color: t.borderSubtle),
+              HarrborSettingsRow(
+                title: 'Wallpaper preset',
+                subtitle: HarrborWallpapers.byId(widget.wallpaperId).description,
+                trailing: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    key: const ValueKey('wallpaper_dropdown'),
+                    value: HarrborWallpapers.byId(widget.wallpaperId).id,
+                    dropdownColor: t.surfaceElevated,
+                    items: [
+                      for (final preset in HarrborWallpapers.presets)
+                        DropdownMenuItem(
+                          value: preset.id,
+                          child: Text(preset.name),
+                        ),
+                    ],
+                    onChanged: (id) {
+                      if (id != null) widget.onWallpaperChanged(id);
+                    },
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: t.borderSubtle),
+              HarrborSettingsRow(
+                title: 'Display name',
+                subtitle: 'Updates in place with an underline swap animation.',
+                trailing: SizedBox(
+                  width: 150,
+                  child: TextField(
+                    key: const ValueKey('display_name_field'),
+                    controller: _nameController,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (val) {
+                      final trimmed = val.trim();
+                      if (trimmed.isNotEmpty) {
+                        widget.onDisplayNameChanged(trimmed);
+                      }
+                    },
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: t.borderSubtle),
+              HarrborSettingsRow(
+                title: 'Lite glass mode',
+                subtitle: 'Uses solid dark tint instead of backdrop blur.',
+                trailing: Switch(
+                  key: const ValueKey('toggle_glass_lite'),
+                  value: widget.liteMode,
+                  onChanged: widget.onLiteModeChanged,
+                ),
               ),
             ],
           ),
@@ -439,7 +579,8 @@ class _AppManagerSettingsView extends StatelessWidget {
         SizedBox(height: t.spaceLg),
         HarrborWindowFrame(
           title: 'App & Module Manager',
-          subtitle: 'Disable or swap optional modules without affecting the core hub.',
+          subtitle:
+              'Disable or swap optional modules without affecting the core hub.',
           variant: HarrborSurfaceVariant.standard,
           bodyPadding: EdgeInsets.zero,
           child: Column(
@@ -449,8 +590,8 @@ class _AppManagerSettingsView extends StatelessWidget {
                 _ModuleToggleRow(
                   module: registry.modules[i],
                   registry: registry,
-                  device: previewDevice,
-                  applyAsDeviceOverride: applyAsDeviceOverride,
+                  device: device,
+                  applyAsDeviceOverride: widget.applyAsDeviceOverride,
                 ),
               ],
             ],
@@ -464,7 +605,7 @@ class _AppManagerSettingsView extends StatelessWidget {
           bodyPadding: EdgeInsets.zero,
           child: HarrborSettingsRow(
             leading: Icon(Icons.security_outlined, color: t.statusHealthy),
-            title: runtime.storage.name,
+            title: widget.runtime.storage.name,
             subtitle: 'Active when the Files module is disabled or removed.',
             trailing: const HarrborStatusBadge(
               label: 'Protected',

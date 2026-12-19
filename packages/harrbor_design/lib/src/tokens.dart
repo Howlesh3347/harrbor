@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
 /// Semantic design tokens for Harrbor Native.
@@ -21,6 +23,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     required this.statusHealthy,
     required this.statusWarning,
     required this.statusError,
+    required this.glassFill,
+    required this.glassFillLite,
+    required this.glassBorder,
+    required this.glassHighlight,
+    required this.scrimTop,
+    required this.scrimBottom,
+    required this.glassBlurSigma,
     required this.spaceXs,
     required this.spaceSm,
     required this.spaceMd,
@@ -31,6 +40,7 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     required this.radiusLg,
     required this.motionFast,
     required this.motionNormal,
+    required this.motionSlow,
   });
 
   final Color canvas;
@@ -47,6 +57,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
   final Color statusHealthy;
   final Color statusWarning;
   final Color statusError;
+  final Color glassFill;
+  final Color glassFillLite;
+  final Color glassBorder;
+  final Color glassHighlight;
+  final Color scrimTop;
+  final Color scrimBottom;
+  final double glassBlurSigma;
   final double spaceXs;
   final double spaceSm;
   final double spaceMd;
@@ -57,6 +74,7 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
   final double radiusLg;
   final Duration motionFast;
   final Duration motionNormal;
+  final Duration motionSlow;
 
   static const HarrborThemeTokens darkDefaults = HarrborThemeTokens(
     canvas: Color(0xFF0A0B0D),
@@ -73,6 +91,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     statusHealthy: Color(0xFF34C759),
     statusWarning: Color(0xFFF5A623),
     statusError: Color(0xFFFF5A5F),
+    glassFill: Color(0xA312141A),
+    glassFillLite: Color(0xED12141A),
+    glassBorder: Color(0x2EFFFFFF),
+    glassHighlight: Color(0x1AFFFFFF),
+    scrimTop: Color(0x99080A0E),
+    scrimBottom: Color(0xCC080A0E),
+    glassBlurSigma: 18.0,
     spaceXs: 4,
     spaceSm: 8,
     spaceMd: 16,
@@ -83,6 +108,7 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     radiusLg: 16,
     motionFast: Duration(milliseconds: 150),
     motionNormal: Duration(milliseconds: 240),
+    motionSlow: Duration(milliseconds: 420),
   );
 
   @override
@@ -101,6 +127,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     Color? statusHealthy,
     Color? statusWarning,
     Color? statusError,
+    Color? glassFill,
+    Color? glassFillLite,
+    Color? glassBorder,
+    Color? glassHighlight,
+    Color? scrimTop,
+    Color? scrimBottom,
+    double? glassBlurSigma,
     double? spaceXs,
     double? spaceSm,
     double? spaceMd,
@@ -111,6 +144,7 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     double? radiusLg,
     Duration? motionFast,
     Duration? motionNormal,
+    Duration? motionSlow,
   }) {
     return HarrborThemeTokens(
       canvas: canvas ?? this.canvas,
@@ -127,6 +161,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       statusHealthy: statusHealthy ?? this.statusHealthy,
       statusWarning: statusWarning ?? this.statusWarning,
       statusError: statusError ?? this.statusError,
+      glassFill: glassFill ?? this.glassFill,
+      glassFillLite: glassFillLite ?? this.glassFillLite,
+      glassBorder: glassBorder ?? this.glassBorder,
+      glassHighlight: glassHighlight ?? this.glassHighlight,
+      scrimTop: scrimTop ?? this.scrimTop,
+      scrimBottom: scrimBottom ?? this.scrimBottom,
+      glassBlurSigma: glassBlurSigma ?? this.glassBlurSigma,
       spaceXs: spaceXs ?? this.spaceXs,
       spaceSm: spaceSm ?? this.spaceSm,
       spaceMd: spaceMd ?? this.spaceMd,
@@ -137,6 +178,7 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       radiusLg: radiusLg ?? this.radiusLg,
       motionFast: motionFast ?? this.motionFast,
       motionNormal: motionNormal ?? this.motionNormal,
+      motionSlow: motionSlow ?? this.motionSlow,
     );
   }
 
@@ -150,7 +192,8 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       surfaceSubtle: Color.lerp(surfaceSubtle, other.surfaceSubtle, t)!,
       borderSubtle: Color.lerp(borderSubtle, other.borderSubtle, t)!,
       borderStrong: Color.lerp(borderStrong, other.borderStrong, t)!,
-      accentFrameBorder: Color.lerp(accentFrameBorder, other.accentFrameBorder, t)!,
+      accentFrameBorder:
+          Color.lerp(accentFrameBorder, other.accentFrameBorder, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
@@ -158,6 +201,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       statusHealthy: Color.lerp(statusHealthy, other.statusHealthy, t)!,
       statusWarning: Color.lerp(statusWarning, other.statusWarning, t)!,
       statusError: Color.lerp(statusError, other.statusError, t)!,
+      glassFill: Color.lerp(glassFill, other.glassFill, t)!,
+      glassFillLite: Color.lerp(glassFillLite, other.glassFillLite, t)!,
+      glassBorder: Color.lerp(glassBorder, other.glassBorder, t)!,
+      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
+      scrimTop: Color.lerp(scrimTop, other.scrimTop, t)!,
+      scrimBottom: Color.lerp(scrimBottom, other.scrimBottom, t)!,
+      glassBlurSigma: lerpDouble(glassBlurSigma, other.glassBlurSigma, t)!,
       spaceXs: spaceXs,
       spaceSm: spaceSm,
       spaceMd: spaceMd,
@@ -168,6 +218,7 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       radiusLg: radiusLg,
       motionFast: motionFast,
       motionNormal: motionNormal,
+      motionSlow: motionSlow,
     );
   }
 }
@@ -179,7 +230,9 @@ class HarrborTheme {
   static const double desktopBreakpoint = 900;
   static const double mobileBreakpoint = 600;
 
-  static ThemeData dark([HarrborThemeTokens tokens = HarrborThemeTokens.darkDefaults]) {
+  static ThemeData dark([
+    HarrborThemeTokens tokens = HarrborThemeTokens.darkDefaults,
+  ]) {
     final scheme = ColorScheme.dark(
       surface: tokens.surface,
       primary: tokens.accent,
