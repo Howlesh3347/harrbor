@@ -6,6 +6,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [Unreleased]
 
 ### Added
+- Design analysis in `docs/design/04_files_explorer.md`.
+- Swappable cloud file explorer in `packages/mod_files` with desktop 3-column split, mobile root chips + bottom-sheet inspector, clickable breadcrumbs, filename search, Grid/List toggle, read-only `/Work-Nextcloud` isolation, and Layer 0 `StorageProvider` handoff.
 - Design analysis in `docs/design/03_system_telemetry.md` and telemetry primitives (`HarrborMetricGaugeCard`, `HarrborLogConsole`) in `packages/harrbor_design`.
 - Bento System telemetry dashboard in `packages/mod_system` with KPI gauge cards (CPU, Memory, VPS SSD, Google Drive), filterable copyable monospace logs, backup summary, and upstream Umbrel release watcher.
 - Lean no-KVM backend scaffold in `server/harrbor-api/` (FastAPI health, bearer-protected settings sync, host telemetry, cached GitHub release watcher, Dockerfile, docker-compose, and tests).

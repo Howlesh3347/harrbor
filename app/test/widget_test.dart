@@ -30,7 +30,7 @@ void main() {
     // Open Files module via dial and return to Hub.
     await tester.tap(find.text('Files'));
     await tester.pumpAndSettle();
-    expect(find.text('/Personal-Harrbor'), findsOneWidget);
+    expect(find.text('/Personal-Harrbor'), findsWidgets);
 
     await tester.tap(find.byTooltip('Back to Hub'));
     await tester.pumpAndSettle();
