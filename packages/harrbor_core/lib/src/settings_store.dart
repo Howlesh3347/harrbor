@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'module_contract.dart';
@@ -26,7 +28,7 @@ class SettingEntry<T> {
   final SettingScope scope;
 }
 
-/// Lightweight in-memory settings store supporting Shared values and per-device overrides.
+/// Lightweight settings store supporting Shared values and per-device overrides.
 ///
 /// Only lightweight preferences and decisions belong here; working files and
 /// media stay directly on Google Drive or the Immich backend.
@@ -59,6 +61,17 @@ class SettingsStore extends ChangeNotifier {
     map.remove(key);
     notifyListeners();
   }
+
+  /// Clears all overrides defined for [device].
+  void clearAllOverridesFor(DeviceKind device) {
+    final map = _overrides[device]!;
+    if (map.isEmpty) return;
+    map.clear();
+    notifyListeners();
+  }
+
+  /// Number of overrides currently set for [device].
+  int overrideCountFor(DeviceKind device) => _overrides[device]!.length;
 
   /// Whether [device] currently defines its own override for [key].
   bool hasDeviceOverride(String key, DeviceKind device) {
@@ -97,7 +110,7 @@ class SettingsStore extends ChangeNotifier {
     );
   }
 
-  /// Exports a serializable snapshot for syncing preferences with the server.
+  /// Exports a serializable snapshot for local persistence or server sync.
   Map<String, Object?> exportSnapshot() {
     return {
       'shared': Map<String, Object?>.from(_shared),
@@ -106,5 +119,45 @@ class SettingsStore extends ChangeNotifier {
           entry.key.name: Map<String, Object?>.from(entry.value),
       },
     };
+  }
+
+  /// Replaces in-memory settings from a snapshot created by [exportSnapshot].
+  void importSnapshot(Map<String, Object?> snapshot) {
+    _shared.clear();
+    final shared = snapshot['shared'];
+    if (shared is Map) {
+      shared.forEach((key, value) {
+        if (key is String) _shared[key] = value;
+      });
+    }
+
+    for (final kind in DeviceKind.values) {
+      _overrides[kind]!.clear();
+    }
+    final overrides = snapshot['overrides'];
+    if (overrides is Map) {
+      for (final kind in DeviceKind.values) {
+        final raw = overrides[kind.name];
+        if (raw is Map) {
+          raw.forEach((key, value) {
+            if (key is String) _overrides[kind]![key] = value;
+          });
+        }
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Encodes the current snapshot as pretty JSON.
+  String toJsonString() {
+    return const JsonEncoder.withIndent('  ').convert(exportSnapshot());
+  }
+
+  /// Parses and loads a JSON snapshot produced by [toJsonString].
+  void loadJsonString(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is Map<String, dynamic>) {
+      importSnapshot(decoded);
+    }
   }
 }

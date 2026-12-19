@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [Unreleased]
 
 ### Added
+- Design analysis notes in `docs/design/02_settings_and_app_manager.md`.
+- Local JSON settings persistence (`SettingsStore.importSnapshot`, `toJsonString`, `loadJsonString`, `SettingsPersistence`, `JsonFileSettingsPersistence`) in `packages/harrbor_core`.
+- Settings UI primitives in `packages/harrbor_design`: `HarrborSectionHeader`, `HarrborSearchField`, `HarrborSidebarNavItem`, and `HarrborWallpaperSwatchCard`.
+- Dedicated `SettingsScreen` (`app/lib/features/settings/settings_screen.dart`) with desktop category sidebar, mobile category pills, live search, visual wallpaper swatches, greeting mode editor, per-device override badges + Reset, live module health diagnostics, safe removable-module uninstall confirmation, and JSON snapshot export.
 - Typed Hub settings keys (`HarrborSettingKeys`, `HubLauncherLayout`, `HubGreetingMode`) in `packages/harrbor_core`.
 - Dark-glass design system primitives in `packages/harrbor_design`: `HarrborGlassSurface` (with blur and lite fallback), `HarrborWallpaperBackdrop` (4 built-in dark presets with legibility scrims), `HarrborUnderlineMorphText`, `HarrborBootOverlay`, `HarrborRadialDial` (smooth reflow + center preview hub), and `HarrborFloatingDock`.
 - Phase 1 Step 1 `HubScreen` (`app/lib/features/hub/hub_screen.dart`) with top status bar, time-of-day/custom greeting, Dial/Grid launcher toggle, floating capsule dock, and Hub appearance controls in Settings.

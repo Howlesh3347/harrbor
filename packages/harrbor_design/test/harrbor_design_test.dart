@@ -206,4 +206,54 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('dock_settings')));
     expect(tapped, 'settings');
   });
+
+  testWidgets('Settings primitives render and fire callbacks', (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    var query = '';
+    var navTapped = false;
+    var swatchTapped = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const HarrborSectionHeader(title: 'Appearance'),
+              HarrborSearchField(
+                controller: controller,
+                onChanged: (v) => query = v,
+              ),
+              HarrborSidebarNavItem(
+                icon: Icons.palette_outlined,
+                label: 'Appearance',
+                selected: true,
+                badgeCount: 2,
+                onTap: () => navTapped = true,
+              ),
+              SizedBox(
+                width: 180,
+                child: HarrborWallpaperSwatchCard(
+                  preset: HarrborWallpapers.presets.first,
+                  selected: true,
+                  onTap: () => swatchTapped = true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('APPEARANCE'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'wall');
+    expect(query, 'wall');
+
+    await tester.tap(find.text('Appearance'));
+    expect(navTapped, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('swatch_midnight_anchor')));
+    expect(swatchTapped, isTrue);
+  });
 }

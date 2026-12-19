@@ -42,18 +42,40 @@ void main() {
     expect(find.byType(HarrborRadialDial), findsNothing);
     expect(find.text('Portfolio'), findsOneWidget);
 
-    // Open Settings via floating dock, disable Files, verify fallback survives.
+    // Open Settings via floating dock, verify sidebar, health checks, and Files fallback.
     await tester.tap(find.byKey(const ValueKey('dock_settings')));
     await tester.pumpAndSettle();
     expect(find.text('App & Module Manager'), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.text('System file handler'),
-      250,
-      scrollable: find.byType(Scrollable).first,
+    // Run health checks inside Health category.
+    await tester.tap(find.text('Health'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('run_health_checks')));
+    await tester.pumpAndSettle();
+    expect(find.text('Healthy'), findsWidgets);
+
+    // Switch to Appearance category and select Obsidian Gold swatch.
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('swatch_obsidian_gold')));
+    await tester.pumpAndSettle();
+    expect(
+      runtime.settings.resolve<String>(
+        HarrborSettingKeys.hubWallpaperId,
+        device: DeviceKind.desktop,
+        fallback: 'midnight_anchor',
+      ),
+      'obsidian_gold',
     );
+
+    // Switch to Storage & Sync and confirm fallback protection.
+    await tester.tap(find.text('Storage & Sync'));
+    await tester.pumpAndSettle();
     expect(find.text('System file handler'), findsOneWidget);
 
+    // Disable Files in Apps & Modules and return to Hub.
+    await tester.tap(find.text('Apps & Modules'));
+    await tester.pumpAndSettle();
     final filesSwitch = find.byKey(const ValueKey('toggle_mod_files'));
     await tester.ensureVisible(filesSwitch);
     await tester.tap(filesSwitch);
@@ -65,7 +87,7 @@ void main() {
     expect(find.text('System'), findsWidgets);
   });
 
-  testWidgets('Mobile viewport renders Dial and Grid with zero overflow',
+  testWidgets('Mobile viewport renders Dial, Grid, and searchable Settings with zero overflow',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -84,13 +106,11 @@ void main() {
     expect(find.byType(HarrborFloatingDock), findsOneWidget);
     expect(find.text('Android'), findsOneWidget);
 
-    // Toggle to Grid mode on narrow mobile viewport.
     await tester.tap(find.byKey(const ValueKey('dock_dial_toggle')));
     await tester.pumpAndSettle();
     expect(find.byType(HarrborRadialDial), findsNothing);
     expect(find.text('Foto Scale'), findsOneWidget);
 
-    // Open Settings via dock, update display name, confirm morph renders cleanly.
     await tester.tap(find.byKey(const ValueKey('dock_settings')));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
