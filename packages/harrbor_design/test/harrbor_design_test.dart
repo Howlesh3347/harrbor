@@ -309,4 +309,35 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('copy_logs_button')));
     expect(copied, contains('ERROR backup'));
   });
+
+  testWidgets('HarrborCompareSlider renders labels and handles drag',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: const Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 260,
+            child: HarrborCompareSlider(
+              before: ColoredBox(color: Colors.blueGrey),
+              after: ColoredBox(color: Colors.amber),
+              beforeLabel: 'Original',
+              afterLabel: 'Upscaled 6x',
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Original'), findsOneWidget);
+    expect(find.text('Upscaled 6x'), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey('compare_slider_gesture')),
+      const Offset(80, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.compare_arrows), findsOneWidget);
+  });
 }

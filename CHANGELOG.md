@@ -6,6 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [Unreleased]
 
 ### Added
+- Design analysis in `docs/design/05_photos_and_fotosuper.md` and `HarrborCompareSlider` in `packages/harrbor_design`.
+- Upgraded `packages/mod_photos` with date-grouped timeline, Aves-style variable zoom density slider, swipe-only `PageView` viewer (no side arrows, direct Back exit), and stacked before/after comparison slider.
+- Upgraded `packages/mod_fotosuper` into a cross-platform media queue with Wonder 4 / 6x / WebP q90 defaults, compress-only mode, retry/clear actions, startup-mode dropdown, and desktop-only execution notice on Android.
 - Design analysis in `docs/design/04_files_explorer.md`.
 - Swappable cloud file explorer in `packages/mod_files` with desktop 3-column split, mobile root chips + bottom-sheet inspector, clickable breadcrumbs, filename search, Grid/List toggle, read-only `/Work-Nextcloud` isolation, and Layer 0 `StorageProvider` handoff.
 - Design analysis in `docs/design/03_system_telemetry.md` and telemetry primitives (`HarrborMetricGaugeCard`, `HarrborLogConsole`) in `packages/harrbor_design`.
