@@ -256,4 +256,57 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('swatch_midnight_anchor')));
     expect(swatchTapped, isTrue);
   });
+
+  testWidgets('Telemetry gauge card and log console filter and copy',
+      (tester) async {
+    var copied = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                const HarrborMetricGaugeCard(
+                  title: 'CPU',
+                  value: '32%',
+                  subtitle: '4 vCPU',
+                  progress: 0.32,
+                  icon: Icons.memory,
+                ),
+                HarrborLogConsole(
+                  entries: const [
+                    HarrborConsoleLogEntry(
+                      timestamp: '10:00:01',
+                      source: 'api',
+                      severity: HarrborLogSeverity.info,
+                      message: 'Started listener',
+                    ),
+                    HarrborConsoleLogEntry(
+                      timestamp: '10:01:12',
+                      source: 'backup',
+                      severity: HarrborLogSeverity.error,
+                      message: 'Timeout reaching remote',
+                    ),
+                  ],
+                  onCopyLog: (text) => copied = text,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('CPU'), findsOneWidget);
+    expect(find.text('Nominal'), findsOneWidget);
+
+    await tester.tap(find.text('ERROR'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Timeout reaching remote'), findsOneWidget);
+    expect(find.textContaining('Started listener'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('copy_logs_button')));
+    expect(copied, contains('ERROR backup'));
+  });
 }

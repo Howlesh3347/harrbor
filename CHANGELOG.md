@@ -6,6 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [Unreleased]
 
 ### Added
+- Design analysis in `docs/design/03_system_telemetry.md` and telemetry primitives (`HarrborMetricGaugeCard`, `HarrborLogConsole`) in `packages/harrbor_design`.
+- Bento System telemetry dashboard in `packages/mod_system` with KPI gauge cards (CPU, Memory, VPS SSD, Google Drive), filterable copyable monospace logs, backup summary, and upstream Umbrel release watcher.
+- Lean no-KVM backend scaffold in `server/harrbor-api/` (FastAPI health, bearer-protected settings sync, host telemetry, cached GitHub release watcher, Dockerfile, docker-compose, and tests).
 - Design analysis notes in `docs/design/02_settings_and_app_manager.md`.
 - Local JSON settings persistence (`SettingsStore.importSnapshot`, `toJsonString`, `loadJsonString`, `SettingsPersistence`, `JsonFileSettingsPersistence`) in `packages/harrbor_core`.
 - Settings UI primitives in `packages/harrbor_design`: `HarrborSectionHeader`, `HarrborSearchField`, `HarrborSidebarNavItem`, and `HarrborWallpaperSwatchCard`.

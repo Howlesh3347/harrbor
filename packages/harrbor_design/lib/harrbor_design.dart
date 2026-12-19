@@ -5,6 +5,7 @@ export 'src/glass.dart';
 export 'src/radial_dial.dart';
 export 'src/settings_primitives.dart';
 export 'src/surfaces.dart';
+export 'src/telemetry_primitives.dart';
 export 'src/tokens.dart';
 export 'src/underline_morph_text.dart';
 export 'src/wallpaper.dart';
