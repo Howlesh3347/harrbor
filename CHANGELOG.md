@@ -6,6 +6,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [Unreleased]
 
 ### Added
+- Design analysis in `docs/design/06_portfolio_dashboard.md`.
+- Pure Dart `PortfolioEngine` and responsive dashboard in `packages/mod_portfolio` covering configurable 35/25/20/20 allocation targets, 80/20 monthly DCA calculator, Dip Reserve 10–15% cap warning, Tier 1/Tier 2 rolling drawdown alerts with cooldown deduplication, ±5% drift detection, dividend recycler, and market news summaries.
 - Design analysis in `docs/design/05_photos_and_fotosuper.md` and `HarrborCompareSlider` in `packages/harrbor_design`.
 - Upgraded `packages/mod_photos` with date-grouped timeline, Aves-style variable zoom density slider, swipe-only `PageView` viewer (no side arrows, direct Back exit), and stacked before/after comparison slider.
 - Upgraded `packages/mod_fotosuper` into a cross-platform media queue with Wonder 4 / 6x / WebP q90 defaults, compress-only mode, retry/clear actions, startup-mode dropdown, and desktop-only execution notice on Android.
