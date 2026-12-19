@@ -1,21 +1,23 @@
 [Unit]
-Description=rclone mount for Google Drive (Harrbor + Work)
+Description=rclone encrypted mount for Google Drive (Harrbor + Work)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=notify
 User=ubuntu
-ExecStart=/usr/bin/rclone mount gdrive: /mnt/gdrive \
+ExecStartPre=/bin/mkdir -p /mnt/gdrive
+ExecStart=/usr/bin/rclone mount gdrive-crypt: /mnt/gdrive \
   --config=/home/ubuntu/.config/rclone/rclone.conf \
   --allow-other \
+  --umask=002 \
   --vfs-cache-mode=writes \
   --vfs-cache-max-size=25G \
   --vfs-cache-max-age=72h \
   --dir-cache-time=12h \
   --poll-interval=30s \
   --log-level=INFO
-ExecStop=/bin/fusermount -uz /mnt/gdrive
+ExecStop=/bin/fusermount3 -uz /mnt/gdrive
 Restart=on-failure
 RestartSec=10
 

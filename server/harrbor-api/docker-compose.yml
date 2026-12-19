@@ -6,6 +6,6 @@ services:
     env_file: .env
     volumes:
       - ./data:/data
-      - /mnt/gdrive/Personal-Harrbor:/mnt/gdrive/Personal-Harrbor:ro
+      - /mnt/gdrive:/mnt/gdrive:ro,rslave
     ports:
       - "127.0.0.1:8080:8080"
