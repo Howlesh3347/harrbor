@@ -1,0 +1,22 @@
+name: mod_photos
+description: Swappable Immich photos client module for Harrbor Native.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  harrbor_core:
+    path: ../harrbor_core
+  harrbor_design:
+    path: ../harrbor_design
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

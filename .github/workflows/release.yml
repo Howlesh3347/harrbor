@@ -1,0 +1,101 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secret scan
+        run: python3 tests/test_no_secrets.py
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Analyze & test all packages and app
+        run: |
+          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files packages/mod_photos packages/mod_fotosuper packages/mod_portfolio app; do
+            echo "=== $pkg ==="
+            (cd "$pkg" && flutter pub get && flutter analyze && flutter test)
+          done
+
+  build-android:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../harrbor-android-universal.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harrbor-android-universal
+          path: harrbor-android-universal.apk
+
+  build-windows:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Windows Release
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release
+
+      - name: Archive Windows bundle
+        shell: pwsh
+        run: |
+          Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath harrbor-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harrbor-windows-x64
+          path: harrbor-windows-x64.zip
+
+  publish-release:
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/harrbor-android-universal/harrbor-android-universal.apk
+            artifacts/harrbor-windows-x64/harrbor-windows-x64.zip
+          generate_release_notes: true

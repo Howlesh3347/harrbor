@@ -1,0 +1,52 @@
+# Flutter & Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+coverage/
+**/doc/api/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build Artifacts & Signing
+*.apk
+*.aab
+*.ipa
+*.msix
+*.jks
+*.keystore
+key.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+client_secret*.json
+service-account*.json
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+settings.json
+server-kit.conf
+router-secret
+
+# Python
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/

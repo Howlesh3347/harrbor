@@ -1,0 +1,36 @@
+name: harrbor_app
+description: Harrbor Native modular Windows and Android hub.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  harrbor_core:
+    path: ../packages/harrbor_core
+  harrbor_design:
+    path: ../packages/harrbor_design
+  mod_system:
+    path: ../packages/mod_system
+  mod_files:
+    path: ../packages/mod_files
+  mod_photos:
+    path: ../packages/mod_photos
+  mod_fotosuper:
+    path: ../packages/mod_fotosuper
+  mod_portfolio:
+    path: ../packages/mod_portfolio
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

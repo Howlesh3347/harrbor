@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secret scan
+        run: python3 tests/test_no_secrets.py
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Analyze & test packages
+        run: |
+          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files packages/mod_photos packages/mod_fotosuper packages/mod_portfolio; do
+            echo "=== $pkg ==="
+            (cd "$pkg" && flutter pub get && flutter analyze && flutter test)
+          done
+
+      - name: Analyze & test app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+  build-android:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Android APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harrbor-android-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+
+  build-windows:
+    needs: lint-and-test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Windows Release
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release
+
+      - name: Archive Windows bundle
+        shell: pwsh
+        run: |
+          Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath harrbor-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harrbor-windows-x64
+          path: harrbor-windows-x64.zip
