@@ -24,7 +24,7 @@ jobs:
 
       - name: Analyze & test all packages and app
         run: |
-          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files packages/mod_photos packages/mod_fotosuper packages/mod_portfolio app; do
+          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files packages/mod_portfolio app; do
             echo "=== $pkg ==="
             (cd "$pkg" && flutter pub get && flutter analyze && flutter test)
           done

@@ -132,11 +132,11 @@ void main() {
         icon: Icons.folder_outlined,
       ),
       HarrborDialItem(
-        id: 'mod_photos',
-        label: 'Photos',
-        subtitle: 'Immich photos',
-        categoryLabel: 'Media',
-        icon: Icons.photo_library_outlined,
+        id: 'mod_portfolio',
+        label: 'Portfolio',
+        subtitle: 'Portfolio tracker',
+        categoryLabel: 'Finance',
+        icon: Icons.pie_chart_outline,
       ),
     ];
 

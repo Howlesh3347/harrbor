@@ -98,7 +98,7 @@ class HubScreen extends StatelessWidget {
           final greetingTop = (constraints.maxHeight * greetingOffset)
               .clamp(40.0, constraints.maxHeight * 0.45);
 
-          final innerIds = const {'mod_files', 'mod_photos', 'mod_system'};
+          final innerIds = const {'mod_files', 'mod_system'};
           final innerItems = <HarrborHalfDialItem>[
             for (final m in modules)
               if (innerIds.contains(m.id))

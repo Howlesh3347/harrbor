@@ -95,35 +95,7 @@ class InstalledAppsStore extends ChangeNotifier {
 
   final SettingsStore settings;
 
-  static const List<InstalledAppEntry> defaultEntries = [
-    InstalledAppEntry(
-      id: 'app_nextcloud',
-      name: 'Nextcloud',
-      description: 'Work files and Deck Kanban on urbanscape.space.',
-      windowsTarget: 'nextcloud',
-      androidPackage: 'com.nextcloud.client',
-      iconKey: 'cloud',
-      showInDial: true,
-    ),
-    InstalledAppEntry(
-      id: 'app_onlyoffice',
-      name: 'ONLYOFFICE',
-      description: 'Local document editor synced through Nextcloud.',
-      windowsTarget: 'DesktopEditors',
-      androidPackage: 'com.onlyoffice.documents',
-      iconKey: 'layers',
-      showInDial: true,
-    ),
-    InstalledAppEntry(
-      id: 'app_gigapixel',
-      name: 'Topaz Gigapixel',
-      description: 'Desktop AI upscaler for high-res photo exports.',
-      windowsTarget: 'Topaz Gigapixel AI',
-      androidPackage: '',
-      iconKey: 'image',
-      showInDial: true,
-    ),
-  ];
+  static const List<InstalledAppEntry> defaultEntries = <InstalledAppEntry>[];
 
   void _onSettingsChanged() => notifyListeners();
 

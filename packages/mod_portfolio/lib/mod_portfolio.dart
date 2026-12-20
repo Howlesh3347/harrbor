@@ -141,10 +141,20 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                 ),
               ],
             ),
-            HarrborStatusBadge(
-              label:
-                  '${(_config.dcaRatio * 100).round()} / ${(_config.dipReserveRatio * 100).round()} rule',
-              tone: HarrborBadgeTone.healthy,
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                const HarrborStatusBadge(
+                  label: 'Sample data',
+                  tone: HarrborBadgeTone.warning,
+                ),
+                HarrborStatusBadge(
+                  label:
+                      '${(_config.dcaRatio * 100).round()} / ${(_config.dipReserveRatio * 100).round()} rule',
+                  tone: HarrborBadgeTone.healthy,
+                ),
+              ],
             ),
           ],
         ),

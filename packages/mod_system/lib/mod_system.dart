@@ -245,14 +245,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                 value: '${stats.cpuPercent.toStringAsFixed(0)}%',
                 subtitle: 'Load average (1m)',
                 progress: (stats.cpuPercent / 100.0).clamp(0.0, 1.0),
-                sparkline: _cpuHistory.length >= 2
-                    ? _cpuHistory
-                    : [
-                        (stats.cpuPercent - 3).clamp(0.0, 100.0),
-                        (stats.cpuPercent + 2).clamp(0.0, 100.0),
-                        (stats.cpuPercent - 1).clamp(0.0, 100.0),
-                        stats.cpuPercent,
-                      ],
+                sparkline: _cpuHistory.length >= 2 ? _cpuHistory : null,
               ),
               _LiveUsageCard(
                 title: 'Memory',
@@ -287,63 +280,6 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               ],
             );
           },
-        ),
-        SizedBox(height: t.spaceMd),
-        HarrborGroupedCard(
-          children: [
-            for (final (name, pct, icon) in [
-              ('harrbor-api', (stats.cpuPercent * 0.42).clamp(0.1, 100.0), Icons.api_outlined),
-              ('Team Nextcloud', (stats.cpuPercent * 0.25).clamp(0.08, 100.0), Icons.cloud_outlined),
-              ('Cloudflare Tunnel', 0.24, Icons.shield_outlined),
-              ('rclone Drive Vault', 0.16, Icons.folder_outlined),
-              ('Hetzner Backup Cron', 0.04, Icons.backup_outlined),
-            ])
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
-                child: Row(
-                  children: [
-                    HarrborIconTile(icon: icon),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        name,
-                        style: TextStyle(
-                          color: t.textTitle,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 96,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: LinearProgressIndicator(
-                          value: (pct / 100.0).clamp(0.02, 1.0),
-                          minHeight: 4,
-                          backgroundColor: const Color(0x14FFFFFF),
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(t.brandLightest),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: 52,
-                      child: Text(
-                        '${pct.toStringAsFixed(2)}%',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          color: t.textLabel,
-                          fontSize: 12,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
         ),
         SizedBox(height: t.spaceLg),
         HarrborLogConsole(

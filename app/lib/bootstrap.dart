@@ -5,8 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:mod_files/mod_files.dart';
-import 'package:mod_fotosuper/mod_fotosuper.dart';
-import 'package:mod_photos/mod_photos.dart';
 import 'package:mod_portfolio/mod_portfolio.dart';
 import 'package:mod_system/mod_system.dart';
 
@@ -33,6 +31,7 @@ class HarrborRuntime {
     if (persistence != null) {
       settings.addListener(_schedulePersist);
     }
+    settings.addListener(_scheduleAutoSync);
   }
 
   final SettingsStore settings;
@@ -47,12 +46,36 @@ class HarrborRuntime {
   final SettingsPersistence? persistence;
   final SessionPersistence? sessionPersistence;
   Timer? _persistTimer;
+  Timer? _syncTimer;
+  bool _isPullingSettings = false;
 
   void _schedulePersist() {
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(milliseconds: 350), () {
       persistence?.save(settings);
     });
+  }
+
+  void _scheduleAutoSync() {
+    if (_isPullingSettings || !connection.isConnected) return;
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(seconds: 2), () {
+      final client = connection.client;
+      if (client == null || _isPullingSettings) return;
+      unawaited(
+        client.pushSettings(settings).catchError((_) {}),
+      );
+    });
+  }
+
+  /// Runs a server pull without triggering the debounced auto-sync push loop.
+  Future<void> pullSettingsQuietly(HarrborApiClient client) async {
+    _isPullingSettings = true;
+    try {
+      await client.pullSettingsInto(settings);
+    } finally {
+      _isPullingSettings = false;
+    }
   }
 
   Future<void> loadPersistedSettings() async {
@@ -91,9 +114,11 @@ class HarrborRuntime {
 
   void dispose() {
     _persistTimer?.cancel();
+    _syncTimer?.cancel();
     if (persistence != null) {
       settings.removeListener(_schedulePersist);
     }
+    settings.removeListener(_scheduleAutoSync);
     wallpapers.dispose();
     installedApps.dispose();
     notifications.dispose();
@@ -137,6 +162,27 @@ SettingsPersistence? defaultSettingsPersistence() {
   return null;
 }
 
+/// Resolves a writable local JSON cache path for the Files module.
+String? defaultFilesCachePath() {
+  try {
+    if (Platform.isWindows) {
+      final localAppData = Platform.environment['LOCALAPPDATA'];
+      if (localAppData != null && localAppData.isNotEmpty) {
+        return '$localAppData\\Harrbor\\cache\\files_cache.json';
+      }
+    }
+    if (Platform.isLinux || Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        return '$home/.cache/harrbor/files_cache.json';
+      }
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
 /// Wires Layer 0 services and registers all installed Layer 1 modules.
 HarrborRuntime bootstrapHarrbor({
   DeviceKind? deviceKind,
@@ -166,9 +212,11 @@ HarrborRuntime bootstrapHarrbor({
   registry.register(const SystemModule());
 
   // Swappable Layer 1 modules.
-  registry.register(const FilesModule());
-  registry.register(const PhotosModule());
-  registry.register(const FotoSuperModule());
+  registry.register(
+    FilesModule(
+      cacheFilePath: persistence != null ? defaultFilesCachePath() : null,
+    ),
+  );
   registry.register(const PortfolioModule());
 
   return HarrborRuntime(

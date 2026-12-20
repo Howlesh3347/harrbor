@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,9 +13,11 @@ export 'src/models.dart';
 class FilesModule extends HarrborModule {
   const FilesModule({
     this.repository = const SampleDriveRepository(),
+    this.cacheFilePath,
   });
 
   final DriveRepository repository;
+  final String? cacheFilePath;
 
   @override
   String get id => 'mod_files';
@@ -43,6 +48,7 @@ class FilesModule extends HarrborModule {
       repository: repository,
       storage: host.storage,
       connection: host.connection,
+      cacheFilePath: cacheFilePath,
     );
   }
 }
@@ -52,11 +58,13 @@ class _FilesExplorerView extends StatefulWidget {
     required this.repository,
     required this.storage,
     required this.connection,
+    this.cacheFilePath,
   });
 
   final DriveRepository repository;
   final StorageProvider storage;
   final HarrborConnectionController connection;
+  final String? cacheFilePath;
 
   @override
   State<_FilesExplorerView> createState() => _FilesExplorerViewState();
@@ -71,6 +79,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   late final TextEditingController _searchController;
 
   List<DriveEntry>? _liveEntries;
+  final Map<String, List<DriveEntry>> _cachedByPath = {};
+  String? _errorMessage;
   double? _liveUsedTb;
   double? _liveTotalTb;
   bool _loading = false;
@@ -79,8 +89,75 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   void initState() {
     super.initState();
     _searchController = TextEditingController();
+    _loadDiskCache();
     widget.connection.addListener(_refreshIfConnected);
     _refreshIfConnected();
+  }
+
+  void _loadDiskCache() {
+    final path = widget.cacheFilePath;
+    if (path == null || path.isEmpty) return;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return;
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is Map) {
+        final paths = decoded['paths'];
+        if (paths is Map) {
+          paths.forEach((key, value) {
+            if (value is List) {
+              _cachedByPath['$key'] = value
+                  .whereType<Map>()
+                  .map((e) => DriveEntry(
+                        id: '${e['id'] ?? ''}',
+                        name: '${e['name'] ?? ''}',
+                        parentPath: '${e['parent_path'] ?? key}',
+                        kind: _parseKind('${e['kind'] ?? 'other'}'),
+                        sizeLabel: '${e['size_label'] ?? '—'}',
+                        modifiedLabel: '${e['modified_label'] ?? ''}',
+                        readOnly: e['read_only'] == true,
+                      ))
+                  .toList(growable: false);
+            }
+          });
+        }
+        _liveUsedTb = (decoded['used_tb'] as num?)?.toDouble();
+        _liveTotalTb = (decoded['total_tb'] as num?)?.toDouble();
+      }
+    } catch (_) {
+      // Ignore unreadable cache file cleanly.
+    }
+  }
+
+  void _saveDiskCache() {
+    final path = widget.cacheFilePath;
+    if (path == null || path.isEmpty) return;
+    try {
+      final file = File(path);
+      file.parent.createSync(recursive: true);
+      final payload = {
+        'used_tb': _liveUsedTb,
+        'total_tb': _liveTotalTb,
+        'paths': {
+          for (final entry in _cachedByPath.entries)
+            entry.key: [
+              for (final item in entry.value)
+                {
+                  'id': item.id,
+                  'name': item.name,
+                  'parent_path': item.parentPath,
+                  'kind': item.kind.name,
+                  'size_label': item.sizeLabel,
+                  'modified_label': item.modifiedLabel,
+                  'read_only': item.readOnly,
+                },
+            ],
+        },
+      };
+      file.writeAsStringSync(jsonEncode(payload));
+    } catch (_) {
+      // Best-effort offline cache.
+    }
   }
 
   @override
@@ -101,10 +178,16 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   Future<void> _refreshIfConnected() async {
     final client = widget.connection.client;
     if (client == null) return;
-    if (mounted) setState(() => _loading = true);
+    final requestedPath = _currentPath;
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _errorMessage = null;
+      });
+    }
     try {
       final results = await Future.wait([
-        client.listFiles(_currentPath),
+        client.listFiles(requestedPath),
         client.fetchDriveQuota(),
       ]);
       final listJson = results[0];
@@ -117,7 +200,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 (e) => DriveEntry(
                   id: '${e['id'] ?? ''}',
                   name: '${e['name'] ?? ''}',
-                  parentPath: '${e['parent_path'] ?? _currentPath}',
+                  parentPath: '${e['parent_path'] ?? requestedPath}',
                   kind: _parseKind('${e['kind'] ?? 'other'}'),
                   sizeLabel: '${e['size_label'] ?? '—'}',
                   modifiedLabel: '${e['modified_label'] ?? ''}',
@@ -127,15 +210,23 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
               .toList(growable: false)
           : const <DriveEntry>[];
 
-      if (!mounted) return;
+      _cachedByPath[requestedPath] = parsed;
+      _liveUsedTb = (quotaJson['used_tb'] as num?)?.toDouble();
+      _liveTotalTb = (quotaJson['total_tb'] as num?)?.toDouble();
+      _saveDiskCache();
+
+      if (!mounted || requestedPath != _currentPath) return;
       setState(() {
         _liveEntries = parsed;
-        _liveUsedTb = (quotaJson['used_tb'] as num?)?.toDouble();
-        _liveTotalTb = (quotaJson['total_tb'] as num?)?.toDouble();
+        _errorMessage = null;
         _loading = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    } catch (err) {
+      if (!mounted || requestedPath != _currentPath) return;
+      setState(() {
+        _errorMessage = '$err';
+        _loading = false;
+      });
     }
   }
 
@@ -146,6 +237,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       _selected = null;
       _query = '';
       _liveEntries = null;
+      _errorMessage = null;
       _searchController.clear();
     });
     _refreshIfConnected();
@@ -156,6 +248,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       _currentPath = path;
       _selected = null;
       _liveEntries = null;
+      _errorMessage = null;
     });
     _refreshIfConnected();
   }
@@ -210,7 +303,17 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
 
   List<DriveEntry> get _visibleEntries {
     final q = _query.trim().toLowerCase();
-    final items = _liveEntries ?? widget.repository.listChildren(_currentPath);
+    final List<DriveEntry> items;
+    if (_liveEntries != null) {
+      items = _liveEntries!;
+    } else if (_cachedByPath.containsKey(_currentPath)) {
+      items = _cachedByPath[_currentPath]!;
+    } else if (widget.connection.isConnected) {
+      // Never show fabricated sample files when signed in and connected.
+      items = const <DriveEntry>[];
+    } else {
+      items = widget.repository.listChildren(_currentPath);
+    }
     if (q.isEmpty) return items;
     return items
         .where((entry) => entry.name.toLowerCase().contains(q))
@@ -260,6 +363,15 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
     final usedTb = _liveUsedTb ?? widget.repository.usedTb;
     final totalTb = _liveTotalTb ?? widget.repository.totalTb;
     final isLive = _liveEntries != null;
+    final isCached = !isLive && _cachedByPath.containsKey(_currentPath);
+    final statusBadgeLabel = isLive
+        ? 'Live Drive'
+        : (isCached
+            ? 'Cached'
+            : (widget.connection.isConnected ? 'Syncing' : 'Preview'));
+    final statusBadgeTone = isLive
+        ? HarrborBadgeTone.healthy
+        : (isCached ? HarrborBadgeTone.warning : HarrborBadgeTone.neutral);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -331,8 +443,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                   setState(() => _gridMode = set.first),
             ),
             HarrborStatusBadge(
-              label: isLive ? 'Live Drive' : 'Preview',
-              tone: isLive ? HarrborBadgeTone.healthy : HarrborBadgeTone.neutral,
+              label: statusBadgeLabel,
+              tone: statusBadgeTone,
             ),
             if (_root.isReadOnly)
               const HarrborStatusBadge(
@@ -355,13 +467,25 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         );
 
         final explorerBody = entries.isEmpty
-            ? HarrborEmptyState(
-                icon: Icons.folder_open_outlined,
-                title: 'Folder is empty',
-                message: _query.trim().isEmpty
-                    ? 'No items found in $_currentPath.'
-                    : 'No items match "$_query".',
-              )
+            ? (_loading && widget.connection.isConnected
+                ? const Center(child: CircularProgressIndicator())
+                : (_errorMessage != null && widget.connection.isConnected
+                    ? HarrborEmptyState(
+                        icon: Icons.cloud_off_outlined,
+                        title: 'Could not load folder',
+                        message: _errorMessage!,
+                        action: OutlinedButton(
+                          onPressed: _refreshIfConnected,
+                          child: const Text('Retry'),
+                        ),
+                      )
+                    : HarrborEmptyState(
+                        icon: Icons.folder_open_outlined,
+                        title: 'Folder is empty',
+                        message: _query.trim().isEmpty
+                            ? 'No items found in $_currentPath.'
+                            : 'No items match "$_query".',
+                      )))
             : (_gridMode
                 ? Stack(
                     children: [

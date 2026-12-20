@@ -115,11 +115,13 @@ class HarrborWallpaperBackdrop extends StatelessWidget {
     required this.child,
     this.photoFile,
     this.softVignette = true,
+    this.cacheWidth,
   });
 
   final String wallpaperId;
   final File? photoFile;
   final bool softVignette;
+  final int? cacheWidth;
   final Widget child;
 
   @override
@@ -131,25 +133,31 @@ class HarrborWallpaperBackdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        AnimatedSwitcher(
-          duration: t.motionSlow,
-          switchInCurve: Curves.ease,
-          switchOutCurve: Curves.ease,
-          child: hasPhoto
-              ? SizedBox.expand(
-                  key: ValueKey('photo_${photoFile!.path}'),
-                  child: Image.file(
-                    photoFile!,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) =>
-                        _WallpaperLayer(preset: preset),
+        RepaintBoundary(
+          child: AnimatedSwitcher(
+            duration: t.motionSlow,
+            switchInCurve: Curves.ease,
+            switchOutCurve: Curves.ease,
+            child: hasPhoto
+                ? SizedBox.expand(
+                    key: ValueKey('photo_${photoFile!.path}_$cacheWidth'),
+                    child: Image.file(
+                      photoFile!,
+                      fit: BoxFit.cover,
+                      cacheWidth: cacheWidth,
+                      filterQuality: cacheWidth != null
+                          ? FilterQuality.low
+                          : FilterQuality.medium,
+                      gaplessPlayback: true,
+                      errorBuilder: (context, error, stackTrace) =>
+                          _WallpaperLayer(preset: preset),
+                    ),
+                  )
+                : _WallpaperLayer(
+                    key: ValueKey(preset.id),
+                    preset: preset,
                   ),
-                )
-              : _WallpaperLayer(
-                  key: ValueKey(preset.id),
-                  preset: preset,
-                ),
+          ),
         ),
         if (softVignette)
           IgnorePointer(

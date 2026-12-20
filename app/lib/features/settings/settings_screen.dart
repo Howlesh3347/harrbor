@@ -678,7 +678,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ],
       if (_showTab(_SettingsTab.apps) &&
           _matches(
-            'apps custom launcher nextcloud onlyoffice gigapixel apk desktop android install',
+            'apps custom launcher apk desktop android install',
           )) ...[
         _buildAppsSection(t),
         const SizedBox(height: 22),
@@ -706,9 +706,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 SizedBox(
                   width: 300,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.only(bottom: 36),
-                    child: profileColumn,
+                  child: RepaintBoundary(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(bottom: 36),
+                      child: profileColumn,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 36),
@@ -722,9 +724,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       const SizedBox(height: 20),
                       Expanded(
-                        child: ListView(
-                          padding: const EdgeInsets.only(bottom: 40),
-                          children: sections,
+                        child: RepaintBoundary(
+                          child: ListView(
+                            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                            padding: const EdgeInsets.only(bottom: 40),
+                            children: sections,
+                          ),
                         ),
                       ),
                     ],
@@ -735,15 +740,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           );
         }
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(18, 22, 18, 36),
-          children: [
-            profileColumn,
-            const SizedBox(height: 20),
-            tabBar,
-            const SizedBox(height: 18),
-            ...sections,
-          ],
+        return RepaintBoundary(
+          child: ListView(
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+            padding: const EdgeInsets.fromLTRB(18, 22, 18, 36),
+            children: [
+              profileColumn,
+              const SizedBox(height: 20),
+              tabBar,
+              const SizedBox(height: 18),
+              ...sections,
+            ],
+          ),
         );
       },
     );
@@ -802,6 +810,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: HarrborWallpaperBackdrop(
                       wallpaperId: widget.wallpaperId,
                       photoFile: photoFile,
+                      cacheWidth: 640,
                       softVignette: false,
                       child: Center(
                         child: Column(
@@ -1131,6 +1140,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             borderRadius: BorderRadius.circular(12),
                             child: Image.file(
                               item.localFile!,
+                              cacheWidth: 240,
+                              filterQuality: FilterQuality.low,
                               fit: BoxFit.cover,
                             ),
                           ),

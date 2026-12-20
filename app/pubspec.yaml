@@ -1,7 +1,7 @@
 name: harrbor_app
 description: Harrbor Native modular Windows and Android hub.
 publish_to: 'none'
-version: 0.4.0+5
+version: 0.5.0+6
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -20,10 +20,6 @@ dependencies:
     path: ../packages/mod_system
   mod_files:
     path: ../packages/mod_files
-  mod_photos:
-    path: ../packages/mod_photos
-  mod_fotosuper:
-    path: ../packages/mod_fotosuper
   mod_portfolio:
     path: ../packages/mod_portfolio
 

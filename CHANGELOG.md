@@ -3,6 +3,24 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-20
+
+### Removed
+- Removed `mod_photos`, `mod_fotosuper`, and `tools/gigapixel_worker` (still recoverable from Git history when needed incrementally).
+- Cleared default external app launchers (`Nextcloud`, `ONLYOFFICE`, `Topaz Gigapixel`) from `InstalledAppsStore.defaultEntries` so custom apps can be added incrementally in Settings → Apps.
+- Removed fabricated per-service CPU breakdown rows and synthetic sparkline points from `mod_system`.
+
+### Added
+- Automatic debounced (2s) background `pushSettings` sync in `HarrborRuntime` whenever signed in and online, plus `pullSettingsQuietly` guard to prevent sync loops.
+- Offline real-listing cache in `mod_files` (in-memory + local JSON cache at `%LOCALAPPDATA%\Harrbor\cache\files_cache.json` / `~/.cache/harrbor/files_cache.json`), showing `"Cached"` offline and never showing sample files when signed in and connected.
+- Clear `"Sample data"` badge on `mod_portfolio` until real holdings are persisted.
+- Real multi-size Harrbor Windows app icon (`app/windows/runner/resources/app_icon.ico`, 16–256px) generated from `harrbor-app-icon.svg`.
+
+### Fixed
+- Eliminated Settings scrolling jank by downsampling wallpaper thumbnails (`cacheWidth: 240`) and profile preview (`cacheWidth: 640`), adding `RepaintBoundary` + `cacheExtent: 600` to Settings scroll views, wrapping `HarrborWallpaperBackdrop` in `RepaintBoundary`, and capping `BackdropFilter` blur sigma at `16` when Blur glass is enabled.
+- Unified window models: `Settings` opens in `HarrborSheetScaffold`, `System` opens in `HarrborModalWindow` without entering `HarrborOpenModulesBar`, and `Files` + `Portfolio` open in the full module window with `HarrborOpenModulesBar`.
+- Reused shared `HarrborDialIconPainter` inside `CustomiseScreen`'s dock button preview, lightened `HarrborHalfDial`'s open backdrop scrim, and sharpened the hover/focus label pill.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

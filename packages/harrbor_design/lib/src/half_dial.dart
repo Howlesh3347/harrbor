@@ -140,7 +140,7 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                   behavior: HitTestBehavior.opaque,
                   onTap: widget.onToggleOpen,
                   child: ColoredBox(
-                    color: Colors.black.withAlpha((_controller.value * 70).round()),
+                    color: Colors.black.withAlpha((_controller.value * 48).round()),
                   ),
                 ),
               );
@@ -232,12 +232,19 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                                     vertical: 7,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xEC0A0A0E),
+                                    color: const Color(0xF50B0C10),
                                     borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color: const Color(0x28FFFFFF),
-                                      width: 0.8,
+                                      color: const Color(0x45FFFFFF),
+                                      width: 1.0,
                                     ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x88000000),
+                                        blurRadius: 14,
+                                        offset: Offset(0, 4),
+                                      ),
+                                    ],
                                   ),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -248,7 +255,7 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 13,
+                                          fontSize: 13.5,
                                           fontWeight: FontWeight.w600,
                                           letterSpacing: -0.2,
                                         ),
@@ -329,7 +336,7 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                       child: Center(
                         child: CustomPaint(
                           size: const Size(26, 20),
-                          painter: _DialIconPainter(
+                          painter: HarrborDialIconPainter(
                             color: Colors.white,
                             isOpen: widget.isOpen,
                           ),
@@ -580,8 +587,9 @@ class _HalfDialPainter extends CustomPainter {
   }
 }
 
-class _DialIconPainter extends CustomPainter {
-  const _DialIconPainter({required this.color, required this.isOpen});
+/// Shared painter for the signature half-dial icon inside the dock button.
+class HarrborDialIconPainter extends CustomPainter {
+  const HarrborDialIconPainter({required this.color, required this.isOpen});
 
   final Color color;
   final bool isOpen;
@@ -635,6 +643,6 @@ class _DialIconPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DialIconPainter old) =>
+  bool shouldRepaint(covariant HarrborDialIconPainter old) =>
       old.isOpen != isOpen || old.color != color;
 }

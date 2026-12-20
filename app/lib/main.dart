@@ -103,10 +103,13 @@ class _HarrborShellState extends State<HarrborShell> {
       _dialOpen = false;
       _overlay = _OverlayMode.module;
       _activeModuleId = moduleId;
-      _openModuleIds.remove(moduleId);
-      _openModuleIds.add(moduleId);
-      if (_openModuleIds.length > 3) {
-        _openModuleIds.removeAt(0);
+      // System opens as a modal window and never enters the open-modules bar.
+      if (moduleId != 'mod_system') {
+        _openModuleIds.remove(moduleId);
+        _openModuleIds.add(moduleId);
+        if (_openModuleIds.length > 3) {
+          _openModuleIds.removeAt(0);
+        }
       }
     });
   }
@@ -359,16 +362,7 @@ class _HarrborShellState extends State<HarrborShell> {
 
                   // Windowed modules layered cleanly over the wallpaper.
                   if (_overlay == _OverlayMode.module && moduleAvailable)
-                    if (activeModule.id == 'mod_files')
-                      HarrborSheetScaffold(
-                        onClose: _returnToHub,
-                        blurBackground: blurWindows,
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: activeModule.buildHome(context, host),
-                        ),
-                      )
-                    else if (activeModule.id == 'mod_system')
+                    if (activeModule.id == 'mod_system')
                       HarrborModalWindow(
                         onClose: _returnToHub,
                         blurBackground: blurWindows,

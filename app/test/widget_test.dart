@@ -31,17 +31,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('half_dial_mod_files')), findsOneWidget);
     expect(find.byKey(const ValueKey('half_dial__settings')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('half_dial_app:app_nextcloud')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('half_dial_mod_portfolio')), findsOneWidget);
+    expect(find.byKey(const ValueKey('half_dial_mod_system')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('half_dial_mod_files')));
     await tester.pumpAndSettle();
     expect(find.text('/Personal-Harrbor'), findsWidgets);
 
-    // Close Files sheet back to Hub.
-    await tester.tap(find.byTooltip('Close'));
+    // Return from Files module window via OpenModulesBar Home button.
+    await tester.tap(find.byTooltip('Home'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
 
@@ -57,7 +55,7 @@ void main() {
     await tester.tap(find.text('Apps'));
     await tester.pumpAndSettle();
     expect(find.text('DESKTOP & ANDROID APPS'), findsOneWidget);
-    expect(find.text('Nextcloud'), findsOneWidget);
+    expect(find.text('No custom apps added yet.'), findsOneWidget);
 
     // Switch to System tab to verify App updates and run health checks.
     await tester.tap(find.text('System'));
@@ -131,6 +129,14 @@ void main() {
 
     final runtime = bootstrapHarrbor(deviceKind: DeviceKind.android);
     addTearDown(runtime.dispose);
+    runtime.installedApps.addApp(
+      const InstalledAppEntry(
+        id: 'app_desktop_only',
+        name: 'Desktop Utility',
+        windowsTarget: 'utility.exe',
+        iconKey: 'terminal',
+      ),
+    );
 
     await tester.pumpWidget(
       HarrborApp(runtime: runtime, showBootOverlay: false),
@@ -139,11 +145,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('dock_dial_trigger')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('half_dial_app:app_gigapixel')));
+    await tester.tap(find.byKey(const ValueKey('half_dial_app:app_desktop_only')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('Topaz Gigapixel'), findsOneWidget);
+    expect(find.text('Desktop Utility'), findsOneWidget);
     expect(find.textContaining('desktop-only'), findsOneWidget);
   });
 

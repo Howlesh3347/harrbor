@@ -189,20 +189,6 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  mod_fotosuper:
-    dependency: "direct main"
-    description:
-      path: "../packages/mod_fotosuper"
-      relative: true
-    source: path
-    version: "0.1.0"
-  mod_photos:
-    dependency: "direct main"
-    description:
-      path: "../packages/mod_photos"
-      relative: true
-    source: path
-    version: "0.1.0"
   mod_portfolio:
     dependency: "direct main"
     description:

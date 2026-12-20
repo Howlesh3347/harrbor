@@ -428,6 +428,7 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                   child: HarrborWallpaperBackdrop(
                     wallpaperId: wallpaperId,
                     photoFile: widget.runtime.wallpapers.activePhotoFile,
+                    cacheWidth: 1280,
                     child: Stack(
                       children: [
                         // Subtle snap guides when greeting is selected.
@@ -599,9 +600,20 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                                       : 1,
                                 ),
                               ),
-                              child: const Icon(
-                                Icons.donut_large_rounded,
-                                color: Colors.white,
+                              child: Center(
+                                child: SizedBox(
+                                  width: dockSize * 0.42,
+                                  height: dockSize * 0.32,
+                                  child: FittedBox(
+                                    child: CustomPaint(
+                                      size: const Size(26, 20),
+                                      painter: HarrborDialIconPainter(
+                                        color: Colors.white,
+                                        isOpen: _dialPreviewOpen,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -815,7 +827,12 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: Image.file(item.localFile!, fit: BoxFit.cover),
+                        child: Image.file(
+                          item.localFile!,
+                          cacheWidth: 240,
+                          filterQuality: FilterQuality.low,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                     ),
                   ),

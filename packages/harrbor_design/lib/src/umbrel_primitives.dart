@@ -373,7 +373,7 @@ class HarrborSheetScaffold extends StatelessWidget {
             if (blurBackground)
               Positioned.fill(
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -521,8 +521,8 @@ class HarrborModalWindow extends StatelessWidget {
                                 Positioned.fill(
                                   child: BackdropFilter(
                                     filter: ImageFilter.blur(
-                                      sigmaX: 28,
-                                      sigmaY: 28,
+                                      sigmaX: 16,
+                                      sigmaY: 16,
                                     ),
                                     child: const SizedBox.expand(),
                                   ),

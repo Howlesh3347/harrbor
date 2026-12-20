@@ -170,17 +170,17 @@ void main() {
         displayName: 'Files',
       ));
       registry.register(const _TestModule(
-        id: 'mod_photos',
-        displayName: 'Photos',
+        id: 'mod_portfolio',
+        displayName: 'Portfolio',
       ));
 
       registry.setEnabled('mod_system', false);
       expect(registry.isEnabled('mod_system', DeviceKind.desktop), isTrue);
       expect(registry.uninstall('mod_system'), isFalse);
 
-      registry.setEnabled('mod_photos', false, device: DeviceKind.android);
-      expect(registry.isEnabled('mod_photos', DeviceKind.desktop), isTrue);
-      expect(registry.isEnabled('mod_photos', DeviceKind.android), isFalse);
+      registry.setEnabled('mod_portfolio', false, device: DeviceKind.android);
+      expect(registry.isEnabled('mod_portfolio', DeviceKind.desktop), isTrue);
+      expect(registry.isEnabled('mod_portfolio', DeviceKind.android), isFalse);
 
       expect(registry.uninstall('mod_files'), isTrue);
       expect(registry.byId('mod_files'), isNull);
@@ -446,20 +446,24 @@ void main() {
   });
 
   group('InstalledAppsStore', () {
-    test('seeds default launchers, supports add/remove, and checks device support',
+    test('starts empty by default, supports add/remove, and checks device support',
         () {
       final settings = SettingsStore();
       final store = InstalledAppsStore(settings: settings);
       addTearDown(store.dispose);
 
-      expect(store.apps.length, greaterThanOrEqualTo(3));
-      final giga = store.byId('app_gigapixel')!;
-      expect(giga.isSupportedOn(DeviceKind.desktop), isTrue);
-      expect(giga.isSupportedOn(DeviceKind.android), isFalse);
+      expect(store.apps, isEmpty);
 
-      final nc = store.byId('app_nextcloud')!;
-      expect(nc.isSupportedOn(DeviceKind.desktop), isTrue);
-      expect(nc.isSupportedOn(DeviceKind.android), isTrue);
+      store.addApp(
+        const InstalledAppEntry(
+          id: 'app_desktop_tool',
+          name: 'Obsidian',
+          windowsTarget: 'Obsidian.exe',
+        ),
+      );
+      final tool = store.byId('app_desktop_tool')!;
+      expect(tool.isSupportedOn(DeviceKind.desktop), isTrue);
+      expect(tool.isSupportedOn(DeviceKind.android), isFalse);
 
       store.addApp(
         const InstalledAppEntry(
