@@ -38,7 +38,7 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             health = api.health()
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.3.0")
+            self.assertEqual(health["version"], "0.4.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
@@ -121,6 +121,23 @@ class HarrborApiV3Tests(unittest.TestCase):
             self.assertEqual(api.get_portfolio_config()["dca_ratio"], 0.8)
             api.put_portfolio_state({"dip_reserve_pkr": 50000})
             self.assertEqual(api.get_portfolio_state()["dip_reserve_pkr"], 50000)
+
+            # Look wallpapers listing, accent extraction, and upload
+            if api.Image is not None:
+                wp_buf = io.BytesIO()
+                api.Image.new("RGB", (64, 64), color=(0, 180, 200)).save(wp_buf, format="PNG")
+                wp_up = asyncio.run(
+                    api.upload_look_wallpaper(
+                        file=UploadFile(filename="ocean-cat.png", file=io.BytesIO(wp_buf.getvalue()))
+                    )
+                )
+                self.assertTrue(wp_up["ok"])
+                self.assertTrue(wp_up["accent_hex"].startswith("#"))
+                wp_list = api.list_look_wallpapers()["wallpapers"]
+                self.assertEqual(len(wp_list), 1)
+                self.assertEqual(wp_list[0]["group"], "yours")
+                with self.assertRaises(HTTPException):
+                    api.get_look_wallpaper("invalid", "ocean-cat.png")
 
 
 if __name__ == "__main__":

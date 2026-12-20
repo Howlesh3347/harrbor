@@ -3,6 +3,17 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- UmbrelOS 2.0 dark-glass design tokens (`umbrel-tokens.json`), bundled `InterVariable.ttf` (SIL OFL), dynamic wallpaper-derived brand color with 600ms theme cross-fade, and new primitives (`HarrborBrandMark`, `HarrborEdgeCard`, `HarrborGroupedCard`, `HarrborIconTile`, `HarrborSheetScaffold`, `HarrborModalWindow`, `HarrborNotificationDeck`, `HarrborOpenModulesBar`).
+- Bottom 74px liquid-glass dock button and animated half-circle fan dial (`HarrborHalfDial`) with inner/outer rings, accent arc, floating name pill, and mouse-wheel outer-ring scrolling.
+- Real Google Drive photo wallpaper sync (`harrbor-api` `v0.4.0` `/api/v1/look/wallpapers`, synchronized 30-minute rotation, and server-side dominant hue extraction) with local cache-first display.
+- Windowed Home shell keeping the wallpaper underneath (`Settings` & `Files` as bottom sheets, `System` as wide centered modal, `Photos`/`Foto Scale`/`Portfolio` with floating open-modules capsule bar).
+- Two-column Umbrel-style **Settings** sheet (profile preview, overlapping avatar, live Google Drive/VPS meters with tabular figures, pinned tab bar + search, wallpaper picker, logo mark picker, Home style, Window glass, Opening animation play button).
+- Custom **Desktop & Android Apps** launcher manager (`InstalledAppsStore`) supporting paired Windows/Android apps (`Nextcloud`, `ONLYOFFICE`, `Topaz Gigapixel`, plus custom user entries and Android APK install), showing platform mismatch notifications when opened on the other OS.
+- Versioned GitHub Release asset filenames (`harrbor-vX.Y.Z-windows-x64.zip` and `harrbor-vX.Y.Z-android-universal.apk`) and `Harrbor`-only naming on Windows (`Harrbor.exe`) and Android.
+
 ## [0.2.1] - 2026-12-20
 
 ### Added

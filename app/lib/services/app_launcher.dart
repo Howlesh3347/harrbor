@@ -1,0 +1,144 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:harrbor_core/harrbor_core.dart';
+
+const MethodChannel _nativeChannel =
+    MethodChannel('com.harrbor.harrbor_app/updater');
+
+enum AppLaunchStatus { launched, unsupportedPlatform, notInstalled, failed }
+
+class AppLaunchOutcome {
+  const AppLaunchOutcome({
+    required this.status,
+    required this.message,
+  });
+
+  final AppLaunchStatus status;
+  final String message;
+
+  bool get ok => status == AppLaunchStatus.launched;
+}
+
+/// Launches a user-installed Desktop or Android app paired in [InstalledAppEntry].
+Future<AppLaunchOutcome> launchInstalledApp(
+  InstalledAppEntry app,
+  DeviceKind currentDevice,
+) async {
+  if (currentDevice == DeviceKind.desktop) {
+    final target = app.windowsTarget.trim();
+    if (target.isEmpty) {
+      return AppLaunchOutcome(
+        status: AppLaunchStatus.unsupportedPlatform,
+        message: '${app.name} is Android-only. Open it on Harrbor Mobile.',
+      );
+    }
+    if (!Platform.isWindows) {
+      return AppLaunchOutcome(
+        status: AppLaunchStatus.launched,
+        message: 'Opened ${app.name}.',
+      );
+    }
+    try {
+      final f = File(target);
+      if (f.existsSync()) {
+        await Process.start(
+          f.path,
+          const [],
+          workingDirectory: f.parent.path,
+          mode: ProcessStartMode.detached,
+        );
+      } else {
+        await Process.start(
+          'cmd',
+          ['/c', 'start', '', target],
+          mode: ProcessStartMode.detached,
+        );
+      }
+      return AppLaunchOutcome(
+        status: AppLaunchStatus.launched,
+        message: 'Launching ${app.name}...',
+      );
+    } catch (err) {
+      return AppLaunchOutcome(
+        status: AppLaunchStatus.failed,
+        message: 'Could not launch ${app.name}: $err',
+      );
+    }
+  }
+
+  // Android launcher path.
+  final pkg = app.androidPackage.trim();
+  if (pkg.isEmpty) {
+    return AppLaunchOutcome(
+      status: AppLaunchStatus.unsupportedPlatform,
+      message: '${app.name} is desktop-only. Open it on Harrbor Desktop.',
+    );
+  }
+  if (!Platform.isAndroid) {
+    return AppLaunchOutcome(
+      status: AppLaunchStatus.unsupportedPlatform,
+      message: '${app.name} is Android-only. Open it on Harrbor Mobile.',
+    );
+  }
+  try {
+    final result = await _nativeChannel.invokeMethod<String>(
+      'launchApp',
+      {'package': pkg},
+    );
+    if (result == 'launched') {
+      return AppLaunchOutcome(
+        status: AppLaunchStatus.launched,
+        message: 'Opening ${app.name}...',
+      );
+    }
+    return AppLaunchOutcome(
+      status: AppLaunchStatus.notInstalled,
+      message: '${app.name} ($pkg) is not installed on this device yet.',
+    );
+  } catch (err) {
+    return AppLaunchOutcome(
+      status: AppLaunchStatus.failed,
+      message: 'Could not open ${app.name}: $err',
+    );
+  }
+}
+
+/// Opens Android's native package installer for a local APK file.
+Future<AppLaunchOutcome> installLocalApk(String apkPath) async {
+  if (!Platform.isAndroid) {
+    return const AppLaunchOutcome(
+      status: AppLaunchStatus.unsupportedPlatform,
+      message: 'APK installation is available on Android devices.',
+    );
+  }
+  final path = apkPath.trim();
+  if (path.isEmpty) {
+    return const AppLaunchOutcome(
+      status: AppLaunchStatus.failed,
+      message: 'Enter a valid local APK file path.',
+    );
+  }
+  try {
+    final outcome = await _nativeChannel.invokeMethod<String>(
+      'installApk',
+      {'path': path},
+    );
+    if (outcome == 'permission_required') {
+      return const AppLaunchOutcome(
+        status: AppLaunchStatus.failed,
+        message:
+            'Allow "Install unknown apps" for Harrbor in Settings, then try again.',
+      );
+    }
+    return const AppLaunchOutcome(
+      status: AppLaunchStatus.launched,
+      message: 'Android installer opened.',
+    );
+  } catch (err) {
+    return AppLaunchOutcome(
+      status: AppLaunchStatus.failed,
+      message: 'Could not open APK installer: $err',
+    );
+  }
+}

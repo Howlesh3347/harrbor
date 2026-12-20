@@ -1,50 +1,76 @@
+import 'dart:io';
+
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Primary dark-glass Hub home screen hosting the greeting, radial App Dial
-/// (or grid layout), top status bar, and floating capsule dock.
+/// Maps a stored icon key to a crisp Material icon for custom app launchers.
+IconData iconForAppKey(String key) {
+  return switch (key.toLowerCase()) {
+    'cloud' => Icons.cloud_outlined,
+    'layers' => Icons.layers_outlined,
+    'image' => Icons.auto_awesome_outlined,
+    'photo' => Icons.photo_library_outlined,
+    'folder' => Icons.folder_outlined,
+    'terminal' => Icons.terminal_outlined,
+    'code' => Icons.code_outlined,
+    'music' => Icons.music_note_outlined,
+    'video' => Icons.play_circle_outline,
+    'chart' => Icons.trending_up_outlined,
+    _ => Icons.apps_rounded,
+  };
+}
+
+/// Authentic UmbrelOS 2.0 dark-glass Hub home screen:
+/// full-bleed photo wallpaper, zero top bar, centred mark + bold single-weight
+/// greeting, and the signature bottom half-circle fan dial (or Menu grid).
 class HubScreen extends StatelessWidget {
   const HubScreen({
     super.key,
     required this.modules,
+    required this.customApps,
     required this.deviceKind,
     required this.displayName,
     required this.greetingMode,
     required this.customGreeting,
+    required this.brandMarkId,
     required this.wallpaperId,
+    required this.photoFile,
     required this.layout,
-    required this.liteMode,
+    required this.isDialOpen,
+    required this.showOfflinePill,
+    required this.hasUpdateBadge,
+    required this.onToggleDial,
     required this.onOpenModule,
+    required this.onOpenCustomApp,
     required this.onOpenSettings,
-    required this.onCycleWallpaper,
-    required this.onToggleLayout,
+    required this.onRetryConnection,
   });
 
   final List<HarrborModule> modules;
+  final List<InstalledAppEntry> customApps;
   final DeviceKind deviceKind;
   final String displayName;
   final HubGreetingMode greetingMode;
   final String customGreeting;
+  final String brandMarkId;
   final String wallpaperId;
+  final File? photoFile;
   final HubLauncherLayout layout;
-  final bool liteMode;
+  final bool isDialOpen;
+  final bool showOfflinePill;
+  final bool hasUpdateBadge;
+  final VoidCallback onToggleDial;
   final ValueChanged<String> onOpenModule;
+  final ValueChanged<InstalledAppEntry> onOpenCustomApp;
   final VoidCallback onOpenSettings;
-  final VoidCallback onCycleWallpaper;
-  final VoidCallback onToggleLayout;
+  final VoidCallback onRetryConnection;
 
   String _timePrefix(DateTime now) {
     final hour = now.hour;
     if (hour < 12) return 'Good morning,';
     if (hour < 17) return 'Good afternoon,';
     return 'Good evening,';
-  }
-
-  String _formatClock(DateTime now) {
-    final h = now.hour.toString().padLeft(2, '0');
-    final m = now.minute.toString().padLeft(2, '0');
-    return '$h:$m';
   }
 
   @override
@@ -54,342 +80,365 @@ class HubScreen extends StatelessWidget {
 
     return HarrborWallpaperBackdrop(
       wallpaperId: wallpaperId,
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isDesktop =
-                constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
-            final isCompact =
-                constraints.maxWidth < HarrborTheme.mobileBreakpoint;
+      photoFile: photoFile,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isDesktop =
+              constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
+          final greetingTop = isDesktop
+              ? (constraints.maxHeight * 0.14).clamp(56.0, 140.0)
+              : (constraints.maxHeight * 0.13).clamp(48.0, 110.0);
 
-            final pinnedModules = modules.take(3).toList(growable: false);
-            final dockActions = <HarrborDockAction>[
-              for (final module in pinnedModules)
-                HarrborDockAction(
-                  id: module.id,
-                  label: module.displayName,
-                  icon: module.icon,
-                  onTap: () => onOpenModule(module.id),
+          final innerIds = const {'mod_files', 'mod_photos', 'mod_system'};
+          final innerItems = <HarrborHalfDialItem>[
+            for (final m in modules)
+              if (innerIds.contains(m.id))
+                HarrborHalfDialItem(
+                  id: m.id,
+                  label: m.displayName,
+                  subtitle: m.description,
+                  icon: m.icon,
+                  isCore: true,
                 ),
-              HarrborDockAction(
-                id: 'dial_toggle',
-                label: layout == HubLauncherLayout.dial
-                    ? 'Switch to Grid'
-                    : 'Switch to Dial',
-                icon: layout == HubLauncherLayout.dial
-                    ? Icons.grid_view_outlined
-                    : Icons.donut_large_outlined,
-                isPrimaryTrigger: true,
-                onTap: onToggleLayout,
-              ),
-              HarrborDockAction(
-                id: 'settings',
-                label: 'Settings',
-                icon: Icons.settings_outlined,
-                onTap: onOpenSettings,
-              ),
-            ];
+            HarrborHalfDialItem(
+              id: '_settings',
+              label: 'Settings',
+              subtitle: 'Appearance, apps, sync, and updates.',
+              icon: Icons.settings_outlined,
+              isCore: true,
+            ),
+          ];
 
-            final topBar = Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isCompact ? t.spaceMd : t.spaceLg,
-                vertical: t.spaceSm + 4,
-              ),
-              child: Row(
-                children: [
-                  HarrborGlassSurface(
-                    liteMode: liteMode,
-                    shadowEnabled: false,
-                    borderRadius: BorderRadius.circular(999),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.anchor, color: t.accent, size: 16),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Harrbor',
-                          style: TextStyle(
-                            color: t.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        HarrborStatusBadge(
-                          label: deviceKind.label,
-                          tone: HarrborBadgeTone.neutral,
-                        ),
-                        if (!isCompact) ...[
-                          const SizedBox(width: 6),
-                          const HarrborStatusBadge(
-                            label: 'Local',
-                            tone: HarrborBadgeTone.healthy,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-                  HarrborGlassSurface(
-                    liteMode: liteMode,
-                    shadowEnabled: false,
-                    borderRadius: BorderRadius.circular(999),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!isCompact)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Text(
-                              _formatClock(now),
-                              style: TextStyle(
-                                color: t.textSecondary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        IconButton(
-                          tooltip: 'Next wallpaper',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: onCycleWallpaper,
-                          icon: Icon(
-                            Icons.palette_outlined,
-                            size: 18,
-                            color: t.textSecondary,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Switch layout',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: onToggleLayout,
-                          icon: Icon(
-                            layout == HubLauncherLayout.dial
-                                ? Icons.grid_view_outlined
-                                : Icons.donut_large_outlined,
-                            size: 18,
-                            color: t.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-
-            final greetingWidget = switch (greetingMode) {
-              HubGreetingMode.hidden => const SizedBox.shrink(),
-              HubGreetingMode.custom => Padding(
-                  padding: EdgeInsets.symmetric(horizontal: t.spaceLg),
-                  child: Text(
-                    customGreeting.trim().isEmpty
-                        ? 'Harrbor'
-                        : customGreeting.trim(),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: t.textPrimary,
-                      fontSize: isDesktop ? 34 : 26,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+          final outerItems = <HarrborHalfDialItem>[
+            for (final m in modules)
+              if (!innerIds.contains(m.id))
+                HarrborHalfDialItem(
+                  id: m.id,
+                  label: m.displayName,
+                  subtitle: m.description,
+                  icon: m.icon,
                 ),
-              HubGreetingMode.timeOfDay => Padding(
-                  padding: EdgeInsets.symmetric(horizontal: t.spaceLg),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.end,
-                    spacing: 8,
-                    runSpacing: 2,
-                    children: [
-                      Text(
-                        _timePrefix(now),
-                        style: TextStyle(
-                          color: t.textSecondary,
-                          fontSize: isDesktop ? 30 : 22,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      HarrborUnderlineMorphText(
-                        text: displayName,
-                        style: TextStyle(
-                          color: t.textPrimary,
-                          fontSize: isDesktop ? 32 : 24,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+            for (final app in customApps)
+              HarrborHalfDialItem(
+                id: 'app:${app.id}',
+                label: app.name,
+                subtitle: app.description.isEmpty
+                    ? app.platformBadgeLabel()
+                    : app.description,
+                icon: iconForAppKey(app.iconKey),
+                isExternal: true,
+                isSupportedHere: app.isSupportedOn(deviceKind),
+              ),
+          ];
+
+          void handleSelect(String id) {
+            if (id == '_settings') {
+              onOpenSettings();
+              return;
+            }
+            if (id.startsWith('app:')) {
+              final appId = id.substring(4);
+              for (final app in customApps) {
+                if (app.id == appId) {
+                  onOpenCustomApp(app);
+                  return;
+                }
+              }
+              return;
+            }
+            onOpenModule(id);
+          }
+
+          final greetingBlock = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HarrborBrandMark(
+                markId: brandMarkId,
+                size: isDesktop ? 48 : 38,
+                color: Colors.white,
+              ),
+              const SizedBox(height: 16),
+              if (greetingMode == HubGreetingMode.custom)
+                Text(
+                  customGreeting.trim().isEmpty
+                      ? 'Harrbor.'
+                      : customGreeting.trim(),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: isDesktop ? 48 : 22,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.48,
+                    height: 1.05,
+                    shadows: const [
+                      Shadow(color: Color(0x66000000), blurRadius: 18),
                     ],
                   ),
-                ),
-            };
-
-            final Widget workspace = modules.isEmpty
-                ? HarrborEmptyState(
-                    icon: Icons.extension_off_outlined,
-                    title: 'No modules enabled',
-                    message:
-                        'Enable modules in Settings > App & Module Manager.',
-                    action: FilledButton(
-                      onPressed: onOpenSettings,
-                      child: const Text('Open App Manager'),
+                )
+              else if (greetingMode == HubGreetingMode.timeOfDay)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${_timePrefix(now)} ',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: isDesktop ? 48 : 21,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.48,
+                        height: 1.05,
+                        shadows: const [
+                          Shadow(color: Color(0x66000000), blurRadius: 18),
+                        ],
+                      ),
                     ),
-                  )
-                : (layout == HubLauncherLayout.dial
-                    ? Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? t.spaceMd : t.spaceXl,
-                        ),
-                        child: HarrborRadialDial(
-                          items: [
-                            for (final module in modules)
-                              HarrborDialItem(
-                                id: module.id,
-                                label: module.displayName,
-                                subtitle: module.description,
-                                categoryLabel: module.category.label,
-                                icon: module.icon,
-                                isFeatured: module.isCoreProtected,
-                              ),
-                          ],
-                          liteMode: liteMode,
-                          onSelect: onOpenModule,
-                        ),
-                      )
-                    : _HubModuleGrid(
-                        modules: modules,
-                        liteMode: liteMode,
-                        onOpenModule: onOpenModule,
-                      ));
-
-            return Column(
-              children: [
-                topBar,
-                SizedBox(height: isDesktop ? t.spaceLg : t.spaceMd),
-                greetingWidget,
-                SizedBox(height: isCompact ? t.spaceSm : t.spaceMd),
-                Expanded(child: workspace),
-                Padding(
-                  padding: EdgeInsets.only(
-                    left: t.spaceMd,
-                    right: t.spaceMd,
-                    bottom: isCompact ? t.spaceMd : t.spaceLg,
-                    top: t.spaceSm,
-                  ),
-                  child: HarrborFloatingDock(
-                    actions: dockActions,
-                    liteMode: liteMode,
+                    HarrborUnderlineMorphText(
+                      text: '$displayName.',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: isDesktop ? 48 : 21,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.48,
+                        height: 1.05,
+                        shadows: const [
+                          Shadow(color: Color(0x66000000), blurRadius: 18),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              if (hasUpdateBadge) ...[
+                const SizedBox(height: 12),
+                GestureDetector(
+                  onTap: onOpenSettings,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x99000000),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: const Color(0x28FFFFFF),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      'An update is ready · Open Settings',
+                      style: TextStyle(
+                        color: t.brandLightest,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ),
                 ),
               ],
-            );
-          },
-        ),
+            ],
+          );
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // Greeting & optional Menu-style grid.
+              Positioned.fill(
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      SizedBox(height: greetingTop),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: greetingBlock,
+                      ),
+                      if (layout == HubLauncherLayout.grid) ...[
+                        const SizedBox(height: 36),
+                        Expanded(
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 760),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(24, 0, 24, 120),
+                                child: Wrap(
+                                  spacing: isDesktop ? 28 : 18,
+                                  runSpacing: isDesktop ? 24 : 18,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    for (final m in modules)
+                                      _MenuAppTile(
+                                        label: m.displayName,
+                                        icon: m.icon,
+                                        onTap: () => onOpenModule(m.id),
+                                      ),
+                                    for (final app in customApps)
+                                      _MenuAppTile(
+                                        label: app.name,
+                                        icon: iconForAppKey(app.iconKey),
+                                        supported: app.isSupportedOn(deviceKind),
+                                        onTap: () => onOpenCustomApp(app),
+                                      ),
+                                    _MenuAppTile(
+                                      label: 'Settings',
+                                      icon: Icons.settings_outlined,
+                                      onTap: onOpenSettings,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+
+              // Quiet floating Offline pill (only shown when offline after configuring).
+              if (showOfflinePill)
+                Positioned(
+                  top: MediaQuery.of(context).padding.top + 16,
+                  left: 20,
+                  child: GestureDetector(
+                    onTap: onRetryConnection,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xB80C0C10),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0x28FFFFFF),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: t.statusWarning,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          const Text(
+                            'Offline',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Signature bottom liquid-glass button & half-circle fan dial.
+              HarrborHalfDial(
+                innerItems: innerItems,
+                outerItems: outerItems,
+                isOpen: isDialOpen,
+                onToggleOpen: onToggleDial,
+                onSelect: handleSelect,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _HubModuleGrid extends StatelessWidget {
-  const _HubModuleGrid({
-    required this.modules,
-    required this.liteMode,
-    required this.onOpenModule,
+class _MenuAppTile extends StatefulWidget {
+  const _MenuAppTile({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.supported = true,
   });
 
-  final List<HarrborModule> modules;
-  final bool liteMode;
-  final ValueChanged<String> onOpenModule;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool supported;
+
+  @override
+  State<_MenuAppTile> createState() => _MenuAppTileState();
+}
+
+class _MenuAppTileState extends State<_MenuAppTile> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1080),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 900
-                ? 3
-                : constraints.maxWidth >= 560
-                    ? 2
-                    : 1;
-            final spacing = t.spaceMd;
-            final horizontalPad = t.spaceLg;
-            final available =
-                (constraints.maxWidth - (horizontalPad * 2)).clamp(120.0, 2000.0);
-            final tileWidth =
-                (available - (spacing * (columns - 1))) / columns;
-
-            return SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: horizontalPad,
-                vertical: t.spaceMd,
-              ),
-              child: Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  for (final module in modules)
-                    SizedBox(
-                      width: tileWidth,
-                      child: HarrborGlassSurface(
-                        liteMode: liteMode,
-                        accentBorder: module.isCoreProtected,
-                        onTap: () => onOpenModule(module.id),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  module.icon,
-                                  color: module.isCoreProtected
-                                      ? t.accent
-                                      : t.textPrimary,
-                                  size: 24,
-                                ),
-                                const Spacer(),
-                                HarrborStatusBadge(
-                                  label: module.category.label,
-                                ),
-                              ],
-                            ),
-                            SizedBox(height: t.spaceMd),
-                            Text(
-                              module.displayName,
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            SizedBox(height: t.spaceXs),
-                            Text(
-                              module.description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: t.textSecondary,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: SizedBox(
+          width: 82,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedScale(
+                scale: _hovered ? 1.07 : 1.0,
+                duration: const Duration(milliseconds: 120),
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: const Color(0xB80E1015),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: _hovered
+                          ? t.brandLightest
+                          : const Color(0x26FFFFFF),
+                      width: _hovered ? 1.4 : 0.8,
                     ),
-                ],
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x66000000),
+                        blurRadius: 16,
+                        offset: Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    size: 28,
+                    color: widget.supported
+                        ? Colors.white
+                        : const Color(0x80FFFFFF),
+                  ),
+                ),
               ),
-            );
-          },
+              const SizedBox(height: 8),
+              Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  shadows: [
+                    Shadow(color: Color(0xAA000000), blurRadius: 8),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:harrbor_core/harrbor_core.dart';
+import 'package:harrbor_design/harrbor_design.dart';
 import 'package:mod_files/mod_files.dart';
 import 'package:mod_fotosuper/mod_fotosuper.dart';
 import 'package:mod_photos/mod_photos.dart';
@@ -10,6 +11,7 @@ import 'package:mod_portfolio/mod_portfolio.dart';
 import 'package:mod_system/mod_system.dart';
 
 import 'services/platform_updater.dart';
+import 'services/wallpaper_manager.dart';
 import 'version.dart';
 
 /// Assembled Layer 0 runtime shared across the Harrbor Hub shell and modules.
@@ -20,6 +22,9 @@ class HarrborRuntime {
     required this.storage,
     required this.connection,
     required this.updater,
+    required this.installedApps,
+    required this.wallpapers,
+    required this.notifications,
     required this.defaultDeviceKind,
     this.persistence,
   }) {
@@ -33,6 +38,9 @@ class HarrborRuntime {
   final StorageProvider storage;
   final HarrborConnectionController connection;
   final HarrborUpdateController updater;
+  final InstalledAppsStore installedApps;
+  final WallpaperManager wallpapers;
+  final HarrborNotificationController notifications;
   final DeviceKind defaultDeviceKind;
   final SettingsPersistence? persistence;
   Timer? _persistTimer;
@@ -46,18 +54,20 @@ class HarrborRuntime {
 
   Future<void> loadPersistedSettings() async {
     final p = persistence;
-    if (p == null) return;
-    try {
-      await p.loadInto(settings);
-      final savedUrl = settings.resolve<String>(
-        HarrborSettingKeys.syncServerUrl,
-        device: defaultDeviceKind,
-        fallback: HarrborSettingKeys.defaultSyncServerUrl,
-      );
-      connection.updateConfig(HarrborServerConfig(baseUrl: savedUrl));
-    } catch (_) {
-      // Fall back silently to defaults if local file is missing or unreadable.
+    if (p != null) {
+      try {
+        await p.loadInto(settings);
+        final savedUrl = settings.resolve<String>(
+          HarrborSettingKeys.syncServerUrl,
+          device: defaultDeviceKind,
+          fallback: HarrborSettingKeys.defaultSyncServerUrl,
+        );
+        connection.updateConfig(HarrborServerConfig(baseUrl: savedUrl));
+      } catch (_) {
+        // Fall back silently to defaults if local file is missing or unreadable.
+      }
     }
+    await wallpapers.initFromCache();
   }
 
   void dispose() {
@@ -65,6 +75,9 @@ class HarrborRuntime {
     if (persistence != null) {
       settings.removeListener(_schedulePersist);
     }
+    wallpapers.dispose();
+    installedApps.dispose();
+    notifications.dispose();
     updater.dispose();
     connection.dispose();
     registry.dispose();
@@ -86,13 +99,17 @@ SettingsPersistence? defaultSettingsPersistence() {
     if (Platform.isWindows) {
       final localAppData = Platform.environment['LOCALAPPDATA'];
       if (localAppData != null && localAppData.isNotEmpty) {
-        return JsonFileSettingsPersistence('$localAppData\\Harrbor\\settings.json');
+        return JsonFileSettingsPersistence(
+          '$localAppData\\Harrbor\\settings.json',
+        );
       }
     }
     if (Platform.isLinux || Platform.isMacOS) {
       final home = Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {
-        return JsonFileSettingsPersistence('$home/.config/harrbor/settings.json');
+        return JsonFileSettingsPersistence(
+          '$home/.config/harrbor/settings.json',
+        );
       }
     }
   } catch (_) {
@@ -107,10 +124,18 @@ HarrborRuntime bootstrapHarrbor({
   SettingsPersistence? persistence,
   HarrborUpdateController? updater,
 }) {
+  final kind = deviceKind ?? detectDeviceKind();
   final settings = SettingsStore();
   final registry = ModuleRegistry(settings: settings);
   const storage = SystemFallbackStorageProvider();
   final connection = HarrborConnectionController();
+  final installedApps = InstalledAppsStore(settings: settings);
+  final wallpapers = WallpaperManager(
+    settings: settings,
+    connection: connection,
+    deviceKind: kind,
+  );
+  final notifications = HarrborNotificationController();
   final appUpdater = updater ??
       HarrborUpdateController(
         currentVersion: kHarrborAppVersion,
@@ -132,7 +157,10 @@ HarrborRuntime bootstrapHarrbor({
     storage: storage,
     connection: connection,
     updater: appUpdater,
-    defaultDeviceKind: deviceKind ?? detectDeviceKind(),
+    installedApps: installedApps,
+    wallpapers: wallpapers,
+    notifications: notifications,
+    defaultDeviceKind: kind,
     persistence: persistence,
   );
 }

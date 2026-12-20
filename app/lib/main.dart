@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,8 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'bootstrap.dart';
 import 'features/hub/hub_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'services/app_launcher.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final runtime = bootstrapHarrbor(
     persistence: defaultSettingsPersistence(),
   );
@@ -27,19 +31,31 @@ class HarrborApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Harrbor',
-      debugShowCheckedModeBanner: false,
-      theme: HarrborTheme.dark(),
-      home: HarrborShell(
-        runtime: runtime,
-        showBootOverlay: showBootOverlay,
-      ),
+    return ListenableBuilder(
+      listenable: runtime.wallpapers,
+      builder: (context, _) {
+        final tokens = HarrborThemeTokens.darkDefaults.withBrand(
+          runtime.wallpapers.activeBrandColor,
+        );
+        return MaterialApp(
+          title: 'Harrbor',
+          debugShowCheckedModeBanner: false,
+          theme: HarrborTheme.dark(tokens),
+          home: AnimatedTheme(
+            data: HarrborTheme.dark(tokens),
+            duration: const Duration(milliseconds: 600),
+            child: HarrborShell(
+              runtime: runtime,
+              showBootOverlay: showBootOverlay,
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
-enum _ShellDestination { hub, settings }
+enum _OverlayMode { none, settings, module }
 
 class HarrborShell extends StatefulWidget {
   const HarrborShell({
@@ -56,8 +72,10 @@ class HarrborShell extends StatefulWidget {
 }
 
 class _HarrborShellState extends State<HarrborShell> {
-  _ShellDestination _destination = _ShellDestination.hub;
+  _OverlayMode _overlay = _OverlayMode.none;
   String? _activeModuleId;
+  final List<String> _openModuleIds = [];
+  bool _dialOpen = false;
   late DeviceKind _previewDevice;
   bool _applyAsDeviceOverride = false;
   late bool _bootVisible;
@@ -76,23 +94,63 @@ class _HarrborShellState extends State<HarrborShell> {
 
   void _openModule(String moduleId) {
     setState(() {
-      _destination = _ShellDestination.hub;
+      _dialOpen = false;
+      _overlay = _OverlayMode.module;
       _activeModuleId = moduleId;
+      _openModuleIds.remove(moduleId);
+      _openModuleIds.add(moduleId);
+      if (_openModuleIds.length > 3) {
+        _openModuleIds.removeAt(0);
+      }
+    });
+  }
+
+  void _closeModule(String moduleId) {
+    setState(() {
+      _openModuleIds.remove(moduleId);
+      if (_activeModuleId == moduleId) {
+        if (_openModuleIds.isNotEmpty) {
+          _activeModuleId = _openModuleIds.last;
+        } else {
+          _activeModuleId = null;
+          _overlay = _OverlayMode.none;
+        }
+      }
     });
   }
 
   void _returnToHub() {
     setState(() {
-      _destination = _ShellDestination.hub;
+      _dialOpen = false;
+      _overlay = _OverlayMode.none;
       _activeModuleId = null;
     });
   }
 
   void _openSettings() {
     setState(() {
-      _destination = _ShellDestination.settings;
-      _activeModuleId = null;
+      _dialOpen = false;
+      _overlay = _OverlayMode.settings;
     });
+  }
+
+  void _previewBootAnimation() {
+    setState(() {
+      _overlay = _OverlayMode.none;
+      _dialOpen = false;
+      _bootVisible = true;
+    });
+  }
+
+  Future<void> _openCustomApp(InstalledAppEntry app) async {
+    setState(() => _dialOpen = false);
+    final outcome = await launchInstalledApp(app, _previewDevice);
+    if (!mounted) return;
+    widget.runtime.notifications.show(
+      title: app.name,
+      message: outcome.message,
+      icon: outcome.ok ? iconForAppKey(app.iconKey) : Icons.info_outline,
+    );
   }
 
   void _setSetting<T>(String key, T value, {DeviceKind? device}) {
@@ -103,313 +161,280 @@ class _HarrborShellState extends State<HarrborShell> {
     }
   }
 
+  void _handleEscape() {
+    if (_overlay != _OverlayMode.none) {
+      _returnToHub();
+    } else if (_dialOpen) {
+      setState(() => _dialOpen = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        widget.runtime.registry,
-        widget.runtime.updater,
-      ]),
-      builder: (context, _) {
-        final t = HarrborTheme.tokensOf(context);
-        final registry = widget.runtime.registry;
-        final settings = widget.runtime.settings;
+    final merged = Listenable.merge([
+      widget.runtime.registry,
+      widget.runtime.settings,
+      widget.runtime.updater,
+      widget.runtime.installedApps,
+      widget.runtime.wallpapers,
+      widget.runtime.connection,
+    ]);
 
-        final displayName = settings.resolve<String>(
-          HarrborSettingKeys.hubDisplayName,
-          device: _previewDevice,
-          fallback: HarrborSettingKeys.defaultDisplayName,
-        );
-        final greetingMode = HubGreetingMode.fromStorage(
-          settings.resolve<String>(
-            HarrborSettingKeys.hubGreetingMode,
-            device: _previewDevice,
-            fallback: HarrborSettingKeys.defaultGreetingMode,
-          ),
-        );
-        final customGreeting = settings.resolve<String>(
-          HarrborSettingKeys.hubCustomGreeting,
-          device: _previewDevice,
-          fallback: HarrborSettingKeys.defaultCustomGreeting,
-        );
-        final wallpaperId = settings.resolve<String>(
-          HarrborSettingKeys.hubWallpaperId,
-          device: _previewDevice,
-          fallback: HarrborSettingKeys.defaultWallpaperId,
-        );
-        final liteMode = settings.resolve<bool>(
-          HarrborSettingKeys.hubGlassLiteMode,
-          device: _previewDevice,
-          fallback: HarrborSettingKeys.defaultGlassLiteMode,
-        );
-        final bootAnimation = settings.resolve<bool>(
-          HarrborSettingKeys.hubBootAnimation,
-          device: _previewDevice,
-          fallback: HarrborSettingKeys.defaultBootAnimation,
-        );
-        final layout = HubLauncherLayout.fromStorage(
-          settings.resolve<String>(
-            HarrborSettingKeys.hubLauncherLayout,
-            device: _previewDevice,
-            fallback: HarrborSettingKeys.defaultLauncherLayout,
-          ),
-        );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
+        const SingleActivator(LogicalKeyboardKey.comma, control: true):
+            _openSettings,
+      },
+      child: Focus(
+        autofocus: true,
+        child: ListenableBuilder(
+          listenable: merged,
+          builder: (context, _) {
+            final registry = widget.runtime.registry;
+            final settings = widget.runtime.settings;
 
-        final activeModule =
-            _activeModuleId == null ? null : registry.byId(_activeModuleId!);
-        final moduleAvailable = activeModule != null &&
-            registry.isEnabled(activeModule.id, _previewDevice);
+            final displayName = settings.resolve<String>(
+              HarrborSettingKeys.hubDisplayName,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultDisplayName,
+            );
+            final greetingMode = HubGreetingMode.fromStorage(
+              settings.resolve<String>(
+                HarrborSettingKeys.hubGreetingMode,
+                device: _previewDevice,
+                fallback: HarrborSettingKeys.defaultGreetingMode,
+              ),
+            );
+            final customGreeting = settings.resolve<String>(
+              HarrborSettingKeys.hubCustomGreeting,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultCustomGreeting,
+            );
+            final brandMarkId = settings.resolve<String>(
+              HarrborSettingKeys.hubBrandMark,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultBrandMark,
+            );
+            final wallpaperId = settings.resolve<String>(
+              HarrborSettingKeys.hubWallpaperId,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultWallpaperId,
+            );
+            final glassStyle = settings.resolve<String>(
+              HarrborSettingKeys.hubGlassStyle,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultGlassStyle,
+            );
+            final liteMode = glassStyle == 'solid';
+            final blurWindows = glassStyle == 'clear' || glassStyle == 'frosted';
+            final bootAnimation = settings.resolve<bool>(
+              HarrborSettingKeys.hubBootAnimation,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultBootAnimation,
+            );
+            final layout = HubLauncherLayout.fromStorage(
+              settings.resolve<String>(
+                HarrborSettingKeys.hubLauncherLayout,
+                device: _previewDevice,
+                fallback: HarrborSettingKeys.defaultLauncherLayout,
+              ),
+            );
 
-        final host = ModuleHost(
-          deviceKind: _previewDevice,
-          settings: settings,
-          storage: widget.runtime.storage,
-          openModule: _openModule,
-          connection: widget.runtime.connection,
-        );
+            final targetDevice = _applyAsDeviceOverride ? _previewDevice : null;
+            final activeModule =
+                _activeModuleId == null ? null : registry.byId(_activeModuleId!);
+            final moduleAvailable = activeModule != null &&
+                registry.isEnabled(activeModule.id, _previewDevice);
 
-        final targetDevice = _applyAsDeviceOverride ? _previewDevice : null;
-
-        final Widget shellContent;
-        if (_destination == _ShellDestination.hub && !moduleAvailable) {
-          shellContent = Scaffold(
-            body: HubScreen(
-              modules: registry.enabledModulesFor(_previewDevice),
+            final host = ModuleHost(
               deviceKind: _previewDevice,
-              displayName: displayName,
-              greetingMode: greetingMode,
-              customGreeting: customGreeting,
-              wallpaperId: wallpaperId,
-              layout: layout,
-              liteMode: liteMode,
-              onOpenModule: _openModule,
-              onOpenSettings: _openSettings,
-              onCycleWallpaper: () {
-                final next = HarrborWallpapers.nextAfter(wallpaperId);
-                _setSetting<String>(
-                  HarrborSettingKeys.hubWallpaperId,
-                  next.id,
-                  device: targetDevice,
-                );
-              },
-              onToggleLayout: () {
-                final next = layout == HubLauncherLayout.dial
-                    ? HubLauncherLayout.grid
-                    : HubLauncherLayout.dial;
-                _setSetting<String>(
-                  HarrborSettingKeys.hubLauncherLayout,
-                  next.name,
-                  device: targetDevice,
-                );
-              },
-            ),
-          );
-        } else {
-          final Widget body = switch (_destination) {
-            _ShellDestination.hub => Column(
-                children: [
-                  _ModuleHeaderBar(
-                    module: activeModule!,
-                    onBack: _returnToHub,
+              settings: settings,
+              storage: widget.runtime.storage,
+              openModule: _openModule,
+              connection: widget.runtime.connection,
+            );
+
+            final connHealth = widget.runtime.connection.health;
+            final showOfflinePill =
+                connHealth != null && connHealth.ok == false;
+
+            final openChips = [
+              for (final id in _openModuleIds)
+                if (registry.byId(id) != null)
+                  HarrborOpenModuleChip(
+                    id: id,
+                    label: registry.byId(id)!.displayName,
+                    icon: registry.byId(id)!.icon,
+                    isActive: id == _activeModuleId,
                   ),
-                  Expanded(child: activeModule.buildHome(context, host)),
+            ];
+
+            return Scaffold(
+              body: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Home screen always sits on the full-bleed wallpaper underneath.
+                  HubScreen(
+                    modules: registry.enabledModulesFor(_previewDevice),
+                    customApps: widget.runtime.installedApps.dialApps,
+                    deviceKind: _previewDevice,
+                    displayName: displayName,
+                    greetingMode: greetingMode,
+                    customGreeting: customGreeting,
+                    brandMarkId: brandMarkId,
+                    wallpaperId: wallpaperId,
+                    photoFile: widget.runtime.wallpapers.activePhotoFile,
+                    layout: layout,
+                    isDialOpen: _dialOpen,
+                    showOfflinePill: showOfflinePill,
+                    hasUpdateBadge: widget.runtime.updater.hasUpdate,
+                    onToggleDial: () => setState(() => _dialOpen = !_dialOpen),
+                    onOpenModule: _openModule,
+                    onOpenCustomApp: _openCustomApp,
+                    onOpenSettings: _openSettings,
+                    onRetryConnection: _openSettings,
+                  ),
+
+                  // Windowed modules layered cleanly over the wallpaper.
+                  if (_overlay == _OverlayMode.module && moduleAvailable)
+                    if (activeModule.id == 'mod_files')
+                      HarrborSheetScaffold(
+                        onClose: _returnToHub,
+                        blurBackground: blurWindows,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: activeModule.buildHome(context, host),
+                        ),
+                      )
+                    else if (activeModule.id == 'mod_system')
+                      HarrborModalWindow(
+                        onClose: _returnToHub,
+                        blurBackground: blurWindows,
+                        child: activeModule.buildHome(context, host),
+                      )
+                    else
+                      Positioned.fill(
+                        child: ColoredBox(
+                          color: const Color(0xFF0D0D10),
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: SafeArea(
+                                  bottom: false,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 72),
+                                    child: activeModule.buildHome(context, host),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                bottom: MediaQuery.of(context).padding.bottom + 14,
+                                left: 0,
+                                right: 0,
+                                child: Center(
+                                  child: HarrborOpenModulesBar(
+                                    chips: openChips,
+                                    onHome: _returnToHub,
+                                    onSelect: _openModule,
+                                    onClose: _closeModule,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                  // Umbrel full-height bottom sheet for Settings.
+                  if (_overlay == _OverlayMode.settings)
+                    HarrborSheetScaffold(
+                      onClose: _returnToHub,
+                      blurBackground: blurWindows,
+                      child: SettingsScreen(
+                        runtime: widget.runtime,
+                        previewDevice: _previewDevice,
+                        applyAsDeviceOverride: _applyAsDeviceOverride,
+                        displayName: displayName,
+                        greetingMode: greetingMode,
+                        customGreeting: customGreeting,
+                        brandMarkId: brandMarkId,
+                        wallpaperId: wallpaperId,
+                        glassStyle: glassStyle,
+                        layout: layout,
+                        liteMode: liteMode,
+                        bootAnimation: bootAnimation,
+                        onPreviewDeviceChanged: (kind) =>
+                            setState(() => _previewDevice = kind),
+                        onApplyScopeChanged: (isOverride) =>
+                            setState(() => _applyAsDeviceOverride = isOverride),
+                        onDisplayNameChanged: (name) => _setSetting<String>(
+                          HarrborSettingKeys.hubDisplayName,
+                          name,
+                          device: targetDevice,
+                        ),
+                        onGreetingModeChanged: (mode) => _setSetting<String>(
+                          HarrborSettingKeys.hubGreetingMode,
+                          mode.name,
+                          device: targetDevice,
+                        ),
+                        onCustomGreetingChanged: (text) => _setSetting<String>(
+                          HarrborSettingKeys.hubCustomGreeting,
+                          text,
+                          device: targetDevice,
+                        ),
+                        onBrandMarkChanged: (id) => _setSetting<String>(
+                          HarrborSettingKeys.hubBrandMark,
+                          id,
+                          device: targetDevice,
+                        ),
+                        onWallpaperChanged: (id) => _setSetting<String>(
+                          HarrborSettingKeys.hubWallpaperId,
+                          id,
+                          device: targetDevice,
+                        ),
+                        onGlassStyleChanged: (style) => _setSetting<String>(
+                          HarrborSettingKeys.hubGlassStyle,
+                          style,
+                          device: targetDevice,
+                        ),
+                        onLayoutChanged: (next) => _setSetting<String>(
+                          HarrborSettingKeys.hubLauncherLayout,
+                          next.name,
+                          device: targetDevice,
+                        ),
+                        onBootAnimationChanged: (value) => _setSetting<bool>(
+                          HarrborSettingKeys.hubBootAnimation,
+                          value,
+                          device: targetDevice,
+                        ),
+                        onPreviewBootAnimation: _previewBootAnimation,
+                        onLaunchApp: _openCustomApp,
+                      ),
+                    ),
+
+                  // Non-overlapping notification deck.
+                  HarrborNotificationDeck(
+                    controller: widget.runtime.notifications,
+                  ),
+
+                  // Studio-style opening mark & circular reveal.
+                  if (_bootVisible)
+                    Positioned.fill(
+                      child: HarrborBootOverlay(
+                        markId: brandMarkId,
+                        onCompleted: () {
+                          if (mounted) {
+                            setState(() => _bootVisible = false);
+                          }
+                        },
+                      ),
+                    ),
                 ],
               ),
-            _ShellDestination.settings => SettingsScreen(
-                runtime: widget.runtime,
-                previewDevice: _previewDevice,
-                applyAsDeviceOverride: _applyAsDeviceOverride,
-                displayName: displayName,
-                greetingMode: greetingMode,
-                customGreeting: customGreeting,
-                wallpaperId: wallpaperId,
-                layout: layout,
-                liteMode: liteMode,
-                bootAnimation: bootAnimation,
-                onPreviewDeviceChanged: (kind) =>
-                    setState(() => _previewDevice = kind),
-                onApplyScopeChanged: (isOverride) =>
-                    setState(() => _applyAsDeviceOverride = isOverride),
-                onDisplayNameChanged: (name) => _setSetting<String>(
-                  HarrborSettingKeys.hubDisplayName,
-                  name,
-                  device: targetDevice,
-                ),
-                onGreetingModeChanged: (mode) => _setSetting<String>(
-                  HarrborSettingKeys.hubGreetingMode,
-                  mode.name,
-                  device: targetDevice,
-                ),
-                onCustomGreetingChanged: (text) => _setSetting<String>(
-                  HarrborSettingKeys.hubCustomGreeting,
-                  text,
-                  device: targetDevice,
-                ),
-                onWallpaperChanged: (id) => _setSetting<String>(
-                  HarrborSettingKeys.hubWallpaperId,
-                  id,
-                  device: targetDevice,
-                ),
-                onLayoutChanged: (next) => _setSetting<String>(
-                  HarrborSettingKeys.hubLauncherLayout,
-                  next.name,
-                  device: targetDevice,
-                ),
-                onLiteModeChanged: (value) => _setSetting<bool>(
-                  HarrborSettingKeys.hubGlassLiteMode,
-                  value,
-                  device: targetDevice,
-                ),
-                onBootAnimationChanged: (value) => _setSetting<bool>(
-                  HarrborSettingKeys.hubBootAnimation,
-                  value,
-                  device: targetDevice,
-                ),
-              ),
-          };
-
-          shellContent = LayoutBuilder(
-            builder: (context, constraints) {
-              final isDesktop =
-                  constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
-
-              if (isDesktop) {
-                return Scaffold(
-                  body: Row(
-                    children: [
-                      NavigationRail(
-                        selectedIndex: _destination.index,
-                        onDestinationSelected: (index) {
-                          setState(() {
-                            _destination = _ShellDestination.values[index];
-                            _activeModuleId = null;
-                          });
-                        },
-                        labelType: NavigationRailLabelType.all,
-                        leading: Padding(
-                          padding: EdgeInsets.symmetric(vertical: t.spaceMd),
-                          child: Icon(Icons.anchor, color: t.accent, size: 28),
-                        ),
-                        destinations: [
-                          const NavigationRailDestination(
-                            icon: Icon(Icons.grid_view_outlined),
-                            selectedIcon: Icon(Icons.grid_view),
-                            label: Text('Hub'),
-                          ),
-                          NavigationRailDestination(
-                            icon: Badge(
-                              isLabelVisible: widget.runtime.updater.hasUpdate,
-                              child: const Icon(Icons.settings_outlined),
-                            ),
-                            selectedIcon: Badge(
-                              isLabelVisible: widget.runtime.updater.hasUpdate,
-                              child: const Icon(Icons.settings),
-                            ),
-                            label: const Text('Settings'),
-                          ),
-                        ],
-                      ),
-                      VerticalDivider(width: 1, color: t.borderSubtle),
-                      Expanded(child: SafeArea(child: body)),
-                    ],
-                  ),
-                );
-              }
-
-              return Scaffold(
-                body: SafeArea(child: body),
-                bottomNavigationBar: NavigationBar(
-                  selectedIndex: _destination.index,
-                  onDestinationSelected: (index) {
-                    setState(() {
-                      _destination = _ShellDestination.values[index];
-                      _activeModuleId = null;
-                    });
-                  },
-                  destinations: [
-                    const NavigationDestination(
-                      icon: Icon(Icons.grid_view_outlined),
-                      selectedIcon: Icon(Icons.grid_view),
-                      label: 'Hub',
-                    ),
-                    NavigationDestination(
-                      icon: Badge(
-                        isLabelVisible: widget.runtime.updater.hasUpdate,
-                        child: const Icon(Icons.settings_outlined),
-                      ),
-                      selectedIcon: Badge(
-                        isLabelVisible: widget.runtime.updater.hasUpdate,
-                        child: const Icon(Icons.settings),
-                      ),
-                      label: 'Settings',
-                    ),
-                  ],
-                ),
-              );
-            },
-          );
-        }
-
-        return Stack(
-          children: [
-            shellContent,
-            if (_bootVisible)
-              Positioned.fill(
-                child: HarrborBootOverlay(
-                  onCompleted: () {
-                    if (mounted) {
-                      setState(() => _bootVisible = false);
-                    }
-                  },
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _ModuleHeaderBar extends StatelessWidget {
-  const _ModuleHeaderBar({
-    required this.module,
-    required this.onBack,
-  });
-
-  final HarrborModule module;
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: t.spaceMd, vertical: t.spaceSm),
-      decoration: BoxDecoration(
-        color: t.surfaceSubtle,
-        border: Border(bottom: BorderSide(color: t.borderSubtle)),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Back to Hub',
-            onPressed: onBack,
-            icon: Icon(Icons.arrow_back, color: t.textPrimary),
-          ),
-          SizedBox(width: t.spaceXs),
-          Icon(module.icon, color: t.accent, size: 20),
-          SizedBox(width: t.spaceSm),
-          Expanded(
-            child: Text(
-              module.displayName,
-              style: TextStyle(
-                color: t.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          HarrborStatusBadge(label: module.category.label),
-        ],
+            );
+          },
+        ),
       ),
     );
   }

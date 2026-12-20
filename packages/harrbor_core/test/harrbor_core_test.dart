@@ -444,4 +444,38 @@ void main() {
       expect(controller.hasUpdate, isFalse);
     });
   });
+
+  group('InstalledAppsStore', () {
+    test('seeds default launchers, supports add/remove, and checks device support',
+        () {
+      final settings = SettingsStore();
+      final store = InstalledAppsStore(settings: settings);
+      addTearDown(store.dispose);
+
+      expect(store.apps.length, greaterThanOrEqualTo(3));
+      final giga = store.byId('app_gigapixel')!;
+      expect(giga.isSupportedOn(DeviceKind.desktop), isTrue);
+      expect(giga.isSupportedOn(DeviceKind.android), isFalse);
+
+      final nc = store.byId('app_nextcloud')!;
+      expect(nc.isSupportedOn(DeviceKind.desktop), isTrue);
+      expect(nc.isSupportedOn(DeviceKind.android), isTrue);
+
+      store.addApp(
+        const InstalledAppEntry(
+          id: 'app_custom_apk',
+          name: 'Aves Gallery',
+          androidPackage: 'deckers.thibault.aves',
+        ),
+      );
+      expect(store.byId('app_custom_apk')?.isSupportedOn(DeviceKind.android), isTrue);
+      expect(store.byId('app_custom_apk')?.isSupportedOn(DeviceKind.desktop), isFalse);
+
+      store.toggleInDial('app_custom_apk', false);
+      expect(store.dialApps.any((a) => a.id == 'app_custom_apk'), isFalse);
+
+      store.removeApp('app_custom_apk');
+      expect(store.byId('app_custom_apk'), isNull);
+    });
+  });
 }

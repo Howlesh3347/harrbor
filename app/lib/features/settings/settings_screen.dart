@@ -4,33 +4,24 @@ import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bootstrap.dart';
+import '../../services/app_launcher.dart';
+import '../hub/hub_screen.dart';
 
-enum _SettingsSection {
-  all,
-  appearance,
-  modules,
-  storageSync,
-  health;
+enum _SettingsTab {
+  all('All'),
+  look('Look'),
+  modules('Modules'),
+  apps('Apps'),
+  sync('Storage & Sync'),
+  system('System');
 
-  String get label => switch (this) {
-        _SettingsSection.all => 'All',
-        _SettingsSection.appearance => 'Appearance',
-        _SettingsSection.modules => 'Apps & Modules',
-        _SettingsSection.storageSync => 'Storage & Sync',
-        _SettingsSection.health => 'Health',
-      };
-
-  IconData get icon => switch (this) {
-        _SettingsSection.all => Icons.tune_outlined,
-        _SettingsSection.appearance => Icons.palette_outlined,
-        _SettingsSection.modules => Icons.extension_outlined,
-        _SettingsSection.storageSync => Icons.cloud_sync_outlined,
-        _SettingsSection.health => Icons.verified_user_outlined,
-      };
+  const _SettingsTab(this.label);
+  final String label;
 }
 
-/// Categorized Settings and App & Module Manager screen with live search,
-/// visual wallpaper presets, per-device override controls, and health checks.
+/// UmbrelOS 2.0 two-column Settings sheet with profile column, live meters,
+/// pinned capsule tab bar + search, grouped white-4% lists, custom Desktop &
+/// Android app installer/launcher manager, wallpaper gallery, sync, and updates.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -40,7 +31,9 @@ class SettingsScreen extends StatefulWidget {
     required this.displayName,
     required this.greetingMode,
     required this.customGreeting,
+    required this.brandMarkId,
     required this.wallpaperId,
+    required this.glassStyle,
     required this.layout,
     required this.liteMode,
     required this.bootAnimation,
@@ -49,10 +42,13 @@ class SettingsScreen extends StatefulWidget {
     required this.onDisplayNameChanged,
     required this.onGreetingModeChanged,
     required this.onCustomGreetingChanged,
+    required this.onBrandMarkChanged,
     required this.onWallpaperChanged,
+    required this.onGlassStyleChanged,
     required this.onLayoutChanged,
-    required this.onLiteModeChanged,
     required this.onBootAnimationChanged,
+    required this.onPreviewBootAnimation,
+    required this.onLaunchApp,
   });
 
   final HarrborRuntime runtime;
@@ -61,7 +57,9 @@ class SettingsScreen extends StatefulWidget {
   final String displayName;
   final HubGreetingMode greetingMode;
   final String customGreeting;
+  final String brandMarkId;
   final String wallpaperId;
+  final String glassStyle;
   final HubLauncherLayout layout;
   final bool liteMode;
   final bool bootAnimation;
@@ -70,17 +68,20 @@ class SettingsScreen extends StatefulWidget {
   final ValueChanged<String> onDisplayNameChanged;
   final ValueChanged<HubGreetingMode> onGreetingModeChanged;
   final ValueChanged<String> onCustomGreetingChanged;
+  final ValueChanged<String> onBrandMarkChanged;
   final ValueChanged<String> onWallpaperChanged;
+  final ValueChanged<String> onGlassStyleChanged;
   final ValueChanged<HubLauncherLayout> onLayoutChanged;
-  final ValueChanged<bool> onLiteModeChanged;
   final ValueChanged<bool> onBootAnimationChanged;
+  final VoidCallback onPreviewBootAnimation;
+  final ValueChanged<InstalledAppEntry> onLaunchApp;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  _SettingsSection _section = _SettingsSection.all;
+  _SettingsTab _tab = _SettingsTab.all;
   String _query = '';
   late final TextEditingController _searchController;
   late final TextEditingController _nameController;
@@ -89,9 +90,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _apiTokenController;
   Map<String, ModuleHealthReport> _healthReports = {};
   bool _checkingHealth = false;
-  HarrborApiHealth? _apiHealth;
   bool _testingServer = false;
   bool _syncingServer = false;
+  Map<String, dynamic>? _telemetry;
+  Map<String, dynamic>? _quota;
 
   @override
   void initState() {
@@ -106,7 +108,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       fallback: HarrborSettingKeys.defaultSyncServerUrl,
     );
     _serverUrlController = TextEditingController(text: initialUrl);
-    _apiTokenController = TextEditingController();
+    _apiTokenController = TextEditingController(
+      text: widget.runtime.connection.config.apiToken,
+    );
+    _loadLiveMeters();
   }
 
   @override
@@ -130,14 +135,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
+  Future<void> _loadLiveMeters() async {
+    final client = widget.runtime.connection.client;
+    if (client == null) return;
+    try {
+      final tel = await client.fetchTelemetry();
+      final q = await client.fetchDriveQuota();
+      if (!mounted) return;
+      setState(() {
+        _telemetry = tel;
+        _quota = q;
+      });
+    } catch (_) {
+      // Quietly keep cached/placeholder values.
+    }
+  }
+
+  bool _showTab(_SettingsTab tab) => _tab == _SettingsTab.all || _tab == tab;
+
   bool _matches(String haystack) {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return true;
     return haystack.toLowerCase().contains(q);
-  }
-
-  bool _showSection(_SettingsSection section) {
-    return _section == _SettingsSection.all || _section == section;
   }
 
   Future<void> _runHealthChecks() async {
@@ -153,39 +172,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _confirmUninstall(HarrborModule module) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: Text('Remove ${module.displayName}?'),
-          content: Text(
-            module.id == 'mod_files'
-                ? 'Harrbor will fall back to ${widget.runtime.storage.name} so file access stays available.'
-                : 'You can re-register this module later without affecting the core hub.',
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${module.displayName}?'),
+        content: Text(
+          module.id == 'mod_files'
+              ? 'Harrbor will fall back to ${widget.runtime.storage.name} so file access stays available.'
+              : 'You can re-register this module later without affecting the core hub.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Remove'),
-            ),
-          ],
-        );
-      },
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
     );
-
     if (confirmed == true) {
       widget.runtime.registry.uninstall(module.id);
     }
   }
 
   Future<void> _copySnapshot() async {
-    final json = widget.runtime.settings.toJsonString();
-    await Clipboard.setData(ClipboardData(text: json));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Settings snapshot copied to clipboard.')),
+    await Clipboard.setData(
+      ClipboardData(text: widget.runtime.settings.toJsonString()),
+    );
+    widget.runtime.notifications.show(
+      title: 'Snapshot copied',
+      message: 'Settings JSON copied to clipboard.',
+      icon: Icons.copy_outlined,
     );
   }
 
@@ -201,10 +219,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final health = await HarrborApiClient(config: config).checkHealth();
     widget.runtime.connection.updateConfig(config, health: health);
     if (!mounted) return;
-    setState(() {
-      _apiHealth = health;
-      _testingServer = false;
-    });
+    setState(() => _testingServer = false);
+    if (health.ok) {
+      _loadLiveMeters();
+      widget.runtime.wallpapers.syncFromServer();
+      widget.runtime.notifications.show(
+        title: 'Connected',
+        message: 'harrbor-api v${health.version} is online.',
+        icon: Icons.cloud_done_outlined,
+      );
+    }
   }
 
   Future<void> _pushPreferencesToServer() async {
@@ -219,398 +243,787 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final health = await client.checkHealth();
       widget.runtime.connection.updateConfig(config, health: health);
       if (!mounted) return;
-      setState(() => _apiHealth = health);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Preferences synced to harrbor-api.')),
+      widget.runtime.notifications.show(
+        title: 'Preferences synced',
+        message: 'Saved look and module settings to harrbor-api.',
+        icon: Icons.sync_rounded,
       );
     } catch (err) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Sync failed: $err')),
+      widget.runtime.notifications.show(
+        title: 'Sync failed',
+        message: '$err',
+        icon: Icons.error_outline,
       );
     } finally {
       if (mounted) setState(() => _syncingServer = false);
     }
   }
 
+  Future<void> _showAppEditor({InstalledAppEntry? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final descCtrl = TextEditingController(text: existing?.description ?? '');
+    final winCtrl = TextEditingController(text: existing?.windowsTarget ?? '');
+    final andCtrl = TextEditingController(text: existing?.androidPackage ?? '');
+    var iconKey = existing?.iconKey ?? 'apps';
+    var showInDial = existing?.showInDial ?? true;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add app launcher' : 'Edit ${existing.name}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'App name',
+                      hintText: 'e.g. Aves Gallery, Obsidian',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Short description (optional)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: winCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Windows command or .exe path',
+                      hintText: 'e.g. C:\\Program Files\\App\\App.exe',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: andCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Android package name',
+                      hintText: 'e.g. deckers.thibault.aves',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: iconKey,
+                    decoration: const InputDecoration(labelText: 'Icon'),
+                    items: const [
+                      DropdownMenuItem(value: 'apps', child: Text('App grid')),
+                      DropdownMenuItem(value: 'cloud', child: Text('Cloud')),
+                      DropdownMenuItem(value: 'layers', child: Text('Layers / Docs')),
+                      DropdownMenuItem(value: 'image', child: Text('Upscaler / AI')),
+                      DropdownMenuItem(value: 'photo', child: Text('Gallery')),
+                      DropdownMenuItem(value: 'folder', child: Text('Folder')),
+                      DropdownMenuItem(value: 'terminal', child: Text('Terminal')),
+                      DropdownMenuItem(value: 'code', child: Text('Code')),
+                      DropdownMenuItem(value: 'chart', child: Text('Chart')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => iconKey = v);
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Show on App Dial'),
+                    value: showInDial,
+                    onChanged: (v) => setDialogState(() => showInDial = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true && nameCtrl.text.trim().isNotEmpty) {
+      final entry = InstalledAppEntry(
+        id: existing?.id ?? 'app_${DateTime.now().millisecondsSinceEpoch}',
+        name: nameCtrl.text.trim(),
+        description: descCtrl.text.trim(),
+        windowsTarget: winCtrl.text.trim(),
+        androidPackage: andCtrl.text.trim(),
+        iconKey: iconKey,
+        showInDial: showInDial,
+      );
+      if (existing == null) {
+        widget.runtime.installedApps.addApp(entry);
+      } else {
+        widget.runtime.installedApps.updateApp(entry);
+      }
+    }
+    nameCtrl.dispose();
+    descCtrl.dispose();
+    winCtrl.dispose();
+    andCtrl.dispose();
+  }
+
+  Future<void> _showInstallApkDialog() async {
+    final pathCtrl = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Install APK'),
+        content: TextField(
+          controller: pathCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Local APK file path',
+            hintText: '/storage/emulated/0/Download/app.apk',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Install'),
+          ),
+        ],
+      ),
+    );
+    if (go == true) {
+      final res = await installLocalApk(pathCtrl.text);
+      widget.runtime.notifications.show(
+        title: 'APK Installer',
+        message: res.message,
+        icon: Icons.android_outlined,
+      );
+    }
+    pathCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final settings = widget.runtime.settings;
     final registry = widget.runtime.registry;
+    final settings = widget.runtime.settings;
     final device = widget.previewDevice;
-    final overrideCount = settings.overrideCountFor(device);
 
-    final contentChildren = <Widget>[
-      _buildScopeBar(t, device, overrideCount),
-      SizedBox(height: t.spaceLg),
-      if (_showSection(_SettingsSection.appearance) &&
+    final profileColumn = _buildProfileColumn(t);
+    final tabBar = _buildTabAndSearchBar(t);
+
+    final sections = <Widget>[
+      if (_showTab(_SettingsTab.look) &&
           _matches(
-            'appearance wallpaper layout dial grid greeting display name boot lite glass',
+            'look appearance wallpaper rotate brand logo mark umbrella anchor greeting name layout dial menu glass blur solid frosted boot animation',
           )) ...[
-        _buildAppearanceSection(t),
-        SizedBox(height: t.spaceLg),
+        _buildLookSection(t, settings, device),
+        const SizedBox(height: 22),
       ],
-      if (_showSection(_SettingsSection.modules))
+      if (_showTab(_SettingsTab.modules)) ...[
         _buildModulesSection(t, registry, device),
-      if (_showSection(_SettingsSection.storageSync) &&
-          _matches('storage fallback sync snapshot json backup')) ...[
-        SizedBox(height: t.spaceLg),
-        _buildStorageAndSyncSection(t),
+        const SizedBox(height: 22),
       ],
-      if (_showSection(_SettingsSection.health) &&
+      if (_showTab(_SettingsTab.apps) &&
           _matches(
-            'health diagnostics check status system core update updates version release install',
+            'apps custom launcher nextcloud onlyoffice gigapixel apk desktop android install',
           )) ...[
-        SizedBox(height: t.spaceLg),
-        _buildHealthSection(t, registry),
+        _buildAppsSection(t),
+        const SizedBox(height: 22),
+      ],
+      if (_showTab(_SettingsTab.sync) &&
+          _matches('storage sync api token server fallback snapshot json')) ...[
+        _buildSyncSection(t),
+        const SizedBox(height: 22),
+      ],
+      if (_showTab(_SettingsTab.system) &&
+          _matches('system update updates version release health diagnostics')) ...[
+        _buildSystemSection(t, registry),
       ],
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isDesktop =
-            constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
-
-        final header = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Settings',
-              style: TextStyle(
-                color: t.textPrimary,
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            SizedBox(height: t.spaceXs),
-            Text(
-              'Preferences sync across devices unless overridden for a single profile.',
-              style: TextStyle(color: t.textMuted, fontSize: 13),
-            ),
-            SizedBox(height: t.spaceMd),
-            HarrborSearchField(
-              controller: _searchController,
-              hintText: 'Search settings or modules',
-              onChanged: (value) => setState(() => _query = value),
-            ),
-          ],
-        );
+        final isDesktop = constraints.maxWidth >= 820;
 
         if (isDesktop) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 232,
-                child: Container(
-                  padding: EdgeInsets.all(t.spaceMd),
-                  decoration: BoxDecoration(
-                    color: t.surfaceSubtle,
-                    border: Border(right: BorderSide(color: t.borderSubtle)),
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(36, 30, 36, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 300,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 36),
+                    child: profileColumn,
                   ),
+                ),
+                const SizedBox(width: 36),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const HarrborSectionHeader(title: 'Categories'),
-                      for (final section in _SettingsSection.values) ...[
-                        HarrborSidebarNavItem(
-                          icon: section.icon,
-                          label: section.label,
-                          selected: _section == section,
-                          badgeCount: section == _SettingsSection.modules
-                              ? registry.modules.length
-                              : null,
-                          onTap: () => setState(() => _section = section),
-                        ),
-                        const SizedBox(height: 4),
-                      ],
-                      const Spacer(),
-                      HarrborSurface(
-                        variant: HarrborSurfaceVariant.subtle,
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Profile overrides',
-                              style: TextStyle(
-                                color: t.textMuted,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '$overrideCount active on ${device.label}',
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+                      Padding(
+                        padding: const EdgeInsets.only(right: 40, top: 8),
+                        child: tabBar,
+                      ),
+                      const SizedBox(height: 20),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.only(bottom: 40),
+                          children: sections,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.all(t.spaceLg),
-                  children: [
-                    header,
-                    SizedBox(height: t.spaceLg),
-                    ...contentChildren,
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           );
         }
 
         return ListView(
-          padding: EdgeInsets.all(t.spaceMd),
+          padding: const EdgeInsets.fromLTRB(18, 22, 18, 36),
           children: [
-            header,
-            SizedBox(height: t.spaceMd),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final section in _SettingsSection.values)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(section.label),
-                        selected: _section == section,
-                        onSelected: (_) => setState(() => _section = section),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            SizedBox(height: t.spaceMd),
-            ...contentChildren,
+            profileColumn,
+            const SizedBox(height: 20),
+            tabBar,
+            const SizedBox(height: 18),
+            ...sections,
           ],
         );
       },
     );
   }
 
-  Widget _buildScopeBar(
-    HarrborThemeTokens t,
-    DeviceKind device,
-    int overrideCount,
-  ) {
-    return HarrborSurface(
-      variant: HarrborSurfaceVariant.subtle,
-      padding: EdgeInsets.all(t.spaceMd),
-      child: Wrap(
-        spacing: t.spaceSm,
-        runSpacing: t.spaceSm,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SegmentedButton<DeviceKind>(
-            segments: const [
-              ButtonSegment(
-                value: DeviceKind.desktop,
-                label: Text('Desktop'),
-                icon: Icon(Icons.desktop_windows_outlined),
-              ),
-              ButtonSegment(
-                value: DeviceKind.android,
-                label: Text('Android'),
-                icon: Icon(Icons.phone_android_outlined),
-              ),
-            ],
-            selected: {device},
-            onSelectionChanged: (set) =>
-                widget.onPreviewDeviceChanged(set.first),
-          ),
-          FilterChip(
-            key: const ValueKey('scope_override_chip'),
-            label: Text(
-              widget.applyAsDeviceOverride
-                  ? 'Save as ${device.label} override'
-                  : 'Save as shared setting',
-            ),
-            selected: widget.applyAsDeviceOverride,
-            onSelected: widget.onApplyScopeChanged,
-          ),
-          if (overrideCount > 0)
-            TextButton(
-              onPressed: () =>
-                  widget.runtime.settings.clearAllOverridesFor(device),
-              child: Text('Reset $overrideCount overrides'),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget _buildProfileColumn(HarrborThemeTokens t) {
+    final conn = widget.runtime.connection;
+    final health = conn.health;
+    final photoFile = widget.runtime.wallpapers.activePhotoFile;
+    final driveUsed = _quota?['used_tb'];
+    final driveTotal = _quota?['total_tb'];
+    final cpuPct = (_telemetry?['cpu_percent'] as num?)?.toDouble();
+    final memUsed = (_telemetry?['memory_used_gb'] as num?)?.toDouble();
+    final memTotal = (_telemetry?['memory_total_gb'] as num?)?.toDouble();
+    final diskUsed = (_telemetry?['disk_used_gb'] as num?)?.toDouble();
+    final diskTotal = (_telemetry?['disk_total_gb'] as num?)?.toDouble();
 
-  Widget _buildAppearanceSection(HarrborThemeTokens t) {
+    final avatarLetter = widget.displayName.trim().isNotEmpty
+        ? widget.displayName.trim()[0].toUpperCase()
+        : 'H';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const HarrborSectionHeader(title: 'Appearance'),
-        HarrborWindowFrame(
-          title: 'Hub appearance',
-          subtitle: 'Launcher mode, ambient wallpaper, greeting, and effects.',
-          bodyPadding: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        Text(
+          'Settings',
+          style: TextStyle(
+            color: t.textHeading,
+            fontSize: 36,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -1.0,
+            height: 1.0,
+          ),
+        ),
+        const SizedBox(height: 18),
+        // Framed live wallpaper preview + overlapping gradient avatar.
+        SizedBox(
+          height: 170,
+          child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              Padding(
-                padding: EdgeInsets.all(t.spaceMd),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Wallpaper preset',
-                      style: TextStyle(
-                        color: t.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: 152,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: const Color(0x1FFFFFFF),
+                        width: 0.8,
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final cols = constraints.maxWidth >= 640
-                            ? 4
-                            : constraints.maxWidth >= 320
-                                ? 2
-                                : 1;
-                        const gap = 10.0;
-                        final width =
-                            (constraints.maxWidth - gap * (cols - 1)) / cols;
-                        return Wrap(
-                          spacing: gap,
-                          runSpacing: gap,
+                    child: HarrborWallpaperBackdrop(
+                      wallpaperId: widget.wallpaperId,
+                      photoFile: photoFile,
+                      softVignette: false,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (final preset in HarrborWallpapers.presets)
-                              SizedBox(
-                                width: width,
-                                child: HarrborWallpaperSwatchCard(
-                                  preset: preset,
-                                  selected: widget.wallpaperId == preset.id,
-                                  onTap: () =>
-                                      widget.onWallpaperChanged(preset.id),
-                                ),
+                            HarrborBrandMark(
+                              markId: widget.brandMarkId,
+                              size: 20,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Good evening, ${widget.displayName}.',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                                shadows: [
+                                  Shadow(color: Colors.black, blurRadius: 8),
+                                ],
                               ),
+                            ),
                           ],
-                        );
-                      },
+                        ),
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-              Divider(height: 1, color: t.borderSubtle),
-              HarrborSettingsRow(
-                title: 'Launcher layout',
-                subtitle: 'Switch between the radial App Dial and module grid.',
-                trailing: SegmentedButton<HubLauncherLayout>(
-                  segments: const [
-                    ButtonSegment(
-                      value: HubLauncherLayout.dial,
-                      label: Text('Dial'),
+              Positioned(
+                left: 12,
+                bottom: 0,
+                child: Container(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        t.brandLightest,
+                        t.accent,
+                        const Color(0xFF4D295E),
+                      ],
                     ),
-                    ButtonSegment(
-                      value: HubLauncherLayout.grid,
-                      label: Text('Grid'),
+                    border: Border.all(
+                      color: const Color(0xFF0A0A0D),
+                      width: 3,
                     ),
-                  ],
-                  selected: {widget.layout},
-                  onSelectionChanged: (set) =>
-                      widget.onLayoutChanged(set.first),
+                  ),
+                  child: Center(
+                    child: Text(
+                      avatarLetter,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              Divider(height: 1, color: t.borderSubtle),
-              HarrborSettingsRow(
-                title: 'Greeting mode',
-                subtitle: 'Show time-of-day greeting, custom text, or hide it.',
-                trailing: DropdownButtonHideUnderline(
-                  child: DropdownButton<HubGreetingMode>(
-                    value: widget.greetingMode,
-                    dropdownColor: t.surfaceElevated,
-                    items: [
-                      for (final mode in HubGreetingMode.values)
-                        DropdownMenuItem(value: mode, child: Text(mode.label)),
-                    ],
-                    onChanged: (mode) {
-                      if (mode != null) widget.onGreetingModeChanged(mode);
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        RichText(
+          text: TextSpan(
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.8,
+            ),
+            children: [
+              TextSpan(
+                text: "${widget.displayName}'s ",
+                style: const TextStyle(color: Colors.white),
+              ),
+              TextSpan(
+                text: 'Harrbor',
+                style: TextStyle(color: t.textLabel),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        HarrborEdgeCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(
+            children: [
+              _InfoRow(
+                label: 'Running',
+                value: 'Harrbor v${widget.runtime.updater.currentVersion}',
+                t: t,
+              ),
+              const SizedBox(height: 10),
+              _InfoRow(
+                label: 'Device',
+                value: widget.previewDevice.label,
+                t: t,
+              ),
+              const SizedBox(height: 10),
+              _InfoRow(
+                label: 'Server',
+                value: health?.ok == true ? 'Online (v${health!.version})' : 'Local / offline',
+                t: t,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _MeterCard(
+          label: 'Google Drive',
+          valueText: driveUsed != null && driveTotal != null
+              ? '$driveUsed TB / $driveTotal TB'
+              : '5.0 TB vault',
+          ratio: (driveUsed is num && driveTotal is num && driveTotal > 0)
+              ? (driveUsed / driveTotal).clamp(0.0, 1.0)
+              : 0.02,
+          t: t,
+        ),
+        const SizedBox(height: 10),
+        _MeterCard(
+          label: 'VPS Memory',
+          valueText: memUsed != null && memTotal != null
+              ? '${memUsed.toStringAsFixed(1)} GB / ${memTotal.toStringAsFixed(1)} GB'
+              : '—',
+          ratio: (memUsed != null && memTotal != null && memTotal > 0)
+              ? (memUsed / memTotal).clamp(0.0, 1.0)
+              : 0.0,
+          t: t,
+        ),
+        const SizedBox(height: 10),
+        _MeterCard(
+          label: 'VPS Disk',
+          valueText: diskUsed != null && diskTotal != null
+              ? '${diskUsed.toStringAsFixed(1)} GB / ${diskTotal.toStringAsFixed(0)} GB'
+              : '—',
+          ratio: (diskUsed != null && diskTotal != null && diskTotal > 0)
+              ? (diskUsed / diskTotal).clamp(0.0, 1.0)
+              : 0.0,
+          t: t,
+        ),
+        const SizedBox(height: 10),
+        _MeterCard(
+          label: 'VPS CPU',
+          valueText: cpuPct != null ? '${cpuPct.toStringAsFixed(0)}%' : '—',
+          ratio: cpuPct != null ? (cpuPct / 100.0).clamp(0.0, 1.0) : 0.0,
+          t: t,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTabAndSearchBar(HarrborThemeTokens t) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: t.tabBarFill,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: const Color(0x0DFFFFFF), width: 0.6),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final tab in _SettingsTab.values)
+                  GestureDetector(
+                    onTap: () => setState(() => _tab = tab),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _tab == tab ? t.accent : Colors.transparent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        tab.label,
+                        style: TextStyle(
+                          color: _tab == tab ? Colors.white : t.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight:
+                              _tab == tab ? FontWeight.w600 : FontWeight.w500,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 196,
+          height: 40,
+          child: TextField(
+            controller: _searchController,
+            onChanged: (v) => setState(() => _query = v),
+            style: const TextStyle(fontSize: 13, color: Colors.white),
+            decoration: InputDecoration(
+              hintText: 'Search',
+              hintStyle: const TextStyle(color: Color(0x80FFFFFF), fontSize: 13),
+              prefixIcon: const Icon(
+                Icons.search,
+                size: 17,
+                color: Color(0x80FFFFFF),
+              ),
+              filled: true,
+              fillColor: t.tabBarFill,
+              contentPadding: EdgeInsets.zero,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLookSection(
+    HarrborThemeTokens t,
+    SettingsStore settings,
+    DeviceKind device,
+  ) {
+    final wp = widget.runtime.wallpapers;
+    final targetDevice = widget.applyAsDeviceOverride ? device : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle('LOOK & APPEARANCE', t),
+        HarrborGroupedCard(
+          children: [
+            _SettingsRow(
+              icon: Icons.wallpaper_outlined,
+              title: 'Wallpapers',
+              subtitle: wp.items.isEmpty
+                  ? 'Connect to harrbor-api to sync your Drive wallpapers.'
+                  : '${wp.items.where((e) => e.localFile != null).length} of ${wp.items.length} synced locally.',
+              trailing: Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: wp.isSyncing ? null : () => wp.syncFromServer(),
+                    child: Text(wp.isSyncing ? 'Syncing...' : 'Sync'),
+                  ),
+                  if (wp.items.any((e) => e.localFile != null))
+                    OutlinedButton(
+                      onPressed: wp.nextWallpaper,
+                      child: const Text('Next'),
+                    ),
+                ],
+              ),
+            ),
+            if (wp.items.any((e) => e.localFile != null))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                child: SizedBox(
+                  height: 76,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: wp.items.where((e) => e.localFile != null).length,
+                    separatorBuilder: (context, index) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) {
+                      final synced = wp.items
+                          .where((e) => e.localFile != null)
+                          .toList(growable: false);
+                      final item = synced[index];
+                      final selected = wp.activeItem?.id == item.id;
+                      return GestureDetector(
+                        onTap: () => wp.selectWallpaper(item.id),
+                        child: Container(
+                          width: 120,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: selected
+                                  ? t.brandLightest
+                                  : const Color(0x22FFFFFF),
+                              width: selected ? 2.2 : 0.8,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.file(
+                              item.localFile!,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                      );
                     },
                   ),
                 ),
               ),
-              if (widget.greetingMode == HubGreetingMode.timeOfDay) ...[
-                Divider(height: 1, color: t.borderSubtle),
-                HarrborSettingsRow(
-                  title: 'Display name',
-                  subtitle: 'Updates in place with an underline swap transition.',
-                  trailing: SizedBox(
-                    width: 150,
-                    child: TextField(
-                      key: const ValueKey('display_name_field'),
-                      controller: _nameController,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (val) {
-                        final trimmed = val.trim();
-                        if (trimmed.isNotEmpty) {
-                          widget.onDisplayNameChanged(trimmed);
-                        }
-                      },
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
+            _SettingsRow(
+              icon: Icons.schedule_outlined,
+              title: 'Wallpaper rotation',
+              subtitle: 'Same picture on Desktop and Android.',
+              trailing: DropdownButton<int>(
+                value: [0, 15, 30, 60].contains(wp.rotationMinutes)
+                    ? wp.rotationMinutes
+                    : 30,
+                underline: const SizedBox.shrink(),
+                dropdownColor: const Color(0xF014161A),
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('Off')),
+                  DropdownMenuItem(value: 15, child: Text('15 min')),
+                  DropdownMenuItem(value: 30, child: Text('30 min')),
+                  DropdownMenuItem(value: 60, child: Text('60 min')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    settings.setShared<int>(
+                      HarrborSettingKeys.wallpaperRotationMinutes,
+                      v,
+                    );
+                    wp.enableAutoRotation();
+                  }
+                },
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.collections_outlined,
+              title: 'Wallpaper collection',
+              subtitle: 'Choose which Drive folder rotates.',
+              trailing: DropdownButton<String>(
+                value: wp.activeGroup,
+                underline: const SizedBox.shrink(),
+                dropdownColor: const Color(0xF014161A),
+                items: const [
+                  DropdownMenuItem(value: 'yours', child: Text('Yours')),
+                  DropdownMenuItem(value: 'umbrel', child: Text('Umbrel')),
+                  DropdownMenuItem(value: 'all', child: Text('All')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    settings.setShared<String>(
+                      HarrborSettingKeys.wallpaperGroup,
+                      v,
+                    );
+                    wp.enableAutoRotation();
+                  }
+                },
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.donut_large_outlined,
+              title: 'Home style',
+              subtitle: 'Dock button + half dial, or classic icon grid.',
+              trailing: SegmentedButton<HubLauncherLayout>(
+                segments: const [
+                  ButtonSegment(
+                    value: HubLauncherLayout.dial,
+                    label: Text('Dock'),
+                  ),
+                  ButtonSegment(
+                    value: HubLauncherLayout.grid,
+                    label: Text('Menu'),
+                  ),
+                ],
+                selected: {widget.layout},
+                onSelectionChanged: (s) => widget.onLayoutChanged(s.first),
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.blur_on_outlined,
+              title: 'Window glass',
+              subtitle: 'Solid saves battery; Frosted/Clear blurs wallpaper.',
+              trailing: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'solid', label: Text('Solid')),
+                  ButtonSegment(value: 'frosted', label: Text('Blur')),
+                ],
+                selected: {widget.glassStyle == 'solid' ? 'solid' : 'frosted'},
+                onSelectionChanged: (s) => widget.onGlassStyleChanged(s.first),
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.auto_awesome_outlined,
+              title: 'Logo mark',
+              subtitle: 'Shown above the greeting and in the opening animation.',
+              trailing: DropdownButton<String>(
+                value: HarrborBrandMark.options
+                        .any((o) => o.$1 == widget.brandMarkId)
+                    ? widget.brandMarkId
+                    : 'umbrella',
+                underline: const SizedBox.shrink(),
+                dropdownColor: const Color(0xF014161A),
+                items: [
+                  for (final opt in HarrborBrandMark.options)
+                    DropdownMenuItem(value: opt.$1, child: Text(opt.$2)),
+                ],
+                onChanged: (v) {
+                  if (v != null) widget.onBrandMarkChanged(v);
+                },
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.person_outline,
+              title: 'Display name',
+              subtitle: 'Shown in the home screen greeting.',
+              trailing: SizedBox(
+                width: 150,
+                child: TextField(
+                  key: const ValueKey('display_name_field'),
+                  controller: _nameController,
+                  onSubmitted: widget.onDisplayNameChanged,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: OutlineInputBorder(),
                   ),
                 ),
-              ],
-              if (widget.greetingMode == HubGreetingMode.custom) ...[
-                Divider(height: 1, color: t.borderSubtle),
-                HarrborSettingsRow(
-                  title: 'Custom greeting',
-                  subtitle: 'Short phrase displayed above the launcher.',
-                  trailing: SizedBox(
-                    width: 180,
-                    child: TextField(
-                      controller: _customGreetingController,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (val) =>
-                          widget.onCustomGreetingChanged(val.trim()),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.play_circle_outline,
+              title: 'Opening animation',
+              subtitle: 'Animate the logo mark and circular reveal at launch.',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton(
+                    onPressed: widget.onPreviewBootAnimation,
+                    child: const Text('Play'),
                   ),
-                ),
-              ],
-              Divider(height: 1, color: t.borderSubtle),
-              HarrborSettingsRow(
-                title: 'Opening animation',
-                subtitle: 'Play the brief anchor emblem transition on launch.',
-                trailing: Switch(
-                  value: widget.bootAnimation,
-                  onChanged: widget.onBootAnimationChanged,
-                ),
+                  const SizedBox(width: 8),
+                  Switch(
+                    value: widget.bootAnimation,
+                    onChanged: widget.onBootAnimationChanged,
+                  ),
+                ],
               ),
-              Divider(height: 1, color: t.borderSubtle),
-              HarrborSettingsRow(
-                title: 'Lite glass mode',
-                subtitle: 'Uses solid dark surfaces instead of backdrop blur.',
-                trailing: Switch(
-                  key: const ValueKey('toggle_glass_lite'),
-                  value: widget.liteMode,
-                  onChanged: widget.onLiteModeChanged,
+            ),
+            _SettingsRow(
+              icon: Icons.devices_outlined,
+              title: 'Profile scope',
+              subtitle: widget.applyAsDeviceOverride
+                  ? 'Saving changes for ${device.label} only.'
+                  : 'Saving changes shared across devices.',
+              trailing: FilterChip(
+                label: Text(
+                  widget.applyAsDeviceOverride ? device.label : 'Shared',
                 ),
+                selected: widget.applyAsDeviceOverride,
+                onSelected: widget.onApplyScopeChanged,
               ),
-            ],
-          ),
+            ),
+            if (targetDevice != null)
+              const SizedBox.shrink(),
+          ],
         ),
       ],
     );
@@ -621,111 +1034,134 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ModuleRegistry registry,
     DeviceKind device,
   ) {
-    final filtered = registry.modules
-        .where(
-          (m) => _matches(
-            '${m.displayName} ${m.description} ${m.category.label} ${m.id}',
-          ),
-        )
-        .toList(growable: false);
-
-    if (filtered.isEmpty && _query.trim().isNotEmpty) {
-      return const SizedBox.shrink();
-    }
+    final filtered = registry.modules.where((m) {
+      return _matches('${m.displayName} ${m.description} ${m.category.label}');
+    }).toList(growable: false);
+    if (filtered.isEmpty) return const SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HarrborSectionHeader(
-          title: 'Apps & Modules',
-          trailing: Text(
-            '${filtered.length} installed',
-            style: TextStyle(color: t.textMuted, fontSize: 11),
-          ),
-        ),
-        HarrborWindowFrame(
-          title: 'App & Module Manager',
-          subtitle: 'Toggle, inspect, or remove optional modules safely.',
-          bodyPadding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (int i = 0; i < filtered.length; i++) ...[
-                if (i > 0) Divider(height: 1, color: t.borderSubtle),
-                _buildModuleRow(t, registry, filtered[i], device),
-              ],
-            ],
-          ),
+        _sectionTitle('BUILT-IN MODULES', t),
+        HarrborGroupedCard(
+          children: [
+            for (final m in filtered)
+              _SettingsRow(
+                icon: m.icon,
+                highlightedIcon: m.isCoreProtected,
+                title: m.displayName,
+                subtitle: _healthReports[m.id] != null
+                    ? '${m.description} · ${_healthReports[m.id]!.summary}'
+                    : m.description,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!m.isCoreProtected)
+                      IconButton(
+                        tooltip: 'Remove ${m.displayName}',
+                        onPressed: () => _confirmUninstall(m),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: t.textLabel,
+                        ),
+                      ),
+                    Switch(
+                      key: ValueKey('toggle_${m.id}'),
+                      value: registry.isEnabled(m.id, device),
+                      onChanged: m.isCoreProtected
+                          ? null
+                          : (value) => registry.setEnabled(
+                                m.id,
+                                value,
+                                device: widget.applyAsDeviceOverride
+                                    ? device
+                                    : null,
+                              ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildModuleRow(
-    HarrborThemeTokens t,
-    ModuleRegistry registry,
-    HarrborModule module,
-    DeviceKind device,
-  ) {
-    final enabled = registry.isEnabled(module.id, device);
-    final hasOverride = registry.hasEnabledOverride(module.id, device);
-    final health = _healthReports[module.id];
-
-    return HarrborSettingsRow(
-      leading: Icon(
-        module.icon,
-        color: module.isCoreProtected ? t.accent : t.textSecondary,
-      ),
-      title: module.displayName,
-      subtitle: health != null
-          ? '${module.description} · Health: ${health.summary}'
-          : module.description,
-      badge: module.isCoreProtected
-          ? const HarrborStatusBadge(
-              label: 'Core',
-              tone: HarrborBadgeTone.healthy,
-            )
-          : HarrborStatusBadge(
-              label: hasOverride ? '${device.label} override' : 'Shared',
-              tone: hasOverride
-                  ? HarrborBadgeTone.warning
-                  : HarrborBadgeTone.neutral,
-            ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (hasOverride)
-            TextButton(
-              onPressed: () => registry.clearEnabledOverride(module.id, device),
-              child: const Text('Reset'),
-            ),
-          if (!module.isCoreProtected)
-            IconButton(
-              tooltip: 'Remove ${module.displayName}',
-              onPressed: () => _confirmUninstall(module),
-              icon: Icon(
-                Icons.delete_outline,
-                size: 19,
-                color: t.textMuted,
+  Widget _buildAppsSection(HarrborThemeTokens t) {
+    final apps = widget.runtime.installedApps.apps;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _sectionTitle('DESKTOP & ANDROID APPS', t)),
+            if (widget.previewDevice == DeviceKind.android) ...[
+              OutlinedButton.icon(
+                onPressed: _showInstallApkDialog,
+                icon: const Icon(Icons.android_outlined, size: 16),
+                label: const Text('Install APK'),
               ),
+              const SizedBox(width: 8),
+            ],
+            FilledButton.icon(
+              key: const ValueKey('add_custom_app'),
+              onPressed: () => _showAppEditor(),
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Add app'),
             ),
-          Switch(
-            key: ValueKey('toggle_${module.id}'),
-            value: enabled,
-            onChanged: module.isCoreProtected
-                ? null
-                : (value) => registry.setEnabled(
-                      module.id,
-                      value,
-                      device: widget.applyAsDeviceOverride ? device : null,
-                    ),
-          ),
-        ],
-      ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        HarrborGroupedCard(
+          children: [
+            if (apps.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('No custom apps added yet.'),
+              )
+            else
+              for (final app in apps)
+                _SettingsRow(
+                  icon: iconForAppKey(app.iconKey),
+                  title: app.name,
+                  subtitle:
+                      '${app.platformBadgeLabel()}${app.description.isNotEmpty ? ' · ${app.description}' : ''}',
+                  trailing: Wrap(
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => widget.onLaunchApp(app),
+                        child: const Text('Open'),
+                      ),
+                      IconButton(
+                        tooltip: 'Edit ${app.name}',
+                        onPressed: () => _showAppEditor(existing: app),
+                        icon: Icon(Icons.edit_outlined, size: 18, color: t.textLabel),
+                      ),
+                      IconButton(
+                        tooltip: 'Remove ${app.name}',
+                        onPressed: () =>
+                            widget.runtime.installedApps.removeApp(app.id),
+                        icon: Icon(Icons.delete_outline, size: 18, color: t.textLabel),
+                      ),
+                      Switch(
+                        value: app.showInDial,
+                        onChanged: (v) =>
+                            widget.runtime.installedApps.toggleInDial(app.id, v),
+                      ),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget _buildStorageAndSyncSection(HarrborThemeTokens t) {
-    final health = _apiHealth;
+  Widget _buildSyncSection(HarrborThemeTokens t) {
+    final health = widget.runtime.connection.health;
     final badgeLabel = health == null
         ? 'Not connected'
         : (health.ok ? 'Connected (v${health.version})' : 'Offline');
@@ -736,254 +1172,367 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const HarrborSectionHeader(title: 'Storage & Sync'),
-        HarrborWindowFrame(
-          title: 'Server sync (harrbor-api)',
-          subtitle: 'Syncs lightweight preferences only. Media stays on Google Drive.',
-          trailing: HarrborStatusBadge(label: badgeLabel, tone: badgeTone),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const ValueKey('sync_server_url_field'),
-                controller: _serverUrlController,
-                decoration: const InputDecoration(
-                  labelText: 'Server URL',
-                  hintText: 'https://api.harrbor.com',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('sync_api_token_field'),
-                controller: _apiTokenController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Bearer token (session only)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+        _sectionTitle('STORAGE & SYNC', t),
+        HarrborGroupedCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('test_server_connection'),
-                    onPressed: _testingServer ? null : _testServerConnection,
-                    icon: const Icon(Icons.wifi_tethering, size: 17),
-                    label: Text(
-                      _testingServer ? 'Testing...' : 'Test connection',
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Server sync (harrbor-api)',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      HarrborStatusBadge(label: badgeLabel, tone: badgeTone),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('sync_server_url_field'),
+                    controller: _serverUrlController,
+                    decoration: const InputDecoration(
+                      labelText: 'Server URL',
+                      isDense: true,
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('push_server_settings'),
-                    onPressed: _syncingServer ? null : _pushPreferencesToServer,
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-                    label: Text(
-                      _syncingServer ? 'Syncing...' : 'Sync preferences',
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('sync_api_token_field'),
+                    controller: _apiTokenController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Bearer token (session only)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                ],
-              ),
-              if (health != null && !health.ok && health.errorMessage != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    health.errorMessage!,
-                    style: TextStyle(color: t.statusError, fontSize: 11.5),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        SizedBox(height: t.spaceMd),
-        HarrborWindowFrame(
-          title: 'Storage fallback',
-          subtitle: 'Non-removable Layer 0 service protecting file access.',
-          variant: HarrborSurfaceVariant.subtle,
-          bodyPadding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              HarrborSettingsRow(
-                leading: Icon(Icons.security_outlined, color: t.statusHealthy),
-                title: widget.runtime.storage.name,
-                subtitle:
-                    'Active when the Files module is disabled or removed.',
-                trailing: const HarrborStatusBadge(
-                  label: 'Protected',
-                  tone: HarrborBadgeTone.healthy,
-                ),
-              ),
-              Divider(height: 1, color: t.borderSubtle),
-              HarrborSettingsRow(
-                leading: Icon(Icons.sync_outlined, color: t.textSecondary),
-                title: 'Preferences snapshot',
-                subtitle:
-                    'Exports shared and device override preferences as JSON.',
-                trailing: OutlinedButton.icon(
-                  onPressed: _copySnapshot,
-                  icon: const Icon(Icons.copy, size: 16),
-                  label: const Text('Copy JSON'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHealthSection(HarrborThemeTokens t, ModuleRegistry registry) {
-    final reports = _healthReports.values.toList(growable: false);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const HarrborSectionHeader(title: 'System & Health'),
-        ListenableBuilder(
-          listenable: widget.runtime.updater,
-          builder: (context, _) => _buildAppUpdatesCard(t),
-        ),
-        SizedBox(height: t.spaceMd),
-        HarrborWindowFrame(
-          title: 'Module diagnostics',
-          subtitle: 'Runs lightweight self-checks for each installed module.',
-          trailing: FilledButton.tonalIcon(
-            key: const ValueKey('run_health_checks'),
-            onPressed: _checkingHealth ? null : _runHealthChecks,
-            icon: const Icon(Icons.play_arrow, size: 18),
-            label: Text(_checkingHealth ? 'Checking...' : 'Run health checks'),
-          ),
-          bodyPadding: EdgeInsets.zero,
-          child: reports.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Run health checks to verify all installed modules.',
-                  ),
-                )
-              : Column(
-                  children: [
-                    for (int i = 0; i < reports.length; i++) ...[
-                      if (i > 0) Divider(height: 1, color: t.borderSubtle),
-                      HarrborSettingsRow(
-                        title: registry.byId(reports[i].moduleId)?.displayName ??
-                            reports[i].moduleId,
-                        subtitle: reports[i].summary,
-                        trailing: HarrborStatusBadge(
-                          label: reports[i].status.label,
-                          tone: switch (reports[i].status) {
-                            ModuleHealthStatus.healthy =>
-                              HarrborBadgeTone.healthy,
-                            ModuleHealthStatus.degraded =>
-                              HarrborBadgeTone.warning,
-                            ModuleHealthStatus.unavailable =>
-                              HarrborBadgeTone.error,
-                          },
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('test_server_connection'),
+                        onPressed:
+                            _testingServer ? null : _testServerConnection,
+                        icon: const Icon(Icons.wifi_tethering, size: 17),
+                        label: Text(
+                          _testingServer ? 'Testing...' : 'Test connection',
+                        ),
+                      ),
+                      FilledButton.icon(
+                        key: const ValueKey('push_server_settings'),
+                        onPressed:
+                            _syncingServer ? null : _pushPreferencesToServer,
+                        icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+                        label: Text(
+                          _syncingServer ? 'Syncing...' : 'Sync preferences',
                         ),
                       ),
                     ],
-                  ],
-                ),
+                  ),
+                  if (health != null &&
+                      !health.ok &&
+                      health.errorMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        health.errorMessage!,
+                        style: TextStyle(color: t.statusError, fontSize: 12),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.security_outlined,
+              title: widget.runtime.storage.name,
+              subtitle: 'Non-removable fallback when Files is disabled.',
+              trailing: const HarrborStatusBadge(
+                label: 'Protected',
+                tone: HarrborBadgeTone.healthy,
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.copy_outlined,
+              title: 'Preferences snapshot',
+              subtitle: 'Export shared and device-override settings as JSON.',
+              trailing: OutlinedButton(
+                onPressed: _copySnapshot,
+                child: const Text('Copy JSON'),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildAppUpdatesCard(HarrborThemeTokens t) {
+  Widget _buildSystemSection(HarrborThemeTokens t, ModuleRegistry registry) {
     final updater = widget.runtime.updater;
-    final busy = updater.status == HarrborUpdateStatus.checking ||
-        updater.status == HarrborUpdateStatus.downloading ||
-        updater.status == HarrborUpdateStatus.installing;
-    final (badgeLabel, badgeTone) = switch (updater.status) {
-      HarrborUpdateStatus.checking => ('Checking...', HarrborBadgeTone.neutral),
-      HarrborUpdateStatus.upToDate => ('Up to date', HarrborBadgeTone.healthy),
-      HarrborUpdateStatus.available => (
-          'v${updater.availableRelease?.version ?? ''} available',
-          HarrborBadgeTone.warning,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle('SYSTEM & UPDATES', t),
+        ListenableBuilder(
+          listenable: updater,
+          builder: (context, _) {
+            final busy = updater.status == HarrborUpdateStatus.checking ||
+                updater.status == HarrborUpdateStatus.downloading ||
+                updater.status == HarrborUpdateStatus.installing;
+            return HarrborGroupedCard(
+              children: [
+                _SettingsRow(
+                  icon: Icons.system_update_alt,
+                  highlightedIcon: updater.hasUpdate,
+                  title: 'App updates',
+                  subtitle: updater.statusMessage ??
+                      updater.errorMessage ??
+                      'Current version: v${updater.currentVersion}',
+                  trailing: Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        key: const ValueKey('check_app_updates'),
+                        onPressed:
+                            busy ? null : () => updater.checkForUpdates(),
+                        child: Text(
+                          updater.status == HarrborUpdateStatus.checking
+                              ? 'Checking...'
+                              : 'Check for updates',
+                        ),
+                      ),
+                      if (updater.hasUpdate)
+                        FilledButton(
+                          key: const ValueKey('install_app_update'),
+                          onPressed: busy
+                              ? null
+                              : () => updater.installAvailableUpdate(),
+                          child: Text(
+                            'Install v${updater.availableRelease!.version}',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (updater.status == HarrborUpdateStatus.downloading ||
+                    updater.status == HarrborUpdateStatus.installing)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                    child: LinearProgressIndicator(value: updater.progress),
+                  ),
+                _SettingsRow(
+                  icon: Icons.health_and_safety_outlined,
+                  title: 'Module diagnostics',
+                  subtitle: _healthReports.isEmpty
+                      ? 'Verify every installed module self-check.'
+                      : '${_healthReports.values.where((r) => r.status == ModuleHealthStatus.healthy).length}/${_healthReports.length} healthy.',
+                  trailing: OutlinedButton(
+                    key: const ValueKey('run_health_checks'),
+                    onPressed: _checkingHealth ? null : _runHealthChecks,
+                    child: Text(
+                      _checkingHealth ? 'Checking...' : 'Run health checks',
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
-      HarrborUpdateStatus.downloading => (
-          'Downloading',
-          HarrborBadgeTone.neutral,
-        ),
-      HarrborUpdateStatus.installing => (
-          'Installing',
-          HarrborBadgeTone.neutral,
-        ),
-      HarrborUpdateStatus.readyToInstall => (
-          'Ready',
-          HarrborBadgeTone.healthy,
-        ),
-      HarrborUpdateStatus.error => ('Update error', HarrborBadgeTone.error),
-      HarrborUpdateStatus.idle => (
-          'v${updater.currentVersion}',
-          HarrborBadgeTone.neutral,
-        ),
-    };
+      ],
+    );
+  }
 
-    return HarrborWindowFrame(
-      title: 'App updates',
-      subtitle: 'Current version: v${updater.currentVersion} · Checks GitHub Releases only.',
-      trailing: HarrborStatusBadge(label: badgeLabel, tone: badgeTone),
+  Widget _sectionTitle(String text, HarrborThemeTokens t) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: t.textLabel,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.6,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+    this.highlightedIcon = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget trailing;
+  final bool highlightedIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 72),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      child: Row(
+        children: [
+          HarrborIconTile(icon: icon, highlighted: highlightedIcon),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: t.textTitle,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -0.25,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: t.textMuted,
+                    fontSize: 12,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            flex: 0,
+            child: trailing,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    required this.t,
+  });
+
+  final String label;
+  final String value;
+  final HarrborThemeTokens t;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: t.textLabel,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              fontFeatures: [FontFeature.tabularFigures()],
+              letterSpacing: -0.2,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MeterCard extends StatelessWidget {
+  const _MeterCard({
+    required this.label,
+    required this.valueText,
+    required this.ratio,
+    required this.t,
+  });
+
+  final String label;
+  final String valueText;
+  final double ratio;
+  final HarrborThemeTokens t;
+
+  @override
+  Widget build(BuildContext context) {
+    return HarrborEdgeCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          Row(
             children: [
-              OutlinedButton.icon(
-                key: const ValueKey('check_app_updates'),
-                onPressed: busy ? null : () => updater.checkForUpdates(),
-                icon: const Icon(Icons.refresh, size: 17),
-                label: Text(
-                  updater.status == HarrborUpdateStatus.checking
-                      ? 'Checking...'
-                      : 'Check for updates',
+              Text(
+                label,
+                style: TextStyle(
+                  color: t.textLabel,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              if (updater.hasUpdate)
-                FilledButton.tonalIcon(
-                  key: const ValueKey('install_app_update'),
-                  onPressed:
-                      busy ? null : () => updater.installAvailableUpdate(),
-                  icon: const Icon(Icons.system_update_alt, size: 17),
-                  label: Text(
-                    'Download & install v${updater.availableRelease!.version}',
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  valueText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
+              ),
             ],
           ),
-          if (updater.status == HarrborUpdateStatus.downloading ||
-              updater.status == HarrborUpdateStatus.installing) ...[
-            const SizedBox(height: 10),
-            LinearProgressIndicator(value: updater.progress),
-          ],
-          if (updater.statusMessage != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              updater.statusMessage!,
-              style: TextStyle(color: t.textSecondary, fontSize: 12),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 4,
+              backgroundColor: const Color(0x14FFFFFF),
+              valueColor: AlwaysStoppedAnimation<Color>(t.brandLightest),
             ),
-          ],
-          if (updater.errorMessage != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              updater.errorMessage!,
-              style: TextStyle(color: t.statusError, fontSize: 12),
-            ),
-          ],
-          if (updater.hasUpdate &&
-              updater.availableRelease!.releaseNotes.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              updater.availableRelease!.releaseNotes.split('\n').take(4).join('\n'),
-              style: TextStyle(color: t.textMuted, fontSize: 11.5),
-            ),
-          ],
+          ),
         ],
       ),
     );

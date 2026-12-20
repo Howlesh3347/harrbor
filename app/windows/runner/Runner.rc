@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.harrbor" "\0"
-            VALUE "FileDescription", "harrbor_app" "\0"
+            VALUE "FileDescription", "Harrbor" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "harrbor_app" "\0"
+            VALUE "InternalName", "Harrbor" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.harrbor. All rights reserved." "\0"
-            VALUE "OriginalFilename", "harrbor_app.exe" "\0"
-            VALUE "ProductName", "harrbor_app" "\0"
+            VALUE "OriginalFilename", "Harrbor.exe" "\0"
+            VALUE "ProductName", "Harrbor" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -2,10 +2,11 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Semantic design tokens for Harrbor Native.
+/// Semantic design tokens for Harrbor Native following the UmbrelOS 2.0 dark-glass
+/// language (`umbrel-tokens.json`).
 ///
-/// Screens consume these tokens via `HarrborTheme.tokensOf(context)` rather
-/// than hardcoding colors, borders, radii, or spacing inline.
+/// Screens consume these tokens via `HarrborTheme.tokensOf(context)` rather than
+/// hardcoding colors, borders, radii, or spacing inline.
 @immutable
 class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
   const HarrborThemeTokens({
@@ -41,6 +42,24 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     required this.motionFast,
     required this.motionNormal,
     required this.motionSlow,
+    this.brandLighter = const Color(0xFF009DA8),
+    this.brandLightest = const Color(0xFF00C3D1),
+    this.windowTint = const Color(0xB3000000),
+    this.scrim = const Color(0x80000000),
+    this.dockButton = const Color(0xB80C0C10),
+    this.dialDisc = const Color(0xB8000000),
+    this.textTitle = const Color(0xE6FFFFFF),
+    this.textHeading = const Color(0xBFFFFFFF),
+    this.textLabel = const Color(0x73FFFFFF),
+    this.iconTileBorder = const Color(0x40FFFFFF),
+    this.buttonFill = const Color(0x1AFFFFFF),
+    this.tabBarFill = const Color(0x0FFFFFFF),
+    this.groupFill = const Color(0x0AFFFFFF),
+    this.edgeFill = const Color(0x08FFFFFF),
+    this.radiusSheet = 40.0,
+    this.radiusWindow = 24.0,
+    this.radiusToast = 18.0,
+    this.radiusIconTile = 8.0,
   });
 
   final Color canvas;
@@ -76,40 +95,93 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
   final Duration motionNormal;
   final Duration motionSlow;
 
+  // UmbrelOS 2.0 extended tokens.
+  final Color brandLighter;
+  final Color brandLightest;
+  final Color windowTint;
+  final Color scrim;
+  final Color dockButton;
+  final Color dialDisc;
+  final Color textTitle;
+  final Color textHeading;
+  final Color textLabel;
+  final Color iconTileBorder;
+  final Color buttonFill;
+  final Color tabBarFill;
+  final Color groupFill;
+  final Color edgeFill;
+  final double radiusSheet;
+  final double radiusWindow;
+  final double radiusToast;
+  final double radiusIconTile;
+
   static const HarrborThemeTokens darkDefaults = HarrborThemeTokens(
-    canvas: Color(0xFF0A0B0D),
-    surface: Color(0xFF14161A),
-    surfaceElevated: Color(0xFF1C1F25),
-    surfaceSubtle: Color(0xFF101216),
-    borderSubtle: Color(0xFF262A33),
-    borderStrong: Color(0xFF383E4B),
-    accentFrameBorder: Color(0xFFD4AF37),
-    accent: Color(0xFFD4AF37),
-    textPrimary: Color(0xFFF3F4F6),
-    textSecondary: Color(0xFFB4BAC6),
-    textMuted: Color(0xFF7D8596),
+    canvas: Color(0xFF07070A),
+    surface: Color(0xB3000000),
+    surfaceElevated: Color(0x0AFFFFFF),
+    surfaceSubtle: Color(0x08FFFFFF),
+    borderSubtle: Color(0x14FFFFFF),
+    borderStrong: Color(0x33FFFFFF),
+    accentFrameBorder: Color(0xFF009DA8),
+    accent: Color(0xFF007780),
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xBFFFFFFF),
+    textMuted: Color(0x66FFFFFF),
     statusHealthy: Color(0xFF34C759),
     statusWarning: Color(0xFFF5A623),
-    statusError: Color(0xFFFF5A5F),
-    glassFill: Color(0xA312141A),
-    glassFillLite: Color(0xED12141A),
-    glassBorder: Color(0x2EFFFFFF),
-    glassHighlight: Color(0x1AFFFFFF),
-    scrimTop: Color(0x99080A0E),
-    scrimBottom: Color(0xCC080A0E),
-    glassBlurSigma: 18.0,
+    statusError: Color(0xFFE03E3E),
+    glassFill: Color(0xB3000000),
+    glassFillLite: Color(0xE60C0C10),
+    glassBorder: Color(0x1AFFFFFF),
+    glassHighlight: Color(0x14FFFFFF),
+    scrimTop: Color(0x4D000000),
+    scrimBottom: Color(0x66000000),
+    glassBlurSigma: 20.0,
     spaceXs: 4,
     spaceSm: 8,
     spaceMd: 16,
     spaceLg: 24,
     spaceXl: 32,
     radiusSm: 8,
-    radiusMd: 12,
-    radiusLg: 16,
-    motionFast: Duration(milliseconds: 150),
-    motionNormal: Duration(milliseconds: 240),
-    motionSlow: Duration(milliseconds: 420),
+    radiusMd: 16,
+    radiusLg: 24,
+    motionFast: Duration(milliseconds: 180),
+    motionNormal: Duration(milliseconds: 300),
+    motionSlow: Duration(milliseconds: 700),
+    brandLighter: Color(0xFF009DA8),
+    brandLightest: Color(0xFF00C3D1),
+    windowTint: Color(0xB3000000),
+    scrim: Color(0x80000000),
+    dockButton: Color(0xB80C0C10),
+    dialDisc: Color(0xB8000000),
+    textTitle: Color(0xE6FFFFFF),
+    textHeading: Color(0xBFFFFFFF),
+    textLabel: Color(0x73FFFFFF),
+    iconTileBorder: Color(0x40FFFFFF),
+    buttonFill: Color(0x1AFFFFFF),
+    tabBarFill: Color(0x0FFFFFFF),
+    groupFill: Color(0x0AFFFFFF),
+    edgeFill: Color(0x08FFFFFF),
+    radiusSheet: 40.0,
+    radiusWindow: 24.0,
+    radiusToast: 18.0,
+    radiusIconTile: 8.0,
   );
+
+  /// Derives a complete token set using [brand] (normalizing lightness to 25%,
+  /// 33%, and 41% for fills, hover states, and high-contrast text accents).
+  HarrborThemeTokens withBrand(Color brand) {
+    final hsl = HSLColor.fromColor(brand);
+    final base = hsl.withSaturation(hsl.saturation.clamp(0.55, 1.0)).withLightness(0.25).toColor();
+    final lighter = hsl.withSaturation(hsl.saturation.clamp(0.55, 1.0)).withLightness(0.33).toColor();
+    final lightest = hsl.withSaturation(hsl.saturation.clamp(0.55, 1.0)).withLightness(0.45).toColor();
+    return copyWith(
+      accent: base,
+      accentFrameBorder: lighter,
+      brandLighter: lighter,
+      brandLightest: lightest,
+    );
+  }
 
   @override
   HarrborThemeTokens copyWith({
@@ -145,6 +217,24 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     Duration? motionFast,
     Duration? motionNormal,
     Duration? motionSlow,
+    Color? brandLighter,
+    Color? brandLightest,
+    Color? windowTint,
+    Color? scrim,
+    Color? dockButton,
+    Color? dialDisc,
+    Color? textTitle,
+    Color? textHeading,
+    Color? textLabel,
+    Color? iconTileBorder,
+    Color? buttonFill,
+    Color? tabBarFill,
+    Color? groupFill,
+    Color? edgeFill,
+    double? radiusSheet,
+    double? radiusWindow,
+    double? radiusToast,
+    double? radiusIconTile,
   }) {
     return HarrborThemeTokens(
       canvas: canvas ?? this.canvas,
@@ -179,6 +269,24 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       motionFast: motionFast ?? this.motionFast,
       motionNormal: motionNormal ?? this.motionNormal,
       motionSlow: motionSlow ?? this.motionSlow,
+      brandLighter: brandLighter ?? this.brandLighter,
+      brandLightest: brandLightest ?? this.brandLightest,
+      windowTint: windowTint ?? this.windowTint,
+      scrim: scrim ?? this.scrim,
+      dockButton: dockButton ?? this.dockButton,
+      dialDisc: dialDisc ?? this.dialDisc,
+      textTitle: textTitle ?? this.textTitle,
+      textHeading: textHeading ?? this.textHeading,
+      textLabel: textLabel ?? this.textLabel,
+      iconTileBorder: iconTileBorder ?? this.iconTileBorder,
+      buttonFill: buttonFill ?? this.buttonFill,
+      tabBarFill: tabBarFill ?? this.tabBarFill,
+      groupFill: groupFill ?? this.groupFill,
+      edgeFill: edgeFill ?? this.edgeFill,
+      radiusSheet: radiusSheet ?? this.radiusSheet,
+      radiusWindow: radiusWindow ?? this.radiusWindow,
+      radiusToast: radiusToast ?? this.radiusToast,
+      radiusIconTile: radiusIconTile ?? this.radiusIconTile,
     );
   }
 
@@ -219,6 +327,24 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       motionFast: motionFast,
       motionNormal: motionNormal,
       motionSlow: motionSlow,
+      brandLighter: Color.lerp(brandLighter, other.brandLighter, t)!,
+      brandLightest: Color.lerp(brandLightest, other.brandLightest, t)!,
+      windowTint: Color.lerp(windowTint, other.windowTint, t)!,
+      scrim: Color.lerp(scrim, other.scrim, t)!,
+      dockButton: Color.lerp(dockButton, other.dockButton, t)!,
+      dialDisc: Color.lerp(dialDisc, other.dialDisc, t)!,
+      textTitle: Color.lerp(textTitle, other.textTitle, t)!,
+      textHeading: Color.lerp(textHeading, other.textHeading, t)!,
+      textLabel: Color.lerp(textLabel, other.textLabel, t)!,
+      iconTileBorder: Color.lerp(iconTileBorder, other.iconTileBorder, t)!,
+      buttonFill: Color.lerp(buttonFill, other.buttonFill, t)!,
+      tabBarFill: Color.lerp(tabBarFill, other.tabBarFill, t)!,
+      groupFill: Color.lerp(groupFill, other.groupFill, t)!,
+      edgeFill: Color.lerp(edgeFill, other.edgeFill, t)!,
+      radiusSheet: lerpDouble(radiusSheet, other.radiusSheet, t)!,
+      radiusWindow: lerpDouble(radiusWindow, other.radiusWindow, t)!,
+      radiusToast: lerpDouble(radiusToast, other.radiusToast, t)!,
+      radiusIconTile: lerpDouble(radiusIconTile, other.radiusIconTile, t)!,
     );
   }
 }
@@ -227,51 +353,108 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
 class HarrborTheme {
   const HarrborTheme._();
 
-  static const double desktopBreakpoint = 900;
+  static const double desktopBreakpoint = 768;
   static const double mobileBreakpoint = 600;
 
   static ThemeData dark([
     HarrborThemeTokens tokens = HarrborThemeTokens.darkDefaults,
   ]) {
     final scheme = ColorScheme.dark(
-      surface: tokens.surface,
+      surface: const Color(0xFF0D0D10),
       primary: tokens.accent,
-      onPrimary: tokens.canvas,
-      secondary: tokens.surfaceElevated,
+      onPrimary: tokens.textPrimary,
+      secondary: tokens.brandLighter,
       onSecondary: tokens.textPrimary,
       onSurface: tokens.textPrimary,
       error: tokens.statusError,
       onError: tokens.textPrimary,
     );
 
+    final baseText = ThemeData.dark().textTheme.apply(
+          fontFamily: 'Inter',
+          bodyColor: tokens.textPrimary,
+          displayColor: tokens.textPrimary,
+        );
+
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: 'Inter',
       colorScheme: scheme,
       scaffoldBackgroundColor: tokens.canvas,
       dividerColor: tokens.borderSubtle,
+      textTheme: baseText,
+      switchTheme: SwitchThemeData(
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return tokens.accent;
+          }
+          return const Color(0x26FFFFFF);
+        }),
+        thumbColor: WidgetStateProperty.all(Colors.white),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: tokens.textPrimary,
+          backgroundColor: tokens.buttonFill,
+          side: BorderSide(color: tokens.borderStrong, width: 0.75),
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            letterSpacing: -0.2,
+          ),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: tokens.accent,
+          foregroundColor: Colors.white,
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xF00D0D11),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusWindow),
+          side: BorderSide(color: tokens.glassBorder),
+        ),
+      ),
       navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: tokens.surfaceSubtle,
-        indicatorColor: tokens.surfaceElevated,
-        selectedIconTheme: IconThemeData(color: tokens.accent),
+        backgroundColor: const Color(0xCC0A0A0D),
+        indicatorColor: tokens.accent,
+        selectedIconTheme: const IconThemeData(color: Colors.white),
         unselectedIconTheme: IconThemeData(color: tokens.textSecondary),
         selectedLabelTextStyle: TextStyle(
           color: tokens.textPrimary,
+          fontFamily: 'Inter',
           fontWeight: FontWeight.w600,
           fontSize: 12,
         ),
         unselectedLabelTextStyle: TextStyle(
           color: tokens.textMuted,
+          fontFamily: 'Inter',
           fontSize: 12,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: tokens.surfaceSubtle,
-        indicatorColor: tokens.surfaceElevated,
+        backgroundColor: const Color(0xCC0A0A0D),
+        indicatorColor: tokens.accent,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
             color: selected ? tokens.textPrimary : tokens.textMuted,
+            fontFamily: 'Inter',
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
             fontSize: 12,
           );
@@ -279,7 +462,7 @@ class HarrborTheme {
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            color: selected ? tokens.accent : tokens.textSecondary,
+            color: selected ? Colors.white : tokens.textSecondary,
           );
         }),
       ),

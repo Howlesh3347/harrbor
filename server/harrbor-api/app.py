@@ -1,4 +1,4 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.3.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.4.0).
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
@@ -9,6 +9,7 @@ and upstream Umbrel release/commit tracking.
 
 from __future__ import annotations
 
+import colorsys
 import hashlib
 import io
 import json
@@ -32,7 +33,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
 LEGACY_SETTINGS_FILE = Path(
     os.environ.get("HARRBOR_SETTINGS_FILE", "/data/settings.json")
@@ -57,6 +58,9 @@ _STARTED_AT = time.time()
 _db_lock = threading.Lock()
 _release_cache: dict[str, Any] = {"fetched_at": 0.0, "items": []}
 _quotes_cache: dict[str, Any] = {"fetched_at": 0.0, "data": {}}
+_accent_cache: dict[str, tuple[float, str]] = {}
+WALLPAPER_GROUPS = ("yours", "umbrel")
+WALLPAPERS_ROOT = GDRIVE_PERSONAL_PATH / "Harrbor" / "Wallpapers"
 
 app = FastAPI(title="harrbor-api", version=APP_VERSION)
 
@@ -1114,3 +1118,149 @@ def get_portfolio_quotes() -> dict[str, Any]:
     _quotes_cache["fetched_at"] = now
     _quotes_cache["data"] = payload
     return {"cached": False, **payload}
+
+
+# --- Look Media: Wallpapers & Dynamic Brand Accent ---
+
+
+def _extract_brand_hue(image_path: Path) -> str:
+    """Computes Umbrel-style brand hex (dominant saturated hue at S=100%, L=25%)."""
+    key = str(image_path)
+    try:
+        mtime = image_path.stat().st_mtime
+    except OSError:
+        return "#007780"
+    cached = _accent_cache.get(key)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    if Image is None:
+        return "#007780"
+    try:
+        with Image.open(image_path) as img:
+            rgb = img.convert("RGB").resize((32, 32))
+            pixels = list(rgb.getdata())
+        # Bucket saturated pixels into 24 hue bins (15 deg each) weighted by saturation.
+        buckets = [0.0] * 24
+        for r, g, b in pixels:
+            h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+            if s < 0.25 or v < 0.15:
+                continue
+            idx = int(h * 24) % 24
+            buckets[idx] += s * v
+        best_score = max(buckets)
+        if best_score <= 0.0:
+            hex_color = "#007780"
+        else:
+            best_idx = buckets.index(best_score)
+            hue = (best_idx + 0.5) / 24.0
+            rr, gg, bb = colorsys.hls_to_rgb(hue, 0.25, 1.0)
+            hex_color = f"#{int(rr * 255):02X}{int(gg * 255):02X}{int(bb * 255):02X}"
+    except Exception:
+        hex_color = "#007780"
+    _accent_cache[key] = (mtime, hex_color)
+    return hex_color
+
+
+def _human_wallpaper_name(filename: str) -> str:
+    stem = Path(filename).stem
+    for suffix in ("-1600", "-sd", "-thumb"):
+        if stem.endswith(suffix):
+            stem = stem[: -len(suffix)]
+    stem = stem.replace("_", " ").replace("-", " ").strip()
+    if stem.isdigit():
+        return f"Umbrel {int(stem):02d}"
+    return " ".join(part.capitalize() for part in stem.split()) or filename
+
+
+def _safe_wallpaper_path(group: str, filename: str) -> Path:
+    if group not in WALLPAPER_GROUPS:
+        raise HTTPException(status_code=400, detail="Invalid wallpaper group")
+    if (
+        not filename
+        or "/" in filename
+        or "\\" in filename
+        or ".." in filename
+        or filename.startswith(".")
+    ):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    base = (WALLPAPERS_ROOT / group).resolve()
+    target = (base / filename).resolve()
+    if base not in target.parents:
+        raise HTTPException(status_code=400, detail="Path escapes wallpaper root")
+    return target
+
+
+@app.get("/api/v1/look/wallpapers", dependencies=[Depends(require_auth)])
+def list_look_wallpapers() -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
+    for group in WALLPAPER_GROUPS:
+        folder = WALLPAPERS_ROOT / group
+        if not folder.exists() or not folder.is_dir():
+            continue
+        entries = sorted(folder.iterdir(), key=lambda p: p.name.lower())
+        names = {p.name for p in entries if p.is_file()}
+        for p in entries:
+            if not p.is_file():
+                continue
+            ext = p.suffix.lower()
+            if ext not in IMAGE_EXTS:
+                continue
+            if p.stem.endswith("-thumb"):
+                continue
+            thumb_name = None
+            base_stem = p.stem.removesuffix("-1600")
+            candidate_thumb = f"{base_stem}-thumb.jpg"
+            if candidate_thumb in names:
+                thumb_name = candidate_thumb
+            accent_source = (folder / thumb_name) if thumb_name else p
+            items.append(
+                {
+                    "id": f"{group}/{p.name}",
+                    "group": group,
+                    "name": _human_wallpaper_name(p.name),
+                    "url": f"/api/v1/look/wallpapers/{group}/{p.name}",
+                    "thumb_url": f"/api/v1/look/wallpapers/{group}/{thumb_name}"
+                    if thumb_name
+                    else f"/api/v1/look/wallpapers/{group}/{p.name}",
+                    "accent_hex": _extract_brand_hue(accent_source),
+                    "size_bytes": p.stat().st_size,
+                }
+            )
+    return {"wallpapers": items}
+
+
+@app.get("/api/v1/look/wallpapers/{group}/{filename}", dependencies=[Depends(require_auth)])
+def get_look_wallpaper(group: str, filename: str) -> FileResponse:
+    target = _safe_wallpaper_path(group, filename)
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Wallpaper not found")
+    return FileResponse(target, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.post("/api/v1/look/wallpapers/upload", dependencies=[Depends(require_auth)])
+async def upload_look_wallpaper(file: UploadFile = File(...)) -> dict[str, Any]:
+    raw_name = Path(file.filename or "wallpaper.jpg").name
+    ext = Path(raw_name).suffix.lower()
+    if ext not in IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail="Unsupported image format")
+    safe_stem = "".join(c if c.isalnum() or c in "-_" else "-" for c in Path(raw_name).stem).strip("-")
+    if not safe_stem:
+        safe_stem = f"wallpaper-{uuid.uuid4().hex[:6]}"
+    safe_name = f"{safe_stem}{ext}"
+    folder = WALLPAPERS_ROOT / "yours"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = _safe_wallpaper_path("yours", safe_name)
+    raw = await file.read()
+    target.write_bytes(raw)
+    accent = _extract_brand_hue(target)
+    _log_event("look", "INFO", f"Uploaded wallpaper yours/{safe_name} ({len(raw)} bytes).")
+    return {
+        "ok": True,
+        "id": f"yours/{safe_name}",
+        "group": "yours",
+        "name": _human_wallpaper_name(safe_name),
+        "url": f"/api/v1/look/wallpapers/yours/{safe_name}",
+        "thumb_url": f"/api/v1/look/wallpapers/yours/{safe_name}",
+        "accent_hex": accent,
+        "size_bytes": len(raw),
+    }

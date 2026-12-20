@@ -28,11 +28,12 @@ Future<HarrborUpdateInstallResult> _installWindowsUpdate(
   void Function(double? progress, String stage) onProgress,
 ) async {
   final executablePath = Platform.resolvedExecutable;
-  if (!executablePath.toLowerCase().endsWith('harrbor_app.exe')) {
+  final lowerExe = executablePath.toLowerCase();
+  if (!lowerExe.endsWith('harrbor.exe') &&
+      !lowerExe.endsWith('harrbor_app.exe')) {
     return const HarrborUpdateInstallResult(
       ok: false,
-      message:
-          'In-place update only runs from an installed harrbor_app.exe build.',
+      message: 'In-place update only runs from an installed Harrbor.exe build.',
     );
   }
   final url = release.windowsAssetUrl;
@@ -78,7 +79,16 @@ Expand-Archive -Path '$escapedZip' -DestinationPath '$escapedStaging' -Force
 Copy-Item -Path '$escapedStaging\\*' -Destination '$escapedInstallDir' -Recurse -Force
 Remove-Item '$escapedStaging' -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item '$escapedZip' -Force -ErrorAction SilentlyContinue
-Start-Process -FilePath '$escapedExe' -WorkingDirectory '$escapedInstallDir'
+\$targetExe = Join-Path '$escapedInstallDir' 'Harrbor.exe'
+\$legacyExe = Join-Path '$escapedInstallDir' 'harrbor_app.exe'
+if (Test-Path \$targetExe) {
+  if (Test-Path \$legacyExe) {
+    Remove-Item \$legacyExe -Force -ErrorAction SilentlyContinue
+  }
+  Start-Process -FilePath \$targetExe -WorkingDirectory '$escapedInstallDir'
+} else {
+  Start-Process -FilePath '$escapedExe' -WorkingDirectory '$escapedInstallDir'
+}
 ''');
 
   onProgress(null, 'Installing and relaunching...');

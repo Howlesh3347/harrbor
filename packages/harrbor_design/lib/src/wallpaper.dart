@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
-/// Definition of a built-in ambient dark wallpaper preset.
+/// Definition of a built-in ambient dark wallpaper preset used as fallback
+/// before Google Drive wallpapers have synced to the device.
 @immutable
 class HarrborWallpaperPreset {
   const HarrborWallpaperPreset({
@@ -26,7 +29,7 @@ class HarrborWallpaperPreset {
   final Alignment orbSecondaryAlignment;
 }
 
-/// Curated local wallpaper presets tuned for dark glassmorphism contrast.
+/// Curated local fallback gradients tuned for dark glassmorphism contrast.
 class HarrborWallpapers {
   const HarrborWallpapers._();
 
@@ -34,42 +37,42 @@ class HarrborWallpapers {
     HarrborWallpaperPreset(
       id: 'midnight_anchor',
       name: 'Midnight Anchor',
-      description: 'Deep navy base with muted teal and warm amber glow.',
+      description: 'Deep charcoal base with subtle teal ambient depth.',
       gradientColors: [
-        Color(0xFF060911),
-        Color(0xFF0C1524),
-        Color(0xFF090B10),
+        Color(0xFF06070B),
+        Color(0xFF0B141A),
+        Color(0xFF07070A),
       ],
-      orbPrimary: Color(0x551F6F8B),
-      orbSecondary: Color(0x44D4AF37),
-      orbPrimaryAlignment: Alignment(-0.7, -0.55),
-      orbSecondaryAlignment: Alignment(0.75, 0.45),
+      orbPrimary: Color(0x4D007780),
+      orbSecondary: Color(0x331B1633),
+      orbPrimaryAlignment: Alignment(-0.55, -0.50),
+      orbSecondaryAlignment: Alignment(0.65, 0.45),
     ),
     HarrborWallpaperPreset(
       id: 'obsidian_gold',
-      name: 'Obsidian Gold',
-      description: 'Charcoal backdrop with soft brass light refraction.',
+      name: 'Obsidian',
+      description: 'Pure dark glass backdrop with soft warm refraction.',
       gradientColors: [
-        Color(0xFF09090B),
-        Color(0xFF141210),
-        Color(0xFF08080A),
+        Color(0xFF07070A),
+        Color(0xFF141112),
+        Color(0xFF060608),
       ],
-      orbPrimary: Color(0x4DD4AF37),
-      orbSecondary: Color(0x336C5220),
+      orbPrimary: Color(0x389D6D38),
+      orbSecondary: Color(0x2E38283B),
       orbPrimaryAlignment: Alignment(0.55, -0.45),
       orbSecondaryAlignment: Alignment(-0.65, 0.55),
     ),
     HarrborWallpaperPreset(
       id: 'deep_nebula',
       name: 'Deep Nebula',
-      description: 'Slate indigo base with restrained violet and cyan accents.',
+      description: 'Slate indigo base with restrained violet and cyan glow.',
       gradientColors: [
         Color(0xFF070712),
         Color(0xFF131128),
         Color(0xFF07090F),
       ],
       orbPrimary: Color(0x555B4B9E),
-      orbSecondary: Color(0x441B7A96),
+      orbSecondary: Color(0x44007780),
       orbPrimaryAlignment: Alignment(-0.55, -0.35),
       orbSecondaryAlignment: Alignment(0.65, 0.35),
     ),
@@ -78,9 +81,9 @@ class HarrborWallpapers {
       name: 'Slate Horizon',
       description: 'Minimal blue-grey gradient built for quiet focus.',
       gradientColors: [
-        Color(0xFF0A0E14),
-        Color(0xFF161E29),
-        Color(0xFF090C10),
+        Color(0xFF090C11),
+        Color(0xFF121A24),
+        Color(0xFF07080B),
       ],
       orbPrimary: Color(0x443B6488),
       orbSecondary: Color(0x332D4A5E),
@@ -103,51 +106,69 @@ class HarrborWallpapers {
   }
 }
 
-/// Full-bleed ambient wallpaper layer with smooth crossfade and legibility scrims.
+/// Full-bleed wallpaper layer showing a synced local photo ([photoFile]) when
+/// available, or falling back gracefully to [wallpaperId]'s dark ambient gradient.
 class HarrborWallpaperBackdrop extends StatelessWidget {
   const HarrborWallpaperBackdrop({
     super.key,
     required this.wallpaperId,
     required this.child,
+    this.photoFile,
+    this.softVignette = true,
   });
 
   final String wallpaperId;
+  final File? photoFile;
+  final bool softVignette;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     final preset = HarrborWallpapers.byId(wallpaperId);
+    final hasPhoto = photoFile != null && photoFile!.existsSync();
 
     return Stack(
       fit: StackFit.expand,
       children: [
         AnimatedSwitcher(
           duration: t.motionSlow,
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
-          child: _WallpaperLayer(
-            key: ValueKey(preset.id),
-            preset: preset,
-          ),
+          switchInCurve: Curves.ease,
+          switchOutCurve: Curves.ease,
+          child: hasPhoto
+              ? SizedBox.expand(
+                  key: ValueKey('photo_${photoFile!.path}'),
+                  child: Image.file(
+                    photoFile!,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (context, error, stackTrace) =>
+                        _WallpaperLayer(preset: preset),
+                  ),
+                )
+              : _WallpaperLayer(
+                  key: ValueKey(preset.id),
+                  preset: preset,
+                ),
         ),
-        IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  t.scrimTop,
-                  Colors.transparent,
-                  Colors.transparent,
-                  t.scrimBottom,
-                ],
-                stops: const [0.0, 0.28, 0.68, 1.0],
+        if (softVignette)
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    const Color(0x3D000000),
+                    Colors.transparent,
+                    Colors.transparent,
+                    const Color(0x52000000),
+                  ],
+                  stops: const [0.0, 0.25, 0.72, 1.0],
+                ),
               ),
             ),
           ),
-        ),
         child,
       ],
     );

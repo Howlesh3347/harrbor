@@ -64,6 +64,31 @@ class MainActivity : FlutterActivity() {
                     result.success("launched")
                 }
 
+                "launchApp" -> {
+                    val pkg = call.argument<String>("package")?.trim()
+                    if (pkg.isNullOrEmpty()) {
+                        result.error("invalid_arg", "Missing package name", null)
+                        return@setMethodCallHandler
+                    }
+                    val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+                    if (launchIntent == null) {
+                        result.success("not_installed")
+                    } else {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launchIntent)
+                        result.success("launched")
+                    }
+                }
+
+                "canLaunchApp" -> {
+                    val pkg = call.argument<String>("package")?.trim()
+                    if (pkg.isNullOrEmpty()) {
+                        result.success(false)
+                    } else {
+                        result.success(packageManager.getLaunchIntentForPackage(pkg) != null)
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }

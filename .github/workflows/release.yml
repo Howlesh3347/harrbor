@@ -71,12 +71,12 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../harrbor-android-universal.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "../harrbor-${GITHUB_REF_NAME}-android-universal.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: harrbor-android-universal
-          path: harrbor-android-universal.apk
+          path: harrbor-*-android-universal.apk
 
   build-windows:
     needs: verify
@@ -98,12 +98,12 @@ jobs:
       - name: Archive Windows bundle
         shell: pwsh
         run: |
-          Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath harrbor-windows-x64.zip
+          Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath "harrbor-$($env:GITHUB_REF_NAME)-windows-x64.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: harrbor-windows-x64
-          path: harrbor-windows-x64.zip
+          path: harrbor-*-windows-x64.zip
 
   publish-release:
     needs: [build-android, build-windows]
@@ -117,6 +117,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/harrbor-android-universal/harrbor-android-universal.apk
-            artifacts/harrbor-windows-x64/harrbor-windows-x64.zip
+            artifacts/harrbor-android-universal/*.apk
+            artifacts/harrbor-windows-x64/*.zip
           generate_release_notes: true

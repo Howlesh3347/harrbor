@@ -1,5 +1,6 @@
 export 'src/api_client.dart';
 export 'src/app_updater.dart';
+export 'src/installed_apps.dart';
 export 'src/module_contract.dart';
 export 'src/module_registry.dart';
 export 'src/setting_keys.dart';
