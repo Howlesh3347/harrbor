@@ -38,7 +38,7 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             health = api.health()
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.4.0")
+            self.assertEqual(health["version"], "0.5.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
@@ -138,6 +138,38 @@ class HarrborApiV3Tests(unittest.TestCase):
                 self.assertEqual(wp_list[0]["group"], "yours")
                 with self.assertRaises(HTTPException):
                     api.get_look_wallpaper("invalid", "ocean-cat.png")
+
+            # Password + optional TOTP 2FA auth lifecycle
+            self.assertFalse(api.auth_status()["password_set"])
+            setup = api.auth_setup({"password": "correct-horse-battery", "device_name": "Test PC"})
+            self.assertTrue(setup["ok"])
+            self.assertTrue(setup["token"].startswith("hbr_"))
+            self.assertTrue(api.auth_status()["password_set"])
+            self.assertFalse(api.auth_status()["totp_enabled"])
+
+            login_plain = api.auth_login({"password": "correct-horse-battery", "device_name": "Phone"})
+            self.assertFalse(login_plain["requires_2fa"])
+            self.assertTrue(login_plain["token"].startswith("hbr_"))
+
+            with self.assertRaises(HTTPException):
+                api.auth_login({"password": "wrong-password"})
+
+            enroll = api.auth_enroll_2fa()
+            self.assertTrue(enroll["otpauth_uri"].startswith("otpauth://totp/"))
+            valid_code = api._totp_at(enroll["secret"], int(__import__("time").time() // 30))
+            enabled = api.auth_enable_2fa({"code": valid_code})
+            self.assertTrue(enabled["totp_enabled"])
+
+            login_2fa = api.auth_login({"password": "correct-horse-battery", "device_name": "Laptop"})
+            self.assertTrue(login_2fa["requires_2fa"])
+            verified = api.auth_verify_2fa({"challenge_id": login_2fa["challenge_id"], "code": valid_code})
+            self.assertTrue(verified["token"].startswith("hbr_"))
+
+            sessions = api.auth_list_sessions()["sessions"]
+            self.assertGreaterEqual(len(sessions), 2)
+            api.auth_revoke_session(sessions[0]["id"])
+            api.auth_disable_2fa({"password": "correct-horse-battery"})
+            self.assertFalse(api.auth_status()["totp_enabled"])
 
 
 if __name__ == "__main__":

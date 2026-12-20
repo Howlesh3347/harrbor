@@ -1,4 +1,4 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.4.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.5.0).
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
@@ -9,14 +9,18 @@ and upstream Umbrel release/commit tracking.
 
 from __future__ import annotations
 
+import base64
 import colorsys
 import hashlib
+import hmac
 import io
 import json
 import os
 import platform
+import secrets
 import shutil
 import sqlite3
+import struct
 import threading
 import time
 import uuid
@@ -33,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.5.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
 LEGACY_SETTINGS_FILE = Path(
     os.environ.get("HARRBOR_SETTINGS_FILE", "/data/settings.json")
@@ -59,6 +63,7 @@ _db_lock = threading.Lock()
 _release_cache: dict[str, Any] = {"fetched_at": 0.0, "items": []}
 _quotes_cache: dict[str, Any] = {"fetched_at": 0.0, "data": {}}
 _accent_cache: dict[str, tuple[float, str]] = {}
+_login_attempts: list[float] = []
 WALLPAPER_GROUPS = ("yours", "umbrel")
 WALLPAPERS_ROOT = GDRIVE_PERSONAL_PATH / "Harrbor" / "Wallpapers"
 
@@ -126,6 +131,27 @@ def init_db() -> None:
                     severity TEXT NOT NULL,
                     message TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS auth_config (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    password_hash TEXT NOT NULL DEFAULT '',
+                    totp_secret TEXT NOT NULL DEFAULT '',
+                    pending_totp_secret TEXT NOT NULL DEFAULT '',
+                    totp_enabled INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS auth_sessions (
+                    id TEXT PRIMARY KEY,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    device_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    last_used_at TEXT NOT NULL,
+                    revoked INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS auth_challenges (
+                    id TEXT PRIMARY KEY,
+                    device_name TEXT NOT NULL,
+                    expires_at REAL NOT NULL
+                );
                 """
             )
             cur = conn.execute("SELECT payload_json FROM settings WHERE id = 1")
@@ -175,8 +201,130 @@ init_db()
 _log_event("harrbor-api", "INFO", f"Service initialized (v{APP_VERSION}, no KVM, no Immich).")
 
 
+def _hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${dk.hex()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, salt_hex, key_hex = stored.split("$", 2)
+        if scheme != "scrypt":
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(key_hex)
+        actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=len(expected))
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+def _generate_totp_secret() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+
+
+def _totp_at(secret: str, counter: int) -> str:
+    padded = secret.upper() + "=" * ((8 - len(secret) % 8) % 8)
+    key = base64.b32decode(padded, casefold=True)
+    msg = struct.pack(">Q", counter)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code = (struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF) % 1_000_000
+    return f"{code:06d}"
+
+
+def _verify_totp(secret: str, code: str) -> bool:
+    cleaned = "".join(ch for ch in str(code) if ch.isdigit())
+    if len(cleaned) != 6 or not secret:
+        return False
+    counter = int(time.time() // 30)
+    return any(
+        hmac.compare_digest(cleaned, _totp_at(secret, counter + delta))
+        for delta in (-1, 0, 1)
+    )
+
+
+def _hash_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _check_login_rate_limit() -> None:
+    now = time.time()
+    cutoff = now - 60.0
+    while _login_attempts and _login_attempts[0] < cutoff:
+        _login_attempts.pop(0)
+    if len(_login_attempts) >= 10:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Wait a minute and try again.",
+        )
+
+
+def _record_login_failure() -> None:
+    _login_attempts.append(time.time())
+
+
+def _issue_session(device_name: str) -> tuple[str, str]:
+    session_id = f"sess_{secrets.token_hex(6)}"
+    raw_token = f"hbr_{secrets.token_hex(24)}"
+    now = _utc_now()
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT INTO auth_sessions (id, token_hash, device_name, created_at, last_used_at, revoked) "
+                "VALUES (?, ?, ?, ?, ?, 0)",
+                (session_id, _hash_token(raw_token), (device_name or "Harrbor")[:64], now, now),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    return session_id, raw_token
+
+
+def _is_valid_session_token(provided: str) -> bool:
+    if not provided.startswith("hbr_"):
+        return False
+    token_hash = _hash_token(provided)
+    with _db_lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT id FROM auth_sessions WHERE token_hash = ? AND revoked = 0",
+                (token_hash,),
+            ).fetchone()
+            if row is None:
+                return False
+            conn.execute(
+                "UPDATE auth_sessions SET last_used_at = ? WHERE id = ?",
+                (_utc_now(), row["id"]),
+            )
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+
+
+def _get_auth_row() -> dict[str, Any]:
+    with _db_lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM auth_config WHERE id = 1").fetchone()
+            if row is None:
+                return {
+                    "password_hash": "",
+                    "totp_secret": "",
+                    "pending_totp_secret": "",
+                    "totp_enabled": 0,
+                }
+            return dict(row)
+        finally:
+            conn.close()
+
+
 def require_auth(authorization: str | None = Header(default=None)) -> None:
-    """Enforce Bearer token when HARRBOR_API_TOKEN is configured."""
+    """Accept master HARRBOR_API_TOKEN or any active non-revoked session token."""
     token = os.environ.get("HARRBOR_API_TOKEN", API_TOKEN)
     if not token:
         return
@@ -186,11 +334,299 @@ def require_auth(authorization: str | None = Header(default=None)) -> None:
             detail="Missing bearer token",
         )
     provided = authorization.removeprefix("Bearer ").strip()
-    if provided != token:
+    if hmac.compare_digest(provided, token):
+        return
+    if _is_valid_session_token(provided):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired session token",
+    )
+
+
+# --- Password & Optional TOTP 2FA Authentication ---
+
+
+@app.get("/api/v1/auth/status")
+def auth_status() -> dict[str, Any]:
+    row = _get_auth_row()
+    return {
+        "password_set": bool(row["password_hash"]),
+        "totp_enabled": bool(row["totp_enabled"]),
+    }
+
+
+@app.post("/api/v1/auth/setup")
+def auth_setup(
+    payload: dict[str, Any],
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    row = _get_auth_row()
+    if row["password_hash"]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Password is already set. Sign in instead.",
+        )
+    master = os.environ.get("HARRBOR_API_TOKEN", API_TOKEN)
+    if master:
+        provided = ""
+        if authorization and authorization.startswith("Bearer "):
+            provided = authorization.removeprefix("Bearer ").strip()
+        if not provided:
+            provided = str(payload.get("bootstrap_token", "")).strip()
+        if not hmac.compare_digest(provided, master):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Enter your server setup token to create the initial password.",
+            )
+    password = str(payload.get("password", ""))
+    if len(password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password must be at least 8 characters.",
+        )
+    pw_hash = _hash_password(password)
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT INTO auth_config (id, password_hash, totp_secret, pending_totp_secret, totp_enabled, updated_at) "
+                "VALUES (1, ?, '', '', 0, ?) "
+                "ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash, updated_at = excluded.updated_at",
+                (pw_hash, _utc_now()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    device_name = str(payload.get("device_name", "Harrbor"))
+    session_id, raw_token = _issue_session(device_name)
+    _log_event("auth", "INFO", f"Initial sign-in password created from {device_name}.")
+    return {
+        "ok": True,
+        "token": raw_token,
+        "session_id": session_id,
+        "totp_enabled": False,
+    }
+
+
+@app.post("/api/v1/auth/login")
+def auth_login(payload: dict[str, Any]) -> dict[str, Any]:
+    _check_login_rate_limit()
+    row = _get_auth_row()
+    if not row["password_hash"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No password configured yet.",
+        )
+    password = str(payload.get("password", ""))
+    if not _verify_password(password, row["password_hash"]):
+        _record_login_failure()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid bearer token",
+            detail="Incorrect password.",
         )
+    device_name = str(payload.get("device_name", "Harrbor"))
+    if row["totp_enabled"] and row["totp_secret"]:
+        challenge_id = f"ch_{secrets.token_hex(12)}"
+        expires_at = time.time() + 300.0
+        with _db_lock:
+            conn = _connect()
+            try:
+                conn.execute("DELETE FROM auth_challenges WHERE expires_at < ?", (time.time(),))
+                conn.execute(
+                    "INSERT INTO auth_challenges (id, device_name, expires_at) VALUES (?, ?, ?)",
+                    (challenge_id, device_name[:64], expires_at),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return {
+            "ok": True,
+            "requires_2fa": True,
+            "challenge_id": challenge_id,
+        }
+    session_id, raw_token = _issue_session(device_name)
+    _log_event("auth", "INFO", f"New session signed in ({device_name}).")
+    return {
+        "ok": True,
+        "requires_2fa": False,
+        "token": raw_token,
+        "session_id": session_id,
+    }
+
+
+@app.post("/api/v1/auth/verify-2fa")
+def auth_verify_2fa(payload: dict[str, Any]) -> dict[str, Any]:
+    _check_login_rate_limit()
+    challenge_id = str(payload.get("challenge_id", "")).strip()
+    code = str(payload.get("code", "")).strip()
+    with _db_lock:
+        conn = _connect()
+        try:
+            ch = conn.execute(
+                "SELECT device_name, expires_at FROM auth_challenges WHERE id = ?",
+                (challenge_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+    if ch is None or float(ch["expires_at"]) < time.time():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sign-in challenge expired. Enter your password again.",
+        )
+    row = _get_auth_row()
+    if not _verify_totp(row["totp_secret"], code):
+        _record_login_failure()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid 6-digit code.",
+        )
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM auth_challenges WHERE id = ?", (challenge_id,))
+            conn.commit()
+        finally:
+            conn.close()
+    device_name = str(ch["device_name"])
+    session_id, raw_token = _issue_session(device_name)
+    _log_event("auth", "INFO", f"2FA session signed in ({device_name}).")
+    return {"ok": True, "token": raw_token, "session_id": session_id}
+
+
+@app.post("/api/v1/auth/2fa/enroll", dependencies=[Depends(require_auth)])
+def auth_enroll_2fa() -> dict[str, Any]:
+    secret = _generate_totp_secret()
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT INTO auth_config (id, password_hash, totp_secret, pending_totp_secret, totp_enabled, updated_at) "
+                "VALUES (1, '', '', ?, 0, ?) "
+                "ON CONFLICT(id) DO UPDATE SET pending_totp_secret = excluded.pending_totp_secret, updated_at = excluded.updated_at",
+                (secret, _utc_now()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    uri = f"otpauth://totp/Harrbor:Howlesh?secret={secret}&issuer=Harrbor"
+    return {"ok": True, "secret": secret, "otpauth_uri": uri}
+
+
+@app.post("/api/v1/auth/2fa/enable", dependencies=[Depends(require_auth)])
+def auth_enable_2fa(payload: dict[str, Any]) -> dict[str, Any]:
+    code = str(payload.get("code", "")).strip()
+    row = _get_auth_row()
+    pending = row["pending_totp_secret"]
+    if not pending:
+        raise HTTPException(status_code=400, detail="Start 2FA setup first.")
+    if not _verify_totp(pending, code):
+        raise HTTPException(status_code=400, detail="Invalid 6-digit verification code.")
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE auth_config SET totp_secret = ?, pending_totp_secret = '', totp_enabled = 1, updated_at = ? WHERE id = 1",
+                (pending, _utc_now()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    _log_event("auth", "INFO", "Two-factor authentication enabled.")
+    return {"ok": True, "totp_enabled": True}
+
+
+@app.post("/api/v1/auth/2fa/disable", dependencies=[Depends(require_auth)])
+def auth_disable_2fa(payload: dict[str, Any]) -> dict[str, Any]:
+    row = _get_auth_row()
+    password = str(payload.get("password", ""))
+    if row["password_hash"] and not _verify_password(password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Incorrect password.")
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE auth_config SET totp_secret = '', pending_totp_secret = '', totp_enabled = 0, updated_at = ? WHERE id = 1",
+                (_utc_now(),),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    _log_event("auth", "INFO", "Two-factor authentication disabled.")
+    return {"ok": True, "totp_enabled": False}
+
+
+@app.post("/api/v1/auth/password", dependencies=[Depends(require_auth)])
+def auth_change_password(payload: dict[str, Any]) -> dict[str, Any]:
+    row = _get_auth_row()
+    if row["password_hash"]:
+        current = str(payload.get("current_password", ""))
+        if not _verify_password(current, row["password_hash"]):
+            raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    new_pw = str(payload.get("new_password", ""))
+    if len(new_pw) < 8:
+        raise HTTPException(status_code=400, detail="New password must be at least 8 characters.")
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT INTO auth_config (id, password_hash, totp_secret, pending_totp_secret, totp_enabled, updated_at) "
+                "VALUES (1, ?, '', '', 0, ?) "
+                "ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash, updated_at = excluded.updated_at",
+                (_hash_password(new_pw), _utc_now()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    _log_event("auth", "INFO", "Sign-in password updated.")
+    return {"ok": True}
+
+
+@app.get("/api/v1/auth/sessions", dependencies=[Depends(require_auth)])
+def auth_list_sessions() -> dict[str, Any]:
+    with _db_lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT id, device_name, created_at, last_used_at FROM auth_sessions "
+                "WHERE revoked = 0 ORDER BY last_used_at DESC"
+            ).fetchall()
+            return {"sessions": [dict(r) for r in rows]}
+        finally:
+            conn.close()
+
+
+@app.delete("/api/v1/auth/sessions/{session_id}", dependencies=[Depends(require_auth)])
+def auth_revoke_session(session_id: str) -> dict[str, Any]:
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE auth_sessions SET revoked = 1 WHERE id = ?",
+                (session_id,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    return {"ok": True, "revoked": session_id}
+
+
+@app.post("/api/v1/auth/logout", dependencies=[Depends(require_auth)])
+def auth_logout(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    if authorization and authorization.startswith("Bearer "):
+        provided = authorization.removeprefix("Bearer ").strip()
+        if provided.startswith("hbr_"):
+            with _db_lock:
+                conn = _connect()
+                try:
+                    conn.execute(
+                        "UPDATE auth_sessions SET revoked = 1 WHERE token_hash = ?",
+                        (_hash_token(provided),),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+    return {"ok": True}
 
 
 def _read_memory_stats() -> tuple[float, float]:
@@ -1138,7 +1574,7 @@ def _extract_brand_hue(image_path: Path) -> str:
     try:
         with Image.open(image_path) as img:
             rgb = img.convert("RGB").resize((32, 32))
-            pixels = list(rgb.getdata())
+            pixels = list(rgb.get_flattened_data()) if hasattr(rgb, "get_flattened_data") else list(rgb.getdata())
         # Bucket saturated pixels into 24 hue bins (15 deg each) weighted by saturation.
         buckets = [0.0] * 24
         for r, g, b in pixels:

@@ -45,6 +45,11 @@ class HubScreen extends StatelessWidget {
     required this.onOpenCustomApp,
     required this.onOpenSettings,
     required this.onRetryConnection,
+    this.greetingOffset = 0.14,
+    this.dockScale = 1.0,
+    this.dockOpacity = 0.90,
+    this.onOpenCustomise,
+    this.onNextWallpaper,
   });
 
   final List<HarrborModule> modules;
@@ -65,6 +70,11 @@ class HubScreen extends StatelessWidget {
   final ValueChanged<InstalledAppEntry> onOpenCustomApp;
   final VoidCallback onOpenSettings;
   final VoidCallback onRetryConnection;
+  final double greetingOffset;
+  final double dockScale;
+  final double dockOpacity;
+  final VoidCallback? onOpenCustomise;
+  final VoidCallback? onNextWallpaper;
 
   String _timePrefix(DateTime now) {
     final hour = now.hour;
@@ -85,9 +95,8 @@ class HubScreen extends StatelessWidget {
         builder: (context, constraints) {
           final isDesktop =
               constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
-          final greetingTop = isDesktop
-              ? (constraints.maxHeight * 0.14).clamp(56.0, 140.0)
-              : (constraints.maxHeight * 0.13).clamp(48.0, 110.0);
+          final greetingTop = (constraints.maxHeight * greetingOffset)
+              .clamp(40.0, constraints.maxHeight * 0.45);
 
           final innerIds = const {'mod_files', 'mod_photos', 'mod_system'};
           final innerItems = <HarrborHalfDialItem>[
@@ -239,7 +248,11 @@ class HubScreen extends StatelessWidget {
             ],
           );
 
-          return Stack(
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onSecondaryTapUp: (details) => _showWallpaperMenu(context, details.globalPosition),
+            onLongPressStart: (details) => _showWallpaperMenu(context, details.globalPosition),
+            child: Stack(
             fit: StackFit.expand,
             children: [
               // Greeting & optional Menu-style grid.
@@ -346,14 +359,78 @@ class HubScreen extends StatelessWidget {
                 innerItems: innerItems,
                 outerItems: outerItems,
                 isOpen: isDialOpen,
+                dockButtonSize: (74.0 * dockScale).clamp(60.0, 88.0),
+                dockOpacity: dockOpacity,
                 onToggleOpen: onToggleDial,
                 onSelect: handleSelect,
               ),
             ],
+          ),
           );
         },
       ),
     );
+  }
+
+  Future<void> _showWallpaperMenu(BuildContext context, Offset position) async {
+    if (isDialOpen || onOpenCustomise == null) return;
+    final choice = await showMenu<String>(
+      context: context,
+      color: const Color(0xEC0E0F14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0x26FFFFFF)),
+      ),
+      position: RelativeRect.fromLTRB(
+        position.dx,
+        position.dy,
+        position.dx + 1,
+        position.dy + 1,
+      ),
+      items: const [
+        PopupMenuItem(
+          value: 'customise',
+          child: Row(
+            children: [
+              Icon(Icons.tune, size: 17, color: Colors.white),
+              SizedBox(width: 10),
+              Text('Customise'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'next_wp',
+          child: Row(
+            children: [
+              Icon(Icons.wallpaper_outlined, size: 17, color: Colors.white),
+              SizedBox(width: 10),
+              Text('Next wallpaper'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'settings',
+          child: Row(
+            children: [
+              Icon(Icons.settings_outlined, size: 17, color: Colors.white),
+              SizedBox(width: 10),
+              Text('Settings'),
+            ],
+          ),
+        ),
+      ],
+    );
+    switch (choice) {
+      case 'customise':
+        onOpenCustomise?.call();
+        break;
+      case 'next_wp':
+        onNextWallpaper?.call();
+        break;
+      case 'settings':
+        onOpenSettings();
+        break;
+    }
   }
 }
 

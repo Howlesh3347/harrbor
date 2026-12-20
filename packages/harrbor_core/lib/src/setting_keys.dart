@@ -50,6 +50,10 @@ class HarrborSettingKeys {
   static const String hubBrandMark = 'hub.brand_mark';
   static const String hubGreetingOffset = 'hub.greeting_offset';
   static const String hubGlassStyle = 'hub.glass_style';
+  static const String hubDockScale = 'hub.dock_scale';
+  static const String hubDockOpacity = 'hub.dock_opacity';
+  static const String hubGlassBlur = 'hub.glass_blur';
+  static const String hubHiddenItems = 'hub.hidden_items';
   static const String wallpaperRotationMinutes = 'look.wallpaper_rotation_minutes';
   static const String wallpaperGroup = 'look.wallpaper_group';
   static const String syncServerUrl = 'sync.server_url';
@@ -65,6 +69,10 @@ class HarrborSettingKeys {
   static const String defaultBrandMark = 'umbrella';
   static const double defaultGreetingOffset = 0.16;
   static const String defaultGlassStyle = 'solid';
+  static const double defaultDockScale = 1.0;
+  static const double defaultDockOpacity = 0.95;
+  static const double defaultGlassBlur = 20.0;
+  static const String defaultHiddenItems = '[]';
   static const int defaultWallpaperRotationMinutes = 30;
   static const String defaultWallpaperGroup = 'yours';
   static const String defaultSyncServerUrl = 'https://api.harrbor.com';

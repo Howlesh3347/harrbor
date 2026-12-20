@@ -363,67 +363,130 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     : 'No items match "$_query".',
               )
             : (_gridMode
-                ? GridView.builder(
-                    padding: EdgeInsets.all(t.spaceMd),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 200,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1.05,
-                    ),
-                    itemCount: entries.length,
-                    itemBuilder: (context, index) {
-                      final entry = entries[index];
-                      final isSelected = _selected?.id == entry.id;
-                      return HarrborSurface(
-                        variant: isSelected
-                            ? HarrborSurfaceVariant.framedAccent
-                            : HarrborSurfaceVariant.standard,
-                        onTap: () => _handleTapEntry(entry, isDesktop),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              _iconFor(entry.kind),
-                              size: 30,
-                              color: entry.isFolder ? t.accent : t.textPrimary,
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              entry.name,
-                              maxLines: 2,
-                              textAlign: TextAlign.center,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
+                ? Stack(
+                    children: [
+                      GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 44),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 170,
+                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 16,
+                          childAspectRatio: 0.92,
+                        ),
+                        itemCount: entries.length,
+                        itemBuilder: (context, index) {
+                          final entry = entries[index];
+                          final isSelected = _selected?.id == entry.id;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => _handleTapEntry(entry, isDesktop),
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? const Color(0x16FFFFFF)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? t.brandLightest
+                                      : Colors.transparent,
+                                  width: 1.4,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (entry.isFolder)
+                                    _UmbrelFolderTile(
+                                      color: t.brandLighter,
+                                      glyph: _folderGlyph(entry.name),
+                                    )
+                                  else
+                                    Container(
+                                      width: 68,
+                                      height: 58,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0x14FFFFFF),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: const Color(0x1FFFFFFF),
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        _iconFor(entry.kind),
+                                        size: 28,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    entry.name,
+                                    maxLines: 1,
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    entry.sizeLabel,
+                                    style: TextStyle(
+                                      color: t.textMuted,
+                                      fontSize: 11,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              entry.sizeLabel,
-                              style:
-                                  TextStyle(color: t.textMuted, fontSize: 11),
-                            ),
-                          ],
+                          );
+                        },
+                      ),
+                      Positioned(
+                        right: 18,
+                        bottom: 12,
+                        child: Text(
+                          '${entries.length} ${entries.length == 1 ? 'item' : 'items'}',
+                          style: TextStyle(
+                            color: t.textLabel,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   )
                 : ListView.separated(
-                    padding: EdgeInsets.symmetric(vertical: t.spaceXs),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     itemCount: entries.length,
-                    separatorBuilder: (context, index) =>
-                        Divider(height: 1, color: t.borderSubtle),
+                    separatorBuilder: (context, index) => Divider(
+                      height: 0.5,
+                      thickness: 0.5,
+                      color: t.borderSubtle,
+                    ),
                     itemBuilder: (context, index) {
                       final entry = entries[index];
                       return HarrborSettingsRow(
-                        leading: Icon(
-                          _iconFor(entry.kind),
-                          color: entry.isFolder ? t.accent : t.textSecondary,
-                        ),
+                        leading: entry.isFolder
+                            ? SizedBox(
+                                width: 32,
+                                height: 28,
+                                child: _UmbrelFolderTile(
+                                  color: t.brandLighter,
+                                  glyph: _folderGlyph(entry.name),
+                                  compact: true,
+                                ),
+                              )
+                            : HarrborIconTile(icon: _iconFor(entry.kind)),
                         title: entry.name,
                         subtitle:
                             '${entry.kind.label} · ${entry.sizeLabel} · Modified ${entry.modifiedLabel}',
@@ -443,23 +506,46 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     },
                   ));
 
-        final centerPane = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.all(t.spaceMd),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  breadcrumbRow,
-                  const SizedBox(height: 8),
-                  toolbar,
-                ],
+        final centerPane = Padding(
+          padding: EdgeInsets.fromLTRB(
+            isDesktop ? 8 : t.spaceMd,
+            isDesktop ? 16 : 8,
+            isDesktop ? 12 : t.spaceMd,
+            isDesktop ? 16 : t.spaceMd,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 40),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    breadcrumbRow,
+                    const SizedBox(height: 8),
+                    toolbar,
+                  ],
+                ),
               ),
-            ),
-            Divider(height: 1, color: t.borderSubtle),
-            Expanded(child: explorerBody),
-          ],
+              const SizedBox(height: 14),
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: t.groupFill,
+                    borderRadius: BorderRadius.circular(t.radiusWindow),
+                    border: Border.all(
+                      color: const Color(0x0DFFFFFF),
+                      width: 0.6,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(t.radiusWindow),
+                    child: explorerBody,
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
 
         if (isDesktop) {
@@ -476,6 +562,17 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Text(
+                        'Files',
+                        style: TextStyle(
+                          color: t.textHeading,
+                          fontSize: 32,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.9,
+                          height: 1.0,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
                       const HarrborSectionHeader(title: 'Drive roots'),
                       HarrborSidebarNavItem(
                         icon: Icons.folder_special_outlined,
@@ -630,4 +727,97 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       ],
     );
   }
+
+  IconData _folderGlyph(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('photo') || lower.contains('image')) {
+      return Icons.photo_library_outlined;
+    }
+    if (lower.contains('doc')) return Icons.description_outlined;
+    if (lower.contains('download')) return Icons.download_outlined;
+    if (lower.contains('video')) return Icons.movie_outlined;
+    if (lower.contains('project')) return Icons.layers_outlined;
+    return Icons.folder_outlined;
+  }
+}
+
+/// Brand-tinted Umbrel-style folder icon with subtle front symbol.
+class _UmbrelFolderTile extends StatelessWidget {
+  const _UmbrelFolderTile({
+    required this.color,
+    required this.glyph,
+    this.compact = false,
+  });
+
+  final Color color;
+  final IconData glyph;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = compact ? 32.0 : 72.0;
+    final h = compact ? 26.0 : 58.0;
+    return SizedBox(
+      width: w,
+      height: h,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(painter: _FolderPainter(color: color)),
+          ),
+          if (!compact)
+            Align(
+              alignment: const Alignment(0, 0.25),
+              child: Icon(
+                glyph,
+                size: 22,
+                color: Colors.black.withAlpha(90),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FolderPainter extends CustomPainter {
+  const _FolderPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final back = Path()
+      ..moveTo(0, h * 0.22)
+      ..quadraticBezierTo(0, h * 0.08, h * 0.14, h * 0.08)
+      ..lineTo(w * 0.36, h * 0.08)
+      ..quadraticBezierTo(w * 0.42, h * 0.08, w * 0.48, h * 0.20)
+      ..lineTo(w - h * 0.12, h * 0.20)
+      ..quadraticBezierTo(w, h * 0.20, w, h * 0.32)
+      ..lineTo(w, h - h * 0.12)
+      ..quadraticBezierTo(w, h, w - h * 0.12, h)
+      ..lineTo(h * 0.12, h)
+      ..quadraticBezierTo(0, h, 0, h - h * 0.12)
+      ..close();
+    canvas.drawPath(back, Paint()..color = color.withAlpha(210));
+
+    final front = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, h * 0.24, w, h * 0.76),
+      Radius.circular(h * 0.14),
+    );
+    canvas.drawRRect(
+      front,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color, Color.lerp(color, Colors.black, 0.22)!],
+        ).createShader(Rect.fromLTWH(0, h * 0.24, w, h * 0.76)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _FolderPainter old) => old.color != color;
 }

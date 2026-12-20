@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/bootstrap.dart';
+import 'package:harrbor_app/features/auth/sign_in_screen.dart';
 import 'package:harrbor_app/main.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -69,6 +70,56 @@ void main() {
     await tester.tap(checkBtn);
     await tester.pumpAndSettle();
     expect(find.textContaining('healthy.'), findsOneWidget);
+
+    // Open Customise canvas from Look tab and verify controls.
+    await tester.tap(find.text('Look'));
+    await tester.pumpAndSettle();
+    final customiseBtn = find.byKey(const ValueKey('open_customise_canvas'));
+    await tester.ensureVisible(customiseBtn);
+    await tester.tap(customiseBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Customise'), findsOneWidget);
+    expect(find.byKey(const ValueKey('customise_undo')), findsOneWidget);
+    expect(find.byKey(const ValueKey('customise_done')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('customise_done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
+  });
+
+  testWidgets('SignInScreen renders Umbrel 6-digit 2FA Authenticate step',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final runtime = bootstrapHarrbor(deviceKind: DeviceKind.desktop);
+    addTearDown(runtime.dispose);
+
+    var dismissed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: Scaffold(
+          body: SignInScreen(
+            runtime: runtime,
+            brandMarkId: 'umbrella',
+            wallpaperId: 'midnight_anchor',
+            initialForceTwoFactor: true,
+            onSignedIn: () {},
+            onContinueOffline: () => dismissed = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Authenticate'), findsOneWidget);
+    for (var i = 0; i < 6; i++) {
+      expect(find.byKey(ValueKey('otp_box_$i')), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('continue_offline_btn')));
+    expect(dismissed, isTrue);
   });
 
   testWidgets('Mobile shows unsupported-platform toast for desktop-only app on dial',

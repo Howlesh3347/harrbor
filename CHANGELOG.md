@@ -3,6 +3,17 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- Password + optional 6-digit TOTP 2FA authentication in `harrbor-api` `v0.5.0` (pure stdlib `scrypt` + RFC 6238 TOTP + SQLite device sessions + revocation + login rate limiting).
+- Umbrel-styled `SignInScreen` (`app/lib/features/auth/sign_in_screen.dart`) with blurred wallpaper backdrop, initial password setup, password login, 6-box authenticator code entry (auto-advance & paste), `Continue offline`, and persistent device-local `SessionPersistence` (Settings → Sign-in & 2FA, optional 2FA toggle, and Signed-in devices revocation).
+- Live drag-and-drop **Customise** canvas (`app/lib/features/customise/customise_screen.dart`) with Desktop/Phone frame switch, draggable greeting height with snap guides, dock/dial preview, Glass/Opacity/Blur pop-over sliders, theme presets, "Not shown" hide/restore tray, Undo/Redo, and wallpaper right-click/long-press quick menu.
+- Deep UmbrelOS restyling for **Files** (`mod_files`: brand-tinted custom folder tiles, grouped white-4% container, item count) and **System / Live Usage** (`mod_system`: Live Usage edge cards, CPU sparkline, service usage bars).
+
+### Fixed
+- Replaced deprecated Pillow `Image.getdata()` with `get_flattened_data()` in `server/harrbor-api/app.py`.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

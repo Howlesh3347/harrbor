@@ -32,7 +32,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('System overview'), findsOneWidget);
+    expect(find.text('Live Usage'), findsOneWidget);
+    expect(find.textContaining('System overview'), findsOneWidget);
     expect(find.text('No KVM required'), findsOneWidget);
     expect(find.text('CPU'), findsOneWidget);
     expect(find.text('Google Drive'), findsOneWidget);
@@ -65,6 +66,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('System overview'), findsOneWidget);
+    expect(find.text('Live Usage'), findsOneWidget);
+    expect(find.textContaining('System overview'), findsOneWidget);
   });
 }

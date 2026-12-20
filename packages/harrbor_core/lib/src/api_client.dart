@@ -343,4 +343,103 @@ class HarrborApiClient {
   Future<Map<String, dynamic>> fetchPortfolioQuotes() {
     return _requestJson('GET', '/api/v1/portfolio/quotes');
   }
+
+  // --- Password & Optional TOTP 2FA Auth ---
+
+  Future<Map<String, dynamic>> fetchAuthStatus() {
+    return _requestJson('GET', '/api/v1/auth/status', includeAuth: false);
+  }
+
+  Future<Map<String, dynamic>> setupPassword({
+    required String password,
+    String bootstrapToken = '',
+    String deviceName = 'Harrbor',
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/v1/auth/setup',
+      includeAuth: true,
+      body: {
+        'password': password,
+        'device_name': deviceName,
+        if (bootstrapToken.trim().isNotEmpty)
+          'bootstrap_token': bootstrapToken.trim(),
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> loginWithPassword({
+    required String password,
+    String deviceName = 'Harrbor',
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/v1/auth/login',
+      includeAuth: false,
+      body: {'password': password, 'device_name': deviceName},
+    );
+  }
+
+  Future<Map<String, dynamic>> verifyTwoFactor({
+    required String challengeId,
+    required String code,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/v1/auth/verify-2fa',
+      includeAuth: false,
+      body: {'challenge_id': challengeId, 'code': code},
+    );
+  }
+
+  Future<Map<String, dynamic>> enrollTwoFactor() {
+    return _requestJson('POST', '/api/v1/auth/2fa/enroll');
+  }
+
+  Future<Map<String, dynamic>> enableTwoFactor(String code) {
+    return _requestJson(
+      'POST',
+      '/api/v1/auth/2fa/enable',
+      body: {'code': code},
+    );
+  }
+
+  Future<Map<String, dynamic>> disableTwoFactor(String password) {
+    return _requestJson(
+      'POST',
+      '/api/v1/auth/2fa/disable',
+      body: {'password': password},
+    );
+  }
+
+  Future<Map<String, dynamic>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/v1/auth/password',
+      body: {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchSessions() async {
+    final json = await _requestJson('GET', '/api/v1/auth/sessions');
+    final raw = json['sessions'];
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    }
+    return const [];
+  }
+
+  Future<Map<String, dynamic>> revokeSession(String sessionId) {
+    return _requestJson('DELETE', '/api/v1/auth/sessions/$sessionId');
+  }
+
+  Future<Map<String, dynamic>> logout() {
+    return _requestJson('POST', '/api/v1/auth/logout');
+  }
 }

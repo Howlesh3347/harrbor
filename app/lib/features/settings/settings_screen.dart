@@ -49,6 +49,8 @@ class SettingsScreen extends StatefulWidget {
     required this.onBootAnimationChanged,
     required this.onPreviewBootAnimation,
     required this.onLaunchApp,
+    this.onOpenCustomise,
+    this.onOpenSignIn,
   });
 
   final HarrborRuntime runtime;
@@ -75,6 +77,8 @@ class SettingsScreen extends StatefulWidget {
   final ValueChanged<bool> onBootAnimationChanged;
   final VoidCallback onPreviewBootAnimation;
   final ValueChanged<InstalledAppEntry> onLaunchApp;
+  final VoidCallback? onOpenCustomise;
+  final VoidCallback? onOpenSignIn;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -94,6 +98,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _syncingServer = false;
   Map<String, dynamic>? _telemetry;
   Map<String, dynamic>? _quota;
+  bool? _totpEnabled;
+  bool? _passwordSet;
 
   @override
   void initState() {
@@ -136,6 +142,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadLiveMeters() async {
+    final baseUrl = widget.runtime.connection.config.normalizedBaseUrl;
+    if (widget.runtime.connection.isConnected) {
+      final authClient = HarrborApiClient(
+        config: HarrborServerConfig(baseUrl: baseUrl),
+      );
+      authClient.fetchAuthStatus().then((st) {
+        if (!mounted) return;
+        setState(() {
+          _passwordSet = st['password_set'] == true;
+          _totpEnabled = st['totp_enabled'] == true;
+        });
+      }).catchError((_) {});
+    }
     final client = widget.runtime.connection.client;
     if (client == null) return;
     try {
@@ -148,6 +167,230 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
     } catch (_) {
       // Quietly keep cached/placeholder values.
+    }
+  }
+
+  Future<void> _signOut() async {
+    final client = widget.runtime.connection.client;
+    if (client != null) {
+      try {
+        await client.logout();
+      } catch (_) {}
+    }
+    await widget.runtime.sessionPersistence?.clear();
+    widget.runtime.connection.updateConfig(
+      HarrborServerConfig(
+        baseUrl: widget.runtime.connection.config.normalizedBaseUrl,
+      ),
+    );
+    widget.runtime.connection.disconnect();
+    if (!mounted) return;
+    setState(() {
+      _totpEnabled = null;
+      _passwordSet = null;
+    });
+    widget.runtime.notifications.show(
+      title: 'Signed out',
+      message: 'Local session removed from this device.',
+      icon: Icons.logout,
+    );
+  }
+
+  Future<void> _toggleTwoFactor(bool enable) async {
+    final client = widget.runtime.connection.client;
+    if (client == null) {
+      widget.onOpenSignIn?.call();
+      return;
+    }
+    if (enable) {
+      try {
+        final enroll = await client.enrollTwoFactor();
+        final secret = '${enroll['secret'] ?? ''}';
+        final uri = '${enroll['otpauth_uri'] ?? ''}';
+        if (!mounted) return;
+        final codeCtrl = TextEditingController();
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Enable 2FA'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Add this secret key to your authenticator app (Google Authenticator, Aegis, Bitwarden), then enter the 6-digit code.',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    secret,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: uri.isNotEmpty ? uri : secret));
+                      },
+                      icon: const Icon(Icons.copy, size: 15),
+                      label: const Text('Copy setup URI'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: codeCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: const InputDecoration(
+                      labelText: '6-digit verification code',
+                      counterText: '',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Enable'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed == true) {
+          await client.enableTwoFactor(codeCtrl.text.trim());
+          if (!mounted) return;
+          setState(() => _totpEnabled = true);
+          widget.runtime.notifications.show(
+            title: '2FA enabled',
+            message: 'New device sign-ins now require a 6-digit code.',
+            icon: Icons.security_outlined,
+          );
+        }
+        codeCtrl.dispose();
+      } catch (err) {
+        widget.runtime.notifications.show(
+          title: '2FA setup failed',
+          message: '$err',
+          icon: Icons.error_outline,
+        );
+      }
+      return;
+    }
+
+    // Disable 2FA (requires password confirmation).
+    final pwCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Disable 2FA'),
+        content: TextField(
+          controller: pwCtrl,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Confirm your password',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Disable'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      try {
+        await client.disableTwoFactor(pwCtrl.text);
+        if (!mounted) return;
+        setState(() => _totpEnabled = false);
+        widget.runtime.notifications.show(
+          title: '2FA disabled',
+          message: 'Sign-in now uses password only.',
+          icon: Icons.lock_open_outlined,
+        );
+      } catch (err) {
+        widget.runtime.notifications.show(
+          title: 'Could not disable 2FA',
+          message: '$err',
+          icon: Icons.error_outline,
+        );
+      }
+    }
+    pwCtrl.dispose();
+  }
+
+  Future<void> _showSessionsDialog() async {
+    final client = widget.runtime.connection.client;
+    if (client == null) return;
+    try {
+      var sessions = await client.fetchSessions();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setDlg) => AlertDialog(
+            title: const Text('Signed-in devices'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 360),
+              child: sessions.isEmpty
+                  ? const Text('No active device sessions.')
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: sessions.length,
+                      itemBuilder: (context, index) {
+                        final s = sessions[index];
+                        final id = '${s['id'] ?? ''}';
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${s['device_name'] ?? 'Harrbor'}'),
+                          subtitle: Text(
+                            'Last active: ${'${s['last_used_at'] ?? ''}'.split('T').first}',
+                          ),
+                          trailing: TextButton(
+                            onPressed: () async {
+                              await client.revokeSession(id);
+                              sessions = await client.fetchSessions();
+                              setDlg(() {});
+                            },
+                            child: const Text('Revoke'),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (err) {
+      widget.runtime.notifications.show(
+        title: 'Could not load devices',
+        message: '$err',
+        icon: Icons.error_outline,
+      );
     }
   }
 
@@ -671,6 +914,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (widget.runtime.connection.isConnected)
+              OutlinedButton(
+                onPressed: _signOut,
+                child: const Text('Sign out'),
+              )
+            else if (widget.onOpenSignIn != null)
+              FilledButton(
+                onPressed: widget.onOpenSignIn,
+                child: const Text('Sign in'),
+              ),
+          ],
+        ),
         const SizedBox(height: 12),
         _MeterCard(
           label: 'Google Drive',
@@ -805,6 +1065,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _sectionTitle('LOOK & APPEARANCE', t),
         HarrborGroupedCard(
           children: [
+            if (widget.onOpenCustomise != null)
+              _SettingsRow(
+                icon: Icons.tune_outlined,
+                highlightedIcon: true,
+                title: 'Customise home screen',
+                subtitle:
+                    'Drag the greeting, edit the dial, adjust glass and themes.',
+                trailing: FilledButton(
+                  key: const ValueKey('open_customise_canvas'),
+                  onPressed: widget.onOpenCustomise,
+                  child: const Text('Open'),
+                ),
+              ),
             _SettingsRow(
               icon: Icons.wallpaper_outlined,
               title: 'Wallpapers',
@@ -1172,9 +1445,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionTitle('STORAGE & SYNC', t),
+        _sectionTitle('SECURITY & SYNC', t),
         HarrborGroupedCard(
           children: [
+            _SettingsRow(
+              icon: Icons.lock_outline,
+              highlightedIcon: widget.runtime.connection.isConnected,
+              title: 'Sign-in & 2FA',
+              subtitle: widget.runtime.connection.isConnected
+                  ? (_totpEnabled == true
+                      ? 'Password + 6-digit 2FA active.'
+                      : (_passwordSet == false
+                          ? 'Create a password for new device sign-ins.'
+                          : 'Password active. 2FA is optional.'))
+                  : 'Sign in with password and optional 2FA code.',
+              trailing: Wrap(
+                spacing: 8,
+                children: [
+                  if (widget.runtime.connection.isConnected)
+                    OutlinedButton(
+                      onPressed: _showSessionsDialog,
+                      child: const Text('Devices'),
+                    ),
+                  if (widget.onOpenSignIn != null)
+                    FilledButton(
+                      key: const ValueKey('open_signin_screen'),
+                      onPressed: widget.onOpenSignIn,
+                      child: Text(
+                        widget.runtime.connection.isConnected
+                            ? 'Switch / Setup'
+                            : 'Sign in',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (widget.runtime.connection.isConnected)
+              _SettingsRow(
+                icon: Icons.security_outlined,
+                title: 'Two-factor authentication (2FA)',
+                subtitle: 'Require a 6-digit authenticator code on new devices.',
+                trailing: Switch(
+                  value: _totpEnabled == true,
+                  onChanged: (v) => _toggleTwoFactor(v),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(

@@ -44,6 +44,7 @@ class HarrborHalfDial extends StatefulWidget {
     required this.onSelect,
     this.dockButtonSize = 74,
     this.bottomOffset = 29,
+    this.dockOpacity = 0.72,
   });
 
   final List<HarrborHalfDialItem> innerItems;
@@ -53,6 +54,7 @@ class HarrborHalfDial extends StatefulWidget {
   final ValueChanged<String> onSelect;
   final double dockButtonSize;
   final double bottomOffset;
+  final double dockOpacity;
 
   @override
   State<HarrborHalfDial> createState() => _HarrborHalfDialState();
@@ -297,7 +299,9 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                   curve: Curves.easeOut,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: t.dockButton,
+                      color: const Color(0xFF0C0C10).withAlpha(
+                        (widget.dockOpacity.clamp(0.45, 1.0) * 255).round(),
+                      ),
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: widget.isOpen

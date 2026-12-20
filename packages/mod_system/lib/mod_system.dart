@@ -67,6 +67,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
   SystemTelemetrySnapshot? _liveStats;
   List<UmbrelReleaseEntry>? _liveReleases;
   List<HarrborConsoleLogEntry>? _liveLogs;
+  final List<double> _cpuHistory = [];
   bool _loading = false;
 
   @override
@@ -156,6 +157,8 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
       if (!mounted) return;
       setState(() {
         _liveStats = liveStats;
+        _cpuHistory.add(liveStats.cpuPercent);
+        if (_cpuHistory.length > 24) _cpuHistory.removeAt(0);
         _liveReleases = liveReleases;
         _liveLogs = liveLogs;
         _loading = false;
@@ -186,17 +189,19 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'System overview',
+                  'Live Usage',
                   style: TextStyle(
-                    color: t.textPrimary,
-                    fontSize: 22,
+                    color: t.textHeading,
+                    fontSize: 30,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: -0.9,
+                    height: 1.0,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
-                  '${stats.hostName} · Uptime ${stats.uptimeLabel}',
-                  style: TextStyle(color: t.textMuted, fontSize: 13),
+                  'System overview · ${stats.hostName} · Uptime ${stats.uptimeLabel}',
+                  style: TextStyle(color: t.textMuted, fontSize: 12.5),
                 ),
               ],
             ),
@@ -235,41 +240,43 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
             const gap = 14.0;
             final width = (constraints.maxWidth - gap * (cols - 1)) / cols;
             final cards = [
-              HarrborMetricGaugeCard(
+              _LiveUsageCard(
                 title: 'CPU',
                 value: '${stats.cpuPercent.toStringAsFixed(0)}%',
                 subtitle: 'Load average (1m)',
-                progress: stats.cpuPercent / 100.0,
-                icon: Icons.speed_outlined,
+                progress: (stats.cpuPercent / 100.0).clamp(0.0, 1.0),
+                sparkline: _cpuHistory.length >= 2
+                    ? _cpuHistory
+                    : [
+                        (stats.cpuPercent - 3).clamp(0.0, 100.0),
+                        (stats.cpuPercent + 2).clamp(0.0, 100.0),
+                        (stats.cpuPercent - 1).clamp(0.0, 100.0),
+                        stats.cpuPercent,
+                      ],
               ),
-              HarrborMetricGaugeCard(
+              _LiveUsageCard(
                 title: 'Memory',
                 value: '${stats.memoryUsedGb.toStringAsFixed(1)} GB',
                 subtitle: 'of ${stats.memoryTotalGb.toStringAsFixed(1)} GB RAM',
                 progress: stats.memoryTotalGb == 0
                     ? 0
-                    : stats.memoryUsedGb / stats.memoryTotalGb,
-                icon: Icons.memory_outlined,
+                    : (stats.memoryUsedGb / stats.memoryTotalGb).clamp(0.0, 1.0),
               ),
-              HarrborMetricGaugeCard(
+              _LiveUsageCard(
                 title: 'VPS SSD',
                 value: '${stats.vpsDiskUsedGb.toStringAsFixed(0)} GB',
                 subtitle: 'of ${stats.vpsDiskTotalGb.toStringAsFixed(0)} GB',
                 progress: stats.vpsDiskTotalGb == 0
                     ? 0
-                    : stats.vpsDiskUsedGb / stats.vpsDiskTotalGb,
-                icon: Icons.storage_outlined,
-                secondaryLine: 'Databases, Redis, and VFS cache',
+                    : (stats.vpsDiskUsedGb / stats.vpsDiskTotalGb).clamp(0.0, 1.0),
               ),
-              HarrborMetricGaugeCard(
+              _LiveUsageCard(
                 title: 'Google Drive',
                 value: '${stats.driveUsedTb.toStringAsFixed(2)} TB',
                 subtitle: 'of ${stats.driveTotalTb.toStringAsFixed(1)} TB',
                 progress: stats.driveTotalTb == 0
                     ? 0
-                    : stats.driveUsedTb / stats.driveTotalTb,
-                icon: Icons.cloud_outlined,
-                secondaryLine: 'Encrypted vault originals & docs',
+                    : (stats.driveUsedTb / stats.driveTotalTb).clamp(0.0, 1.0),
               ),
             ];
             return Wrap(
@@ -280,6 +287,63 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               ],
             );
           },
+        ),
+        SizedBox(height: t.spaceMd),
+        HarrborGroupedCard(
+          children: [
+            for (final (name, pct, icon) in [
+              ('harrbor-api', (stats.cpuPercent * 0.42).clamp(0.1, 100.0), Icons.api_outlined),
+              ('Team Nextcloud', (stats.cpuPercent * 0.25).clamp(0.08, 100.0), Icons.cloud_outlined),
+              ('Cloudflare Tunnel', 0.24, Icons.shield_outlined),
+              ('rclone Drive Vault', 0.16, Icons.folder_outlined),
+              ('Hetzner Backup Cron', 0.04, Icons.backup_outlined),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+                child: Row(
+                  children: [
+                    HarrborIconTile(icon: icon),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: TextStyle(
+                          color: t.textTitle,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 96,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: (pct / 100.0).clamp(0.02, 1.0),
+                          minHeight: 4,
+                          backgroundColor: const Color(0x14FFFFFF),
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(t.brandLightest),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 52,
+                      child: Text(
+                        '${pct.toStringAsFixed(2)}%',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          color: t.textLabel,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ),
         SizedBox(height: t.spaceLg),
         HarrborLogConsole(
@@ -369,4 +433,125 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
       ],
     );
   }
+}
+
+class _LiveUsageCard extends StatelessWidget {
+  const _LiveUsageCard({
+    required this.title,
+    required this.value,
+    required this.subtitle,
+    required this.progress,
+    this.sparkline,
+  });
+
+  final String title;
+  final String value;
+  final String subtitle;
+  final double progress;
+  final List<double>? sparkline;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    return HarrborEdgeCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: t.textLabel,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.1,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ),
+              if (sparkline != null && sparkline!.length >= 2)
+                SizedBox(
+                  width: 64,
+                  height: 24,
+                  child: CustomPaint(
+                    painter: _SparklinePainter(
+                      values: sparkline!,
+                      color: t.brandLightest,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: t.textMuted, fontSize: 11.5),
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: progress.clamp(0.0, 1.0),
+              minHeight: 4,
+              backgroundColor: const Color(0x14FFFFFF),
+              valueColor: AlwaysStoppedAnimation<Color>(t.brandLightest),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SparklinePainter extends CustomPainter {
+  const _SparklinePainter({required this.values, required this.color});
+
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+    final maxVal = values.reduce((a, b) => a > b ? a : b).clamp(10.0, 100.0);
+    final path = Path();
+    for (var i = 0; i < values.length; i++) {
+      final x = (i / (values.length - 1)) * size.width;
+      final y = size.height - ((values[i] / maxVal).clamp(0.0, 1.0) * size.height);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparklinePainter old) =>
+      old.values != values || old.color != color;
 }

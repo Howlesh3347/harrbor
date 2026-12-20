@@ -11,6 +11,7 @@ import 'package:mod_portfolio/mod_portfolio.dart';
 import 'package:mod_system/mod_system.dart';
 
 import 'services/platform_updater.dart';
+import 'services/session_store.dart';
 import 'services/wallpaper_manager.dart';
 import 'version.dart';
 
@@ -27,6 +28,7 @@ class HarrborRuntime {
     required this.notifications,
     required this.defaultDeviceKind,
     this.persistence,
+    this.sessionPersistence,
   }) {
     if (persistence != null) {
       settings.addListener(_schedulePersist);
@@ -43,6 +45,7 @@ class HarrborRuntime {
   final HarrborNotificationController notifications;
   final DeviceKind defaultDeviceKind;
   final SettingsPersistence? persistence;
+  final SessionPersistence? sessionPersistence;
   Timer? _persistTimer;
 
   void _schedulePersist() {
@@ -65,6 +68,22 @@ class HarrborRuntime {
         connection.updateConfig(HarrborServerConfig(baseUrl: savedUrl));
       } catch (_) {
         // Fall back silently to defaults if local file is missing or unreadable.
+      }
+    }
+    final sp = sessionPersistence;
+    if (sp != null) {
+      try {
+        final saved = await sp.load();
+        if (saved != null && saved.apiToken.isNotEmpty) {
+          connection.updateConfig(saved);
+          unawaited(
+            HarrborApiClient(config: saved).checkHealth().then((health) {
+              connection.setHealth(health);
+            }),
+          );
+        }
+      } catch (_) {
+        // Keep local-first state quietly on load error.
       }
     }
     await wallpapers.initFromCache();
@@ -122,6 +141,7 @@ SettingsPersistence? defaultSettingsPersistence() {
 HarrborRuntime bootstrapHarrbor({
   DeviceKind? deviceKind,
   SettingsPersistence? persistence,
+  SessionPersistence? sessionPersistence,
   HarrborUpdateController? updater,
 }) {
   final kind = deviceKind ?? detectDeviceKind();
@@ -162,5 +182,6 @@ HarrborRuntime bootstrapHarrbor({
     notifications: notifications,
     defaultDeviceKind: kind,
     persistence: persistence,
+    sessionPersistence: sessionPersistence,
   );
 }

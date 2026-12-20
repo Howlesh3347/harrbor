@@ -26,6 +26,13 @@ class MainActivity : FlutterActivity() {
                     result.success(dir.absolutePath)
                 }
 
+                "getPrivateDir" -> {
+                    if (!filesDir.exists()) {
+                        filesDir.mkdirs()
+                    }
+                    result.success(filesDir.absolutePath)
+                }
+
                 "installApk" -> {
                     val apkPath = call.argument<String>("path")
                     if (apkPath.isNullOrBlank()) {

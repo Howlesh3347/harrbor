@@ -1,18 +1,24 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'bootstrap.dart';
+import 'features/auth/sign_in_screen.dart';
+import 'features/customise/customise_screen.dart';
 import 'features/hub/hub_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'services/app_launcher.dart';
+import 'services/session_store.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final runtime = bootstrapHarrbor(
     persistence: defaultSettingsPersistence(),
+    sessionPersistence: SessionPersistence(),
   );
   runtime.loadPersistedSettings();
   runtime.updater.checkForUpdates(silent: true);
@@ -55,7 +61,7 @@ class HarrborApp extends StatelessWidget {
   }
 }
 
-enum _OverlayMode { none, settings, module }
+enum _OverlayMode { none, settings, module, customise, signIn }
 
 class HarrborShell extends StatefulWidget {
   const HarrborShell({
@@ -132,6 +138,33 @@ class _HarrborShellState extends State<HarrborShell> {
       _dialOpen = false;
       _overlay = _OverlayMode.settings;
     });
+  }
+
+  void _openCustomise() {
+    setState(() {
+      _dialOpen = false;
+      _overlay = _OverlayMode.customise;
+    });
+  }
+
+  void _openSignIn() {
+    setState(() {
+      _dialOpen = false;
+      _overlay = _OverlayMode.signIn;
+    });
+  }
+
+  List<String> _hiddenIdsFor(SettingsStore settings, DeviceKind device) {
+    final raw = settings.resolve<String>(
+      HarrborSettingKeys.hubHiddenItems,
+      device: device,
+      fallback: '[]',
+    );
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) return decoded.map((e) => '$e').toList();
+    } catch (_) {}
+    return const [];
   }
 
   void _previewBootAnimation() {
@@ -240,6 +273,29 @@ class _HarrborShellState extends State<HarrborShell> {
                 fallback: HarrborSettingKeys.defaultLauncherLayout,
               ),
             );
+            final greetingOffset = settings.resolve<double>(
+              HarrborSettingKeys.hubGreetingOffset,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultGreetingOffset,
+            );
+            final dockScale = settings.resolve<double>(
+              HarrborSettingKeys.hubDockScale,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultDockScale,
+            );
+            final dockOpacity = settings.resolve<double>(
+              HarrborSettingKeys.hubDockOpacity,
+              device: _previewDevice,
+              fallback: HarrborSettingKeys.defaultDockOpacity,
+            );
+            final hidden = _hiddenIdsFor(settings, _previewDevice);
+            final visibleModules = registry
+                .enabledModulesFor(_previewDevice)
+                .where((m) => m.isCoreProtected || !hidden.contains(m.id))
+                .toList(growable: false);
+            final visibleCustomApps = widget.runtime.installedApps.dialApps
+                .where((a) => !hidden.contains('app:${a.id}'))
+                .toList(growable: false);
 
             final targetDevice = _applyAsDeviceOverride ? _previewDevice : null;
             final activeModule =
@@ -276,8 +332,8 @@ class _HarrborShellState extends State<HarrborShell> {
                 children: [
                   // Home screen always sits on the full-bleed wallpaper underneath.
                   HubScreen(
-                    modules: registry.enabledModulesFor(_previewDevice),
-                    customApps: widget.runtime.installedApps.dialApps,
+                    modules: visibleModules,
+                    customApps: visibleCustomApps,
                     deviceKind: _previewDevice,
                     displayName: displayName,
                     greetingMode: greetingMode,
@@ -289,11 +345,16 @@ class _HarrborShellState extends State<HarrborShell> {
                     isDialOpen: _dialOpen,
                     showOfflinePill: showOfflinePill,
                     hasUpdateBadge: widget.runtime.updater.hasUpdate,
+                    greetingOffset: greetingOffset,
+                    dockScale: dockScale,
+                    dockOpacity: dockOpacity,
                     onToggleDial: () => setState(() => _dialOpen = !_dialOpen),
                     onOpenModule: _openModule,
                     onOpenCustomApp: _openCustomApp,
                     onOpenSettings: _openSettings,
-                    onRetryConnection: _openSettings,
+                    onRetryConnection: _openSignIn,
+                    onOpenCustomise: _openCustomise,
+                    onNextWallpaper: widget.runtime.wallpapers.nextWallpaper,
                   ),
 
                   // Windowed modules layered cleanly over the wallpaper.
@@ -410,6 +471,31 @@ class _HarrborShellState extends State<HarrborShell> {
                         ),
                         onPreviewBootAnimation: _previewBootAnimation,
                         onLaunchApp: _openCustomApp,
+                        onOpenCustomise: _openCustomise,
+                        onOpenSignIn: _openSignIn,
+                      ),
+                    ),
+
+                  // Live drag-and-drop Customise canvas.
+                  if (_overlay == _OverlayMode.customise)
+                    Positioned.fill(
+                      child: CustomiseScreen(
+                        runtime: widget.runtime,
+                        initialDevice: _previewDevice,
+                        onClose: _returnToHub,
+                        onPreviewBoot: _previewBootAnimation,
+                      ),
+                    ),
+
+                  // Umbrel password + optional 2FA Sign-in overlay.
+                  if (_overlay == _OverlayMode.signIn)
+                    Positioned.fill(
+                      child: SignInScreen(
+                        runtime: widget.runtime,
+                        brandMarkId: brandMarkId,
+                        wallpaperId: wallpaperId,
+                        onSignedIn: _returnToHub,
+                        onContinueOffline: _returnToHub,
                       ),
                     ),
 

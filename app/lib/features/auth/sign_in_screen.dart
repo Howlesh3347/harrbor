@@ -1,0 +1,551 @@
+import 'dart:ui';
+
+import 'package:flutter/services.dart';
+import 'package:harrbor_core/harrbor_core.dart';
+import 'package:harrbor_design/harrbor_design.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../bootstrap.dart';
+
+enum _SignInMode { checking, setup, password, twoFactor }
+
+/// Umbrel-styled sign-in overlay (`01-login-2fa.jpg`) supporting initial password
+/// creation, password login, and optional 6-digit TOTP two-factor authentication.
+class SignInScreen extends StatefulWidget {
+  const SignInScreen({
+    super.key,
+    required this.runtime,
+    required this.brandMarkId,
+    required this.wallpaperId,
+    required this.onSignedIn,
+    required this.onContinueOffline,
+    this.initialForceTwoFactor = false,
+  });
+
+  final HarrborRuntime runtime;
+  final String brandMarkId;
+  final String wallpaperId;
+  final VoidCallback onSignedIn;
+  final VoidCallback onContinueOffline;
+  final bool initialForceTwoFactor;
+
+  @override
+  State<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends State<SignInScreen> {
+  _SignInMode _mode = _SignInMode.checking;
+  late final TextEditingController _urlController;
+  late final TextEditingController _passwordController;
+  late final TextEditingController _bootstrapTokenController;
+  late final List<TextEditingController> _otpControllers;
+  late final List<FocusNode> _otpFocusNodes;
+  bool _showServerField = false;
+  bool _busy = false;
+  String? _error;
+  String _challengeId = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _urlController = TextEditingController(
+      text: widget.runtime.connection.config.normalizedBaseUrl,
+    );
+    _passwordController = TextEditingController();
+    _bootstrapTokenController = TextEditingController(
+      text: widget.runtime.connection.config.apiToken,
+    );
+    _otpControllers = List.generate(6, (_) => TextEditingController());
+    _otpFocusNodes = List.generate(6, (_) => FocusNode());
+
+    if (widget.initialForceTwoFactor) {
+      _mode = _SignInMode.twoFactor;
+    } else {
+      _checkServerAuthStatus();
+    }
+  }
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _passwordController.dispose();
+    _bootstrapTokenController.dispose();
+    for (final c in _otpControllers) {
+      c.dispose();
+    }
+    for (final n in _otpFocusNodes) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  String get _deviceName =>
+      widget.runtime.defaultDeviceKind == DeviceKind.android
+          ? 'Harrbor Android'
+          : 'Harrbor Windows';
+
+  Future<void> _checkServerAuthStatus() async {
+    setState(() {
+      _mode = _SignInMode.checking;
+      _error = null;
+    });
+    final client = HarrborApiClient(
+      config: HarrborServerConfig(baseUrl: _urlController.text.trim()),
+    );
+    try {
+      final status = await client.fetchAuthStatus();
+      if (!mounted) return;
+      final passwordSet = status['password_set'] == true;
+      setState(() {
+        _mode = passwordSet ? _SignInMode.password : _SignInMode.setup;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _mode = _SignInMode.password;
+        _error = 'Could not reach server. You can retry or continue offline.';
+      });
+    }
+  }
+
+  Future<void> _finishAuth(String token) async {
+    final config = HarrborServerConfig(
+      baseUrl: _urlController.text.trim(),
+      apiToken: token,
+    );
+    await widget.runtime.sessionPersistence?.save(config);
+    widget.runtime.settings.setShared<String>(
+      HarrborSettingKeys.syncServerUrl,
+      config.normalizedBaseUrl,
+    );
+    final client = HarrborApiClient(config: config);
+    final health = await client.checkHealth();
+    widget.runtime.connection.updateConfig(config, health: health);
+    if (health.ok) {
+      client.pullSettingsInto(widget.runtime.settings).catchError((_) {});
+      widget.runtime.wallpapers.syncFromServer();
+    }
+    if (!mounted) return;
+    widget.runtime.notifications.show(
+      title: 'Signed in',
+      message: 'Connected to ${config.normalizedBaseUrl}.',
+      icon: Icons.verified_user_outlined,
+    );
+    widget.onSignedIn();
+  }
+
+  Future<void> _submitSetup() async {
+    final pw = _passwordController.text;
+    final boot = _bootstrapTokenController.text.trim();
+    if (pw.length < 8) {
+      setState(() => _error = 'Choose a password of at least 8 characters.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final client = HarrborApiClient(
+        config: HarrborServerConfig(
+          baseUrl: _urlController.text.trim(),
+          apiToken: boot,
+        ),
+      );
+      final res = await client.setupPassword(
+        password: pw,
+        bootstrapToken: boot,
+        deviceName: _deviceName,
+      );
+      await _finishAuth('${res['token']}');
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = err.toString().replaceFirst('HttpException: ', '');
+      });
+    }
+  }
+
+  Future<void> _submitPassword() async {
+    final pw = _passwordController.text;
+    if (pw.isEmpty) {
+      setState(() => _error = 'Enter your password.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final client = HarrborApiClient(
+        config: HarrborServerConfig(baseUrl: _urlController.text.trim()),
+      );
+      final res = await client.loginWithPassword(
+        password: pw,
+        deviceName: _deviceName,
+      );
+      if (res['requires_2fa'] == true) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _challengeId = '${res['challenge_id'] ?? ''}';
+          _mode = _SignInMode.twoFactor;
+        });
+        _otpFocusNodes.first.requestFocus();
+        return;
+      }
+      await _finishAuth('${res['token']}');
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = err.toString().replaceFirst('HttpException: ', '');
+      });
+    }
+  }
+
+  Future<void> _submitOtp() async {
+    final code = _otpControllers.map((c) => c.text.trim()).join();
+    if (code.length != 6) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final client = HarrborApiClient(
+        config: HarrborServerConfig(baseUrl: _urlController.text.trim()),
+      );
+      final res = await client.verifyTwoFactor(
+        challengeId: _challengeId,
+        code: code,
+      );
+      await _finishAuth('${res['token']}');
+    } catch (err) {
+      if (!mounted) return;
+      for (final c in _otpControllers) {
+        c.clear();
+      }
+      _otpFocusNodes.first.requestFocus();
+      setState(() {
+        _busy = false;
+        _error = err.toString().replaceFirst('HttpException: ', '');
+      });
+    }
+  }
+
+  void _onOtpChanged(int index, String value) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 1) {
+      // Handle full 6-digit paste.
+      for (var i = 0; i < 6; i++) {
+        _otpControllers[i].text = i < digits.length ? digits[i] : '';
+      }
+      if (digits.length >= 6) {
+        _submitOtp();
+      } else {
+        _otpFocusNodes[digits.length].requestFocus();
+      }
+      return;
+    }
+    if (digits.length == 1 && index < 5) {
+      _otpFocusNodes[index + 1].requestFocus();
+    }
+    if (_otpControllers.every((c) => c.text.length == 1)) {
+      _submitOtp();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    final photoFile = widget.runtime.wallpapers.activePhotoFile;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        HarrborWallpaperBackdrop(
+          wallpaperId: widget.wallpaperId,
+          photoFile: photoFile,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            child: const ColoredBox(color: Color(0x9E06070A)),
+          ),
+        ),
+        SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HarrborBrandMark(
+                      markId: widget.brandMarkId,
+                      size: 46,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      switch (_mode) {
+                        _SignInMode.checking => 'Connecting',
+                        _SignInMode.setup => 'Create password',
+                        _SignInMode.password => 'Welcome back',
+                        _SignInMode.twoFactor => 'Authenticate',
+                      },
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 34,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.9,
+                        height: 1.05,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      switch (_mode) {
+                        _SignInMode.checking => 'Checking sign-in status...',
+                        _SignInMode.setup =>
+                          'Set a password for signing in on new devices. You can add 2FA afterwards.',
+                        _SignInMode.password =>
+                          'Enter your password to sign in to Harrbor',
+                        _SignInMode.twoFactor =>
+                          'Enter the 2FA code displayed in your authenticator app',
+                      },
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: t.textSecondary,
+                        fontSize: 13.5,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    if (_mode == _SignInMode.checking)
+                      const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: CircularProgressIndicator(),
+                      )
+                    else if (_mode == _SignInMode.twoFactor)
+                      _buildOtpBoxes(t)
+                    else
+                      _buildPasswordForm(t),
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: t.statusError, fontSize: 12.5),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (_mode == _SignInMode.twoFactor)
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() {
+                                      _mode = _SignInMode.password;
+                                      _error = null;
+                                    }),
+                            child: const Text('Back'),
+                          )
+                        else
+                          TextButton(
+                            onPressed: () => setState(
+                              () => _showServerField = !_showServerField,
+                            ),
+                            child: Text(
+                              _showServerField ? 'Hide server' : 'Server URL',
+                              style: TextStyle(color: t.textLabel, fontSize: 12),
+                            ),
+                          ),
+                        const SizedBox(width: 12),
+                        TextButton(
+                          key: const ValueKey('continue_offline_btn'),
+                          onPressed: widget.onContinueOffline,
+                          child: Text(
+                            'Continue offline',
+                            style: TextStyle(color: t.textLabel, fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPasswordForm(HarrborThemeTokens t) {
+    final isSetup = _mode == _SignInMode.setup;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_showServerField || isSetup) ...[
+          _PillInput(
+            controller: _urlController,
+            hintText: 'https://api.harrbor.com',
+            obscure: false,
+            onSubmitted: (_) => _checkServerAuthStatus(),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (isSetup) ...[
+          _PillInput(
+            key: const ValueKey('signin_bootstrap_token'),
+            controller: _bootstrapTokenController,
+            hintText: 'One-time server setup token',
+            obscure: true,
+          ),
+          const SizedBox(height: 10),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: _PillInput(
+                key: const ValueKey('signin_password_field'),
+                controller: _passwordController,
+                hintText: isSetup ? 'New password (min 8 chars)' : 'Password',
+                obscure: true,
+                onSubmitted: (_) => isSetup ? _submitSetup() : _submitPassword(),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Material(
+              color: Colors.white,
+              shape: const CircleBorder(),
+              child: InkWell(
+                key: const ValueKey('signin_submit_btn'),
+                customBorder: const CircleBorder(),
+                onTap: _busy
+                    ? null
+                    : (isSetup ? _submitSetup : _submitPassword),
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: _busy
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.black,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.arrow_forward_rounded,
+                          color: Colors.black,
+                          size: 22,
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOtpBoxes(HarrborThemeTokens t) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (var i = 0; i < 6; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          SizedBox(
+            width: 46,
+            height: 58,
+            child: TextField(
+              key: ValueKey('otp_box_$i'),
+              controller: _otpControllers[i],
+              focusNode: _otpFocusNodes[i],
+              textAlign: TextAlign.center,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 6,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+              decoration: InputDecoration(
+                counterText: '',
+                filled: true,
+                fillColor: const Color(0x1FFFFFFF),
+                contentPadding: EdgeInsets.zero,
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0x28FFFFFF),
+                    width: 1,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(
+                    color: t.brandLightest,
+                    width: 1.8,
+                  ),
+                ),
+              ),
+              onChanged: (v) => _onOtpChanged(i, v),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _PillInput extends StatelessWidget {
+  const _PillInput({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    required this.obscure,
+    this.onSubmitted,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final bool obscure;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      onSubmitted: onSubmitted,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 14.5,
+        letterSpacing: -0.2,
+      ),
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: const TextStyle(color: Color(0x80FFFFFF), fontSize: 14),
+        filled: true,
+        fillColor: const Color(0x1AFFFFFF),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(999),
+          borderSide: const BorderSide(color: Color(0x26FFFFFF), width: 0.9),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(999),
+          borderSide: const BorderSide(color: Color(0x99FFFFFF), width: 1.2),
+        ),
+      ),
+    );
+  }
+}
