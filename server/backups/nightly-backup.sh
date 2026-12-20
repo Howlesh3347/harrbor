@@ -19,7 +19,7 @@ set +a
 SSH_KEY="${HETZNER_SSH_KEY:-/home/ubuntu/.ssh/hetzner_backup_ed25519}"
 SFTP_OPT=()
 if [[ -f "$SSH_KEY" ]]; then
-  SFTP_OPT=(-o "sftp.command=ssh -p 23 -i ${SSH_KEY} -o StrictHostKeyChecking=accept-new -s %s sftp")
+  SFTP_OPT=(-o "sftp.args=-i ${SSH_KEY} -o StrictHostKeyChecking=accept-new")
 fi
 
 STAGE_DIR="$(mktemp -d /tmp/harrbor-backup.XXXXXX)"
@@ -29,7 +29,7 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 if [[ -f /opt/harrbor/harrbor-api/data/harrbor.db ]]; then
   python3 - <<'PY' "$STAGE_DIR/harrbor.db"
 import sqlite3, sys
-src = sqlite3.connect("/opt/harrbor/harrbor-api/data/harrbor.db")
+src = sqlite3.connect("file:/opt/harrbor/harrbor-api/data/harrbor.db?mode=ro", uri=True)
 dst = sqlite3.connect(sys.argv[1])
 src.backup(dst)
 dst.close()
