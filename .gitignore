@@ -29,6 +29,7 @@ desktop.ini
 *.msix
 *.jks
 *.keystore
+*.p12
 key.properties
 local.properties
 google-services.json

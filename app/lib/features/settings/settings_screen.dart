@@ -259,7 +259,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _buildStorageAndSyncSection(t),
       ],
       if (_showSection(_SettingsSection.health) &&
-          _matches('health diagnostics check status system core')) ...[
+          _matches(
+            'health diagnostics check status system core update updates version release install',
+          )) ...[
         SizedBox(height: t.spaceLg),
         _buildHealthSection(t, registry),
       ],
@@ -841,6 +843,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const HarrborSectionHeader(title: 'System & Health'),
+        ListenableBuilder(
+          listenable: widget.runtime.updater,
+          builder: (context, _) => _buildAppUpdatesCard(t),
+        ),
+        SizedBox(height: t.spaceMd),
         HarrborWindowFrame(
           title: 'Module diagnostics',
           subtitle: 'Runs lightweight self-checks for each installed module.',
@@ -883,6 +890,102 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _buildAppUpdatesCard(HarrborThemeTokens t) {
+    final updater = widget.runtime.updater;
+    final busy = updater.status == HarrborUpdateStatus.checking ||
+        updater.status == HarrborUpdateStatus.downloading ||
+        updater.status == HarrborUpdateStatus.installing;
+    final (badgeLabel, badgeTone) = switch (updater.status) {
+      HarrborUpdateStatus.checking => ('Checking...', HarrborBadgeTone.neutral),
+      HarrborUpdateStatus.upToDate => ('Up to date', HarrborBadgeTone.healthy),
+      HarrborUpdateStatus.available => (
+          'v${updater.availableRelease?.version ?? ''} available',
+          HarrborBadgeTone.warning,
+        ),
+      HarrborUpdateStatus.downloading => (
+          'Downloading',
+          HarrborBadgeTone.neutral,
+        ),
+      HarrborUpdateStatus.installing => (
+          'Installing',
+          HarrborBadgeTone.neutral,
+        ),
+      HarrborUpdateStatus.readyToInstall => (
+          'Ready',
+          HarrborBadgeTone.healthy,
+        ),
+      HarrborUpdateStatus.error => ('Update error', HarrborBadgeTone.error),
+      HarrborUpdateStatus.idle => (
+          'v${updater.currentVersion}',
+          HarrborBadgeTone.neutral,
+        ),
+    };
+
+    return HarrborWindowFrame(
+      title: 'App updates',
+      subtitle: 'Current version: v${updater.currentVersion} · Checks GitHub Releases only.',
+      trailing: HarrborStatusBadge(label: badgeLabel, tone: badgeTone),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('check_app_updates'),
+                onPressed: busy ? null : () => updater.checkForUpdates(),
+                icon: const Icon(Icons.refresh, size: 17),
+                label: Text(
+                  updater.status == HarrborUpdateStatus.checking
+                      ? 'Checking...'
+                      : 'Check for updates',
+                ),
+              ),
+              if (updater.hasUpdate)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('install_app_update'),
+                  onPressed:
+                      busy ? null : () => updater.installAvailableUpdate(),
+                  icon: const Icon(Icons.system_update_alt, size: 17),
+                  label: Text(
+                    'Download & install v${updater.availableRelease!.version}',
+                  ),
+                ),
+            ],
+          ),
+          if (updater.status == HarrborUpdateStatus.downloading ||
+              updater.status == HarrborUpdateStatus.installing) ...[
+            const SizedBox(height: 10),
+            LinearProgressIndicator(value: updater.progress),
+          ],
+          if (updater.statusMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              updater.statusMessage!,
+              style: TextStyle(color: t.textSecondary, fontSize: 12),
+            ),
+          ],
+          if (updater.errorMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              updater.errorMessage!,
+              style: TextStyle(color: t.statusError, fontSize: 12),
+            ),
+          ],
+          if (updater.hasUpdate &&
+              updater.availableRelease!.releaseNotes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              updater.availableRelease!.releaseNotes.split('\n').take(4).join('\n'),
+              style: TextStyle(color: t.textMuted, fontSize: 11.5),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

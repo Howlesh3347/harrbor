@@ -11,6 +11,7 @@ void main() {
     persistence: defaultSettingsPersistence(),
   );
   runtime.loadPersistedSettings();
+  runtime.updater.checkForUpdates(silent: true);
   runApp(HarrborApp(runtime: runtime));
 }
 
@@ -105,7 +106,10 @@ class _HarrborShellState extends State<HarrborShell> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.runtime.registry,
+      listenable: Listenable.merge([
+        widget.runtime.registry,
+        widget.runtime.updater,
+      ]),
       builder: (context, _) {
         final t = HarrborTheme.tokensOf(context);
         final registry = widget.runtime.registry;
@@ -286,16 +290,22 @@ class _HarrborShellState extends State<HarrborShell> {
                           padding: EdgeInsets.symmetric(vertical: t.spaceMd),
                           child: Icon(Icons.anchor, color: t.accent, size: 28),
                         ),
-                        destinations: const [
-                          NavigationRailDestination(
+                        destinations: [
+                          const NavigationRailDestination(
                             icon: Icon(Icons.grid_view_outlined),
                             selectedIcon: Icon(Icons.grid_view),
                             label: Text('Hub'),
                           ),
                           NavigationRailDestination(
-                            icon: Icon(Icons.settings_outlined),
-                            selectedIcon: Icon(Icons.settings),
-                            label: Text('Settings'),
+                            icon: Badge(
+                              isLabelVisible: widget.runtime.updater.hasUpdate,
+                              child: const Icon(Icons.settings_outlined),
+                            ),
+                            selectedIcon: Badge(
+                              isLabelVisible: widget.runtime.updater.hasUpdate,
+                              child: const Icon(Icons.settings),
+                            ),
+                            label: const Text('Settings'),
                           ),
                         ],
                       ),
@@ -316,15 +326,21 @@ class _HarrborShellState extends State<HarrborShell> {
                       _activeModuleId = null;
                     });
                   },
-                  destinations: const [
-                    NavigationDestination(
+                  destinations: [
+                    const NavigationDestination(
                       icon: Icon(Icons.grid_view_outlined),
                       selectedIcon: Icon(Icons.grid_view),
                       label: 'Hub',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.settings_outlined),
-                      selectedIcon: Icon(Icons.settings),
+                      icon: Badge(
+                        isLabelVisible: widget.runtime.updater.hasUpdate,
+                        child: const Icon(Icons.settings_outlined),
+                      ),
+                      selectedIcon: Badge(
+                        isLabelVisible: widget.runtime.updater.hasUpdate,
+                        child: const Icon(Icons.settings),
+                      ),
                       label: 'Settings',
                     ),
                   ],

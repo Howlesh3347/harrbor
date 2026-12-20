@@ -365,4 +365,83 @@ void main() {
       expect(health.version, '0.3.0');
     });
   });
+
+  group('HarrborUpdateController', () {
+    test('compareSemVer handles prefixes and build metadata', () {
+      expect(compareSemVer('v0.2.1', '0.2.0'), greaterThan(0));
+      expect(compareSemVer('0.10.0', '0.2.9'), greaterThan(0));
+      expect(compareSemVer('0.2.1+3', 'v0.2.1'), equals(0));
+      expect(compareSemVer('0.1.9', '0.2.0'), lessThan(0));
+    });
+
+    test('detects newer GitHub release, parses assets, and runs installer',
+        () async {
+      var latestTag = 'v0.3.0';
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({
+            'tag_name': latestTag,
+            'body': 'Bug fixes and speed improvements.',
+            'html_url': 'https://example.com/releases/$latestTag',
+            'published_at': '2026-12-20T12:00:00Z',
+            'assets': [
+              {
+                'name': 'harrbor-windows-x64.zip',
+                'browser_download_url':
+                    'https://example.com/$latestTag/harrbor-windows-x64.zip',
+              },
+              {
+                'name': 'harrbor-android-universal.apk',
+                'browser_download_url':
+                    'https://example.com/$latestTag/harrbor-android-universal.apk',
+              },
+            ],
+          }));
+        await req.response.close();
+      });
+
+      HarrborAppRelease? installedRelease;
+      final controller = HarrborUpdateController(
+        currentVersion: '0.2.1',
+        latestReleaseUriOverride:
+            Uri.parse('http://${server.address.host}:${server.port}/latest'),
+        installer: (release, onProgress) async {
+          onProgress(0.5, 'Downloading v${release.version}...');
+          onProgress(1.0, 'Installing v${release.version}...');
+          installedRelease = release;
+          return const HarrborUpdateInstallResult(
+            ok: true,
+            message: 'Installer launched.',
+          );
+        },
+      );
+
+      await controller.checkForUpdates();
+      expect(controller.status, HarrborUpdateStatus.available);
+      expect(controller.hasUpdate, isTrue);
+      expect(controller.availableRelease?.version, '0.3.0');
+      expect(
+        controller.availableRelease?.windowsAssetUrl,
+        contains('harrbor-windows-x64.zip'),
+      );
+      expect(
+        controller.availableRelease?.androidAssetUrl,
+        contains('harrbor-android-universal.apk'),
+      );
+
+      await controller.installAvailableUpdate();
+      expect(installedRelease?.version, '0.3.0');
+      expect(controller.status, HarrborUpdateStatus.readyToInstall);
+
+      latestTag = 'v0.2.1';
+      await controller.checkForUpdates();
+      expect(controller.status, HarrborUpdateStatus.upToDate);
+      expect(controller.hasUpdate, isFalse);
+    });
+  });
 }

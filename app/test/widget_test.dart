@@ -47,9 +47,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('App & Module Manager'), findsOneWidget);
 
-    // Run health checks inside Health category.
+    // Run health checks inside Health category and verify App updates card.
     await tester.tap(find.text('Health'));
     await tester.pumpAndSettle();
+    expect(find.text('App updates'), findsOneWidget);
+    expect(find.textContaining('v0.2.1'), findsWidgets);
+    expect(find.byKey(const ValueKey('check_app_updates')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('run_health_checks')));
     await tester.pumpAndSettle();
     expect(find.text('Healthy'), findsWidgets);

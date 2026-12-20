@@ -3,6 +3,19 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-20
+
+### Added
+- Layer 0 `HarrborUpdateController` (`packages/harrbor_core/lib/src/app_updater.dart`) with semver comparison, GitHub Releases latest check, atomic redirected downloads, and subtle Settings update badge dot in the app shell.
+- In-place platform self-updater (`app/lib/services/platform_updater.dart`) + **App updates** card in Settings → Health (Windows auto-extract, replace & relaunch; Android `FileProvider` + `MethodChannel` native installer).
+- Persistent Android release signing support in `app/android/app/build.gradle.kts` and `.github/workflows/release.yml` so future Android updates install in-place without uninstalling.
+
+### Fixed
+- `HarrborApiClient` skips `Content-Type` on bodyless `GET` requests and retries once on transient `TimeoutException`, `SocketException`, `HandshakeException`, or pre-header `HttpException` drops.
+- Switched `server/cloudflared/docker-compose.yml` to `--protocol http2` to prevent Oracle Cloud QUIC stalls.
+- Upgraded `server/nextcloud-work/docker-compose.yml` to `nextcloud:33-apache` and pinned `mariadb:11.8`.
+- Fixed `restic` SFTP arguments (`sftp.args`), `sftp://` URL format, and read-only SQLite snapshot in `server/backups/nightly-backup.sh`.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

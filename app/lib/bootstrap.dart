@@ -9,6 +9,9 @@ import 'package:mod_photos/mod_photos.dart';
 import 'package:mod_portfolio/mod_portfolio.dart';
 import 'package:mod_system/mod_system.dart';
 
+import 'services/platform_updater.dart';
+import 'version.dart';
+
 /// Assembled Layer 0 runtime shared across the Harrbor Hub shell and modules.
 class HarrborRuntime {
   HarrborRuntime({
@@ -16,6 +19,7 @@ class HarrborRuntime {
     required this.registry,
     required this.storage,
     required this.connection,
+    required this.updater,
     required this.defaultDeviceKind,
     this.persistence,
   }) {
@@ -28,6 +32,7 @@ class HarrborRuntime {
   final ModuleRegistry registry;
   final StorageProvider storage;
   final HarrborConnectionController connection;
+  final HarrborUpdateController updater;
   final DeviceKind defaultDeviceKind;
   final SettingsPersistence? persistence;
   Timer? _persistTimer;
@@ -60,6 +65,7 @@ class HarrborRuntime {
     if (persistence != null) {
       settings.removeListener(_schedulePersist);
     }
+    updater.dispose();
     connection.dispose();
     registry.dispose();
     settings.dispose();
@@ -99,11 +105,17 @@ SettingsPersistence? defaultSettingsPersistence() {
 HarrborRuntime bootstrapHarrbor({
   DeviceKind? deviceKind,
   SettingsPersistence? persistence,
+  HarrborUpdateController? updater,
 }) {
   final settings = SettingsStore();
   final registry = ModuleRegistry(settings: settings);
   const storage = SystemFallbackStorageProvider();
   final connection = HarrborConnectionController();
+  final appUpdater = updater ??
+      HarrborUpdateController(
+        currentVersion: kHarrborAppVersion,
+        installer: installHarrborUpdate,
+      );
 
   // Core-protected system module.
   registry.register(const SystemModule());
@@ -119,6 +131,7 @@ HarrborRuntime bootstrapHarrbor({
     registry: registry,
     storage: storage,
     connection: connection,
+    updater: appUpdater,
     defaultDeviceKind: deviceKind ?? detectDeviceKind(),
     persistence: persistence,
   );
