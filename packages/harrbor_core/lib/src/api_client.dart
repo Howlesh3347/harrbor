@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -108,10 +109,12 @@ class HarrborApiClient {
   HarrborApiClient({
     required this.config,
     this.timeout = const Duration(seconds: 8),
+    this.maxAttempts = 2,
   });
 
   final HarrborServerConfig config;
   final Duration timeout;
+  final int maxAttempts;
 
   Uri _uri(String path) => Uri.parse('${config.normalizedBaseUrl}$path');
 
@@ -121,25 +124,52 @@ class HarrborApiClient {
     Map<String, Object?>? body,
     bool includeAuth = true,
   }) async {
-    final client = HttpClient()..connectionTimeout = timeout;
-    try {
-      final request = await client.openUrl(method, _uri(path)).timeout(timeout);
-      request.headers.contentType = ContentType.json;
-      if (includeAuth && config.apiToken.trim().isNotEmpty) {
-        request.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer ${config.apiToken.trim()}',
-        );
+    final attempts = maxAttempts < 1 ? 1 : maxAttempts;
+    for (var attempt = 1; attempt <= attempts; attempt++) {
+      final client = HttpClient()..connectionTimeout = timeout;
+      late final int statusCode;
+      late final String raw;
+      try {
+        final request =
+            await client.openUrl(method, _uri(path)).timeout(timeout);
+        if (body != null) {
+          request.headers.contentType = ContentType.json;
+        }
+        if (includeAuth && config.apiToken.trim().isNotEmpty) {
+          request.headers.set(
+            HttpHeaders.authorizationHeader,
+            'Bearer ${config.apiToken.trim()}',
+          );
+        }
+        if (body != null) {
+          request.add(utf8.encode(jsonEncode(body)));
+        }
+        final response = await request.close().timeout(timeout);
+        raw = await response.transform(utf8.decoder).join().timeout(timeout);
+        statusCode = response.statusCode;
+      } on TimeoutException {
+        if (attempt >= attempts) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        continue;
+      } on SocketException {
+        if (attempt >= attempts) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        continue;
+      } on HandshakeException {
+        if (attempt >= attempts) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        continue;
+      } on HttpException {
+        if (attempt >= attempts) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        continue;
+      } finally {
+        client.close(force: true);
       }
-      if (body != null) {
-        request.add(utf8.encode(jsonEncode(body)));
-      }
-      final response = await request.close().timeout(timeout);
-      final raw =
-          await response.transform(utf8.decoder).join().timeout(timeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
+
+      if (statusCode < 200 || statusCode >= 300) {
         throw HttpException(
-          'HTTP ${response.statusCode}: ${raw.isEmpty ? 'Request failed' : raw}',
+          'HTTP $statusCode: ${raw.isEmpty ? 'Request failed' : raw}',
           uri: _uri(path),
         );
       }
@@ -148,9 +178,8 @@ class HarrborApiClient {
         return decoded;
       }
       throw const FormatException('Expected JSON object response');
-    } finally {
-      client.close(force: true);
     }
+    throw StateError('Unreachable');
   }
 
   /// Checks `GET /health` without requiring auth.

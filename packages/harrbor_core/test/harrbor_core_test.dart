@@ -325,5 +325,44 @@ void main() {
         throwsA(isA<HttpException>()),
       );
     });
+
+    test('retries once on transient socket drop during health check', () async {
+      var hits = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        hits++;
+        if (hits == 1) {
+          final socket = await req.response.detachSocket(writeHeaders: false);
+          socket.destroy();
+          return;
+        }
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({
+            'ok': true,
+            'version': '0.3.0',
+            'kvm_required': false,
+            'immich_required': false,
+            'db_ok': true,
+          }));
+        await req.response.close();
+      });
+
+      final client = HarrborApiClient(
+        config: HarrborServerConfig(
+          baseUrl: 'http://${server.address.host}:${server.port}',
+        ),
+        timeout: const Duration(seconds: 2),
+        maxAttempts: 2,
+      );
+
+      final health = await client.checkHealth();
+      expect(hits, 2);
+      expect(health.ok, isTrue);
+      expect(health.version, '0.3.0');
+    });
   });
 }
