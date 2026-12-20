@@ -61,13 +61,26 @@ class _FotoSuperViewState extends State<_FotoSuperView> {
   void initState() {
     super.initState();
     _fileController = TextEditingController();
+    widget.host.connection.addListener(_syncFromServer);
+    _syncFromServer();
   }
 
   @override
   void dispose() {
+    widget.host.connection.removeListener(_syncFromServer);
     _fileController.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _syncFromServer() async {
+    final client = widget.host.connection.client;
+    if (client == null) return;
+    try {
+      await client.fetchFotoJobs();
+    } catch (_) {
+      // Keep local queue intact when offline.
+    }
   }
 
   WorkerStartupMode get _startupMode => WorkerStartupMode.fromStorage(
@@ -87,7 +100,7 @@ class _FotoSuperViewState extends State<_FotoSuperView> {
     setState(() {});
   }
 
-  void _enqueueSampleOrTyped() {
+  Future<void> _enqueueSampleOrTyped() async {
     final name = _fileController.text.trim().isEmpty
         ? 'upload_${DateTime.now().second}.png'
         : _fileController.text.trim();
@@ -98,6 +111,19 @@ class _FotoSuperViewState extends State<_FotoSuperView> {
       scale: _scale,
     );
     _fileController.clear();
+    final client = widget.host.connection.client;
+    if (client != null) {
+      try {
+        await client.enqueueFotoJob(
+          fileName: name,
+          action: _action.name,
+          model: _model.name,
+          scale: _scale.name,
+        );
+      } catch (_) {
+        // Local queue remains visible when offline.
+      }
+    }
   }
 
   @override

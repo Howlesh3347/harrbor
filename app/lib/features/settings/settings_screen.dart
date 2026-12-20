@@ -189,22 +189,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  HarrborApiClient _buildApiClient() {
-    return HarrborApiClient(
-      config: HarrborServerConfig(
-        baseUrl: _serverUrlController.text.trim(),
-        apiToken: _apiTokenController.text.trim(),
-      ),
-    );
-  }
-
   Future<void> _testServerConnection() async {
+    final url = _serverUrlController.text.trim();
+    final token = _apiTokenController.text.trim();
     widget.runtime.settings.setShared<String>(
       HarrborSettingKeys.syncServerUrl,
-      _serverUrlController.text.trim(),
+      url,
     );
     setState(() => _testingServer = true);
-    final health = await _buildApiClient().checkHealth();
+    final config = HarrborServerConfig(baseUrl: url, apiToken: token);
+    final health = await HarrborApiClient(config: config).checkHealth();
+    widget.runtime.connection.updateConfig(config, health: health);
     if (!mounted) return;
     setState(() {
       _apiHealth = health;
@@ -215,8 +210,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _pushPreferencesToServer() async {
     setState(() => _syncingServer = true);
     try {
-      await _buildApiClient().pushSettings(widget.runtime.settings);
+      final config = HarrborServerConfig(
+        baseUrl: _serverUrlController.text.trim(),
+        apiToken: _apiTokenController.text.trim(),
+      );
+      final client = HarrborApiClient(config: config);
+      await client.pushSettings(widget.runtime.settings);
+      final health = await client.checkHealth();
+      widget.runtime.connection.updateConfig(config, health: health);
       if (!mounted) return;
+      setState(() => _apiHealth = health);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Preferences synced to harrbor-api.')),
       );

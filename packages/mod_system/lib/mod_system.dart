@@ -43,26 +43,135 @@ class SystemModule extends HarrborModule {
     return _SystemDashboardView(
       dataSource: dataSource,
       storage: host.storage,
+      connection: host.connection,
     );
   }
 }
 
-class _SystemDashboardView extends StatelessWidget {
+class _SystemDashboardView extends StatefulWidget {
   const _SystemDashboardView({
     required this.dataSource,
     required this.storage,
+    required this.connection,
   });
 
   final SystemDataSource dataSource;
   final StorageProvider storage;
+  final HarrborConnectionController connection;
+
+  @override
+  State<_SystemDashboardView> createState() => _SystemDashboardViewState();
+}
+
+class _SystemDashboardViewState extends State<_SystemDashboardView> {
+  SystemTelemetrySnapshot? _liveStats;
+  List<UmbrelReleaseEntry>? _liveReleases;
+  List<HarrborConsoleLogEntry>? _liveLogs;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.connection.addListener(_onConnectionChanged);
+    _refreshIfConnected();
+  }
+
+  @override
+  void dispose() {
+    widget.connection.removeListener(_onConnectionChanged);
+    super.dispose();
+  }
+
+  void _onConnectionChanged() {
+    _refreshIfConnected();
+  }
+
+  String _formatUptime(int seconds) {
+    final days = seconds ~/ 86400;
+    final hours = (seconds % 86400) ~/ 3600;
+    final mins = (seconds % 3600) ~/ 60;
+    if (days > 0) return '${days}d ${hours}h';
+    if (hours > 0) return '${hours}h ${mins}m';
+    return '${mins}m';
+  }
+
+  Future<void> _refreshIfConnected() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    if (mounted) setState(() => _loading = true);
+    try {
+      final results = await Future.wait([
+        client.fetchTelemetry(),
+        client.fetchUmbrelReleases(),
+        client.fetchLogs(),
+      ]);
+      final tJson = results[0] as Map<String, dynamic>;
+      final rList = results[1] as List<Map<String, dynamic>>;
+      final lList = results[2] as List<Map<String, dynamic>>;
+
+      final uptime = (tJson['uptime_seconds'] as num?)?.toInt() ?? 0;
+      final liveStats = SystemTelemetrySnapshot(
+        hostName: '${tJson['host'] ?? 'harrbor-oci'}',
+        uptimeLabel: _formatUptime(uptime),
+        cpuPercent: (tJson['cpu_percent'] as num?)?.toDouble() ?? 0,
+        memoryUsedGb: (tJson['memory_used_gb'] as num?)?.toDouble() ?? 0,
+        memoryTotalGb: (tJson['memory_total_gb'] as num?)?.toDouble() ?? 12,
+        vpsDiskUsedGb: (tJson['disk_used_gb'] as num?)?.toDouble() ?? 0,
+        vpsDiskTotalGb: (tJson['disk_total_gb'] as num?)?.toDouble() ?? 145,
+        driveUsedTb: (tJson['drive_used_tb'] as num?)?.toDouble() ?? 0,
+        driveTotalTb: (tJson['drive_total_tb'] as num?)?.toDouble() ?? 5.0,
+        kvmRequired: tJson['kvm_required'] == true,
+        dataModeLabel: 'Live',
+      );
+
+      final liveReleases = rList
+          .map(
+            (item) => UmbrelReleaseEntry(
+              repo: '${item['repo'] ?? ''}',
+              version: '${item['tag'] ?? ''}'.isEmpty
+                  ? 'Unavailable'
+                  : '${item['tag']}',
+              publishedDate: '${item['published_at'] ?? ''}'.split('T').first,
+              summary: '${item['name'] ?? item['error'] ?? ''}',
+            ),
+          )
+          .toList(growable: false);
+
+      final liveLogs = lList.map((row) {
+        final sev = switch ('${row['severity']}'.toUpperCase()) {
+          'WARN' => HarrborLogSeverity.warn,
+          'ERROR' => HarrborLogSeverity.error,
+          _ => HarrborLogSeverity.info,
+        };
+        final ts = '${row['timestamp'] ?? ''}';
+        final shortTs = ts.length >= 19 ? ts.substring(11, 19) : ts;
+        return HarrborConsoleLogEntry(
+          timestamp: shortTs,
+          source: '${row['source'] ?? 'api'}',
+          severity: sev,
+          message: '${row['message'] ?? ''}',
+        );
+      }).toList(growable: false);
+
+      if (!mounted) return;
+      setState(() {
+        _liveStats = liveStats;
+        _liveReleases = liveReleases;
+        _liveLogs = liveLogs;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final stats = dataSource.telemetry();
-    final backup = dataSource.backupStatus();
-    final releases = dataSource.umbrelReleases();
-    final logs = dataSource.recentLogs();
+    final stats = _liveStats ?? widget.dataSource.telemetry();
+    final backup = widget.dataSource.backupStatus();
+    final releases = _liveReleases ?? widget.dataSource.umbrelReleases();
+    final logs = _liveLogs ?? widget.dataSource.recentLogs();
 
     return ListView(
       padding: EdgeInsets.all(t.spaceLg),
@@ -93,6 +202,7 @@ class _SystemDashboardView extends StatelessWidget {
             ),
             Wrap(
               spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 HarrborStatusBadge(
                   label: stats.kvmRequired ? 'KVM required' : 'No KVM required',
@@ -100,8 +210,16 @@ class _SystemDashboardView extends StatelessWidget {
                 ),
                 HarrborStatusBadge(
                   label: stats.dataModeLabel,
-                  tone: HarrborBadgeTone.neutral,
+                  tone: stats.dataModeLabel == 'Live'
+                      ? HarrborBadgeTone.healthy
+                      : HarrborBadgeTone.neutral,
                 ),
+                if (widget.connection.isConnected)
+                  IconButton(
+                    tooltip: 'Refresh telemetry',
+                    onPressed: _loading ? null : _refreshIfConnected,
+                    icon: const Icon(Icons.refresh, size: 19),
+                  ),
               ],
             ),
           ],
@@ -141,7 +259,7 @@ class _SystemDashboardView extends StatelessWidget {
                     ? 0
                     : stats.vpsDiskUsedGb / stats.vpsDiskTotalGb,
                 icon: Icons.storage_outlined,
-                secondaryLine: 'Databases, Redis, and thumbnails',
+                secondaryLine: 'Databases, Redis, and VFS cache',
               ),
               HarrborMetricGaugeCard(
                 title: 'Google Drive',
@@ -151,7 +269,7 @@ class _SystemDashboardView extends StatelessWidget {
                     ? 0
                     : stats.driveUsedTb / stats.driveTotalTb,
                 icon: Icons.cloud_outlined,
-                secondaryLine: 'Originals and documents',
+                secondaryLine: 'Encrypted vault originals & docs',
               ),
             ];
             return Wrap(
@@ -200,7 +318,7 @@ class _SystemDashboardView extends StatelessWidget {
                   Divider(height: 1, color: t.borderSubtle),
                   HarrborSettingsRow(
                     title: 'Core storage fallback',
-                    subtitle: storage.name,
+                    subtitle: widget.storage.name,
                     trailing: const HarrborStatusBadge(
                       label: 'Protected',
                       tone: HarrborBadgeTone.healthy,

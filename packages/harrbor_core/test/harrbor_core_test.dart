@@ -212,7 +212,7 @@ void main() {
             ..headers.contentType = ContentType.json
             ..write(jsonEncode({
               'ok': true,
-              'version': '0.2.0',
+              'version': '0.3.0',
               'kvm_required': false,
               'immich_required': false,
               'db_ok': true,
@@ -248,6 +248,28 @@ void main() {
           return;
         }
 
+        if (req.uri.path == '/api/v1/files/list') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({
+              'path': '/Personal-Harrbor',
+              'read_only': false,
+              'entries': [],
+            }));
+          await req.response.close();
+          return;
+        }
+
+        if (req.uri.path == '/api/v1/portfolio/quotes') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'btc_usd': 47000.0, 'usd_pkr': 277.0}));
+          await req.response.close();
+          return;
+        }
+
         req.response.statusCode = HttpStatus.notFound;
         await req.response.close();
       });
@@ -259,10 +281,25 @@ void main() {
 
       final health = await client.checkHealth();
       expect(health.ok, isTrue);
-      expect(health.version, '0.2.0');
+      expect(health.version, '0.3.0');
       expect(health.kvmRequired, isFalse);
       expect(health.immichRequired, isFalse);
       expect(health.dbOk, isTrue);
+
+      final files = await client.listFiles('/Personal-Harrbor');
+      expect(files['read_only'], isFalse);
+
+      final quotes = await client.fetchPortfolioQuotes();
+      expect(quotes['btc_usd'], 47000.0);
+
+      final conn = HarrborConnectionController();
+      conn.updateConfig(
+        HarrborServerConfig(baseUrl: baseUrl, apiToken: 'test-token'),
+        health: health,
+      );
+      expect(conn.isConnected, isTrue);
+      expect(conn.client, isNotNull);
+      expect(conn.authHeaders[HttpHeaders.authorizationHeader], 'Bearer test-token');
 
       final local = SettingsStore()
         ..setShared<String>(HarrborSettingKeys.hubDisplayName, 'SyncedUser');

@@ -31,7 +31,7 @@ Each module is an isolated Dart/Flutter package under `packages/mod_*` implement
 
 ## Layer 3 — Storage & No-KVM Server
 
-- **`server/harrbor-api/` (`v0.2.0`):** FastAPI + SQLite service deployed on Oracle Cloud Always Free ARM64 (`me-dubai-1`, 2 OCPUs / 12 GB RAM / 145 GB SSD). Serves preference sync, photo index & stacking (SHA-256 dedupe), cross-platform Foto Scale queue, zero-custody portfolio store & live BTC/USD + USD/PKR quotes, host telemetry, structured logs, and cached Umbrel release/commit tracking.
+- **`server/harrbor-api/` (`v0.3.0`):** FastAPI + SQLite service deployed on Oracle Cloud Always Free ARM64 (`me-dubai-1`, 2 OCPUs / 12 GB RAM / 145 GB SSD). Serves preference sync, live encrypted Google Drive file API (`/Personal-Harrbor` RW, `/Work-Nextcloud` RO), photo upload/auto-WebP thumbnails/streaming, cross-platform Foto Scale queue, zero-custody portfolio store & live BTC/USD/PKR/Gold quotes, host telemetry, structured logs, and cached Umbrel release/commit tracking.
 - **No Immich Server Required:** Photo originals and `_thumbs/` live directly on 5 TB Google Drive (`/Personal-Harrbor/Photos/`), indexed by `harrbor-api` SQLite and cached locally on Windows/Android.
 - **Isolated Team Nextcloud (`server/nextcloud-work/`):** `mariadb:11`, `redis:7-alpine`, and `nextcloud:30-apache` bound to `127.0.0.1:8081`, mounting only `/mnt/gdrive/Work-Nextcloud` (no ONLYOFFICE Document Server).
 - **Cloudflare Tunnel (`server/cloudflared/`):** Routes `api.harrbor.com` (`127.0.0.1:8080`) and `work.harrbor.com` (`127.0.0.1:8081`) with zero open inbound ports, leaving `harrbor.com` reserved.

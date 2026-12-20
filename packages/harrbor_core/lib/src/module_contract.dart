@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'api_client.dart';
 import 'settings_store.dart';
 import 'storage_provider.dart';
 
@@ -61,17 +62,19 @@ class ModuleHealthReport {
 
 /// Host capabilities passed to Layer 1 modules by Layer 0.
 class ModuleHost {
-  const ModuleHost({
+  ModuleHost({
     required this.deviceKind,
     required this.settings,
     required this.storage,
     required this.openModule,
-  });
+    HarrborConnectionController? connection,
+  }) : connection = connection ?? HarrborConnectionController();
 
   final DeviceKind deviceKind;
   final SettingsStore settings;
   final StorageProvider storage;
   final void Function(String moduleId) openModule;
+  final HarrborConnectionController connection;
 }
 
 /// Contract implemented by every swappable Layer 1 module in Harrbor Native.

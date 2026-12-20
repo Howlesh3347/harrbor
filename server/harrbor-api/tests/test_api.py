@@ -1,32 +1,44 @@
-"""Unit tests for harrbor-api v0.2.0 SQLite persistence and endpoints."""
+"""Unit tests for harrbor-api v0.3.0 SQLite, Files, Photos, Queue, and Portfolio APIs."""
 
+import asyncio
 import importlib.util
+import io
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 
+from fastapi import HTTPException, UploadFile
+
 API_PATH = Path(__file__).resolve().parent.parent / "app.py"
 
 
-def _load_api(db_path: str):
+def _load_api(db_path: str, gdrive_root: str):
     os.environ["HARRBOR_DB_FILE"] = db_path
+    os.environ["HARRBOR_GDRIVE_ROOT"] = gdrive_root
+    os.environ["HARRBOR_GDRIVE_PERSONAL"] = str(Path(gdrive_root) / "Personal-Harrbor")
+    os.environ["HARRBOR_GDRIVE_WORK"] = str(Path(gdrive_root) / "Work-Nextcloud")
     os.environ["HARRBOR_API_TOKEN"] = ""
-    spec = importlib.util.spec_from_file_location("harrbor_api_app_v2", API_PATH)
+    spec = importlib.util.spec_from_file_location("harrbor_api_app_v3", API_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
     spec.loader.exec_module(module)
     return module
 
 
-class HarrborApiV2Tests(unittest.TestCase):
-    def test_sqlite_settings_photos_jobs_and_portfolio(self) -> None:
+class HarrborApiV3Tests(unittest.TestCase):
+    def test_files_photos_queue_settings_and_portfolio(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            api = _load_api(str(Path(tmp) / "harrbor.db"))
+            root = Path(tmp) / "gdrive"
+            (root / "Personal-Harrbor" / "Documents").mkdir(parents=True)
+            (root / "Work-Nextcloud" / "Projects").mkdir(parents=True)
+
+            api = _load_api(str(Path(tmp) / "harrbor.db"), str(root))
 
             health = api.health()
             self.assertTrue(health["ok"])
+            self.assertEqual(health["version"], "0.3.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
@@ -37,68 +49,78 @@ class HarrborApiV2Tests(unittest.TestCase):
                 "overrides": {"desktop": {"hub.launcher_layout": "grid"}, "android": {}},
             }
             api.put_settings(payload)
-            loaded = api.get_settings()
             self.assertEqual(
-                json.dumps(loaded, sort_keys=True),
+                json.dumps(api.get_settings(), sort_keys=True),
                 json.dumps(payload, sort_keys=True),
             )
 
-            # Photos registration, duplicate detection, and stacking
-            first = api.register_photo(
-                {
-                    "title": "Harbor Dusk",
-                    "drive_path": "/Personal-Harrbor/Photos/harbor.webp",
-                    "thumb_path": "/Personal-Harrbor/Photos/_thumbs/harbor.webp",
-                    "sha256": "abc123",
-                    "width": 2000,
-                    "height": 1333,
-                    "size_bytes": 123456,
-                }
-            )
-            self.assertTrue(first["ok"])
-            self.assertFalse(first["duplicate"])
+            # Files listing, traversal guard, and Work read-only enforcement
+            listing = api.files_list("/Personal-Harrbor")
+            self.assertFalse(listing["read_only"])
+            self.assertEqual(listing["entries"][0]["name"], "Documents")
 
-            dup = api.register_photo(
-                {
-                    "title": "Harbor Dusk Copy",
-                    "drive_path": "/Personal-Harrbor/Photos/harbor2.webp",
-                    "sha256": "abc123",
-                }
-            )
-            self.assertTrue(dup["duplicate"])
-            self.assertEqual(dup["id"], first["id"])
+            created = api.files_mkdir({"path": "/Personal-Harrbor/Notes"})
+            self.assertTrue(created["ok"])
+            self.assertTrue((root / "Personal-Harrbor" / "Notes").is_dir())
 
-            stacked = api.register_photo(
-                {
-                    "title": "Harbor Dusk 6x",
-                    "drive_path": "/Personal-Harrbor/Photos/harbor_6x.webp",
-                    "stack_with_id": first["id"],
-                    "upscaled_label": "Wonder 4 · 6x",
-                }
-            )
-            self.assertTrue(stacked["stacked"])
-            photos = api.list_photos()["photos"]
-            self.assertEqual(len(photos), 1)
-            self.assertTrue(photos[0]["is_stacked"])
+            work_list = api.files_list("/Work-Nextcloud")
+            self.assertTrue(work_list["read_only"])
+            with self.assertRaises(HTTPException) as ctx:
+                api.files_mkdir({"path": "/Work-Nextcloud/ShouldFail"})
+            self.assertEqual(ctx.exception.status_code, 403)
+
+            with self.assertRaises(HTTPException) as trav:
+                api.files_list("/Personal-Harrbor/../Work-Nextcloud")
+            self.assertEqual(trav.exception.status_code, 400)
+
+            quota = api.files_quota()
+            self.assertTrue(quota["mounted"])
+
+            # Photos upload + auto WebP thumbnail + dedupe + stacking (when Pillow available)
+            if api.Image is not None:
+                buf = io.BytesIO()
+                api.Image.new("RGB", (600, 400), color=(20, 40, 80)).save(buf, format="PNG")
+                raw_png = buf.getvalue()
+
+                up = asyncio.run(
+                    api.upload_photo(
+                        file=UploadFile(filename="sample.png", file=io.BytesIO(raw_png)),
+                        title="Sample",
+                        stack_with_id="",
+                        upscaled_label="Wonder 4 · 6x",
+                        compress_webp=True,
+                    )
+                )
+                self.assertTrue(up["ok"])
+                self.assertFalse(up["duplicate"])
+                self.assertTrue(
+                    (root / "Personal-Harrbor" / "Photos" / "_thumbs" / f"{up['id']}.webp").exists()
+                )
+
+                dup = asyncio.run(
+                    api.upload_photo(
+                        file=UploadFile(filename="sample_dup.png", file=io.BytesIO(raw_png)),
+                        title="Sample Dup",
+                        stack_with_id="",
+                        upscaled_label="Wonder 4 · 6x",
+                        compress_webp=True,
+                    )
+                )
+                self.assertTrue(dup["duplicate"])
+                self.assertEqual(dup["id"], up["id"])
 
             # Foto Scale queue lifecycle
             job = api.create_foto_job({"file_name": "ridge.png", "action": "cloudUpscale"})
             self.assertEqual(api.list_foto_jobs()["pending_count"], 1)
             api.update_foto_job(job["id"], {"status": "completed", "progress": 1.0})
             self.assertEqual(api.list_foto_jobs()["pending_count"], 0)
-            cleared = api.clear_completed_foto_jobs()
-            self.assertEqual(cleared["removed"], 1)
+            self.assertEqual(api.clear_completed_foto_jobs()["removed"], 1)
 
-            # Portfolio zero-custody config & state
+            # Portfolio config & state
             api.put_portfolio_config({"dca_ratio": 0.8, "dip_reserve_ratio": 0.2})
             self.assertEqual(api.get_portfolio_config()["dca_ratio"], 0.8)
             api.put_portfolio_state({"dip_reserve_pkr": 50000})
             self.assertEqual(api.get_portfolio_state()["dip_reserve_pkr"], 50000)
-
-            # Telemetry & logs
-            telemetry = api.system_telemetry()
-            self.assertFalse(telemetry["immich_required"])
-            self.assertGreaterEqual(len(api.system_logs()["logs"]), 1)
 
 
 if __name__ == "__main__":

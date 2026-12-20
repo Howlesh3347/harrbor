@@ -11,6 +11,9 @@ class PhotoAsset {
     required this.previewColors,
     this.isStacked = false,
     this.upscaledLabel = 'Upscaled 6x',
+    this.thumbUrl,
+    this.fileUrl,
+    this.upscaledUrl,
   });
 
   final String id;
@@ -21,14 +24,17 @@ class PhotoAsset {
   final List<Color> previewColors;
   final bool isStacked;
   final String upscaledLabel;
+  final String? thumbUrl;
+  final String? fileUrl;
+  final String? upscaledUrl;
 }
 
-/// Source abstraction backed by the Immich server API (originals on Google Drive).
+/// Source abstraction backed by Google Drive + `harrbor-api` index (no Immich Server required).
 abstract class PhotoLibrarySource {
   List<PhotoAsset> listPhotos();
 }
 
-/// Deterministic preview library rendered offline before linking a live Immich server.
+/// Deterministic preview library rendered offline before linking a live `harrbor-api` server.
 class SampleImmichPhotoSource implements PhotoLibrarySource {
   const SampleImmichPhotoSource();
 

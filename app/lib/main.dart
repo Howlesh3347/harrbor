@@ -7,7 +7,10 @@ import 'features/hub/hub_screen.dart';
 import 'features/settings/settings_screen.dart';
 
 void main() {
-  final runtime = bootstrapHarrbor();
+  final runtime = bootstrapHarrbor(
+    persistence: defaultSettingsPersistence(),
+  );
+  runtime.loadPersistedSettings();
   runApp(HarrborApp(runtime: runtime));
 }
 
@@ -158,6 +161,7 @@ class _HarrborShellState extends State<HarrborShell> {
           settings: settings,
           storage: widget.runtime.storage,
           openModule: _openModule,
+          connection: widget.runtime.connection,
         );
 
         final targetDevice = _applyAsDeviceOverride ? _previewDevice : null;

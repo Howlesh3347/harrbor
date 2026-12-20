@@ -3,15 +3,24 @@ set -euo pipefail
 
 # Nightly encrypted backup of Harrbor SQLite DB + Nextcloud DB to Hetzner Storage Box.
 ENV_FILE="/opt/harrbor/backups/.env"
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "[$(date -u +%FT%TZ)] Skipping backup: $ENV_FILE not configured yet."
+  exit 0
 fi
+
+set -a
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+set +a
 
 : "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY in /opt/harrbor/backups/.env}"
 : "${RESTIC_PASSWORD:?Set RESTIC_PASSWORD in /opt/harrbor/backups/.env}"
+
+SSH_KEY="${HETZNER_SSH_KEY:-/home/ubuntu/.ssh/hetzner_backup_ed25519}"
+SFTP_OPT=()
+if [[ -f "$SSH_KEY" ]]; then
+  SFTP_OPT=(-o "sftp.command=ssh -p 23 -i ${SSH_KEY} -o StrictHostKeyChecking=accept-new -s %s sftp")
+fi
 
 STAGE_DIR="$(mktemp -d /tmp/harrbor-backup.XXXXXX)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
@@ -36,7 +45,7 @@ if sudo docker ps --format '{{.Names}}' | grep -q '^harrbor-nextcloud-db$'; then
 fi
 
 # 3. Encrypted snapshot to Hetzner Storage Box
-restic backup "$STAGE_DIR" /opt/harrbor/harrbor-api/.env /opt/harrbor/nextcloud-work/.env
-restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+restic "${SFTP_OPT[@]}" backup "$STAGE_DIR" /opt/harrbor/harrbor-api/.env /opt/harrbor/nextcloud-work/.env
+restic "${SFTP_OPT[@]}" forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
 
 echo "[$(date -u +%FT%TZ)] Nightly backup completed successfully."

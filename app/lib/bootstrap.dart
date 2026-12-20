@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:mod_files/mod_files.dart';
@@ -12,15 +15,52 @@ class HarrborRuntime {
     required this.settings,
     required this.registry,
     required this.storage,
+    required this.connection,
     required this.defaultDeviceKind,
-  });
+    this.persistence,
+  }) {
+    if (persistence != null) {
+      settings.addListener(_schedulePersist);
+    }
+  }
 
   final SettingsStore settings;
   final ModuleRegistry registry;
   final StorageProvider storage;
+  final HarrborConnectionController connection;
   final DeviceKind defaultDeviceKind;
+  final SettingsPersistence? persistence;
+  Timer? _persistTimer;
+
+  void _schedulePersist() {
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 350), () {
+      persistence?.save(settings);
+    });
+  }
+
+  Future<void> loadPersistedSettings() async {
+    final p = persistence;
+    if (p == null) return;
+    try {
+      await p.loadInto(settings);
+      final savedUrl = settings.resolve<String>(
+        HarrborSettingKeys.syncServerUrl,
+        device: defaultDeviceKind,
+        fallback: HarrborSettingKeys.defaultSyncServerUrl,
+      );
+      connection.updateConfig(HarrborServerConfig(baseUrl: savedUrl));
+    } catch (_) {
+      // Fall back silently to defaults if local file is missing or unreadable.
+    }
+  }
 
   void dispose() {
+    _persistTimer?.cancel();
+    if (persistence != null) {
+      settings.removeListener(_schedulePersist);
+    }
+    connection.dispose();
     registry.dispose();
     settings.dispose();
   }
@@ -34,11 +74,36 @@ DeviceKind detectDeviceKind() {
   return DeviceKind.desktop;
 }
 
+/// Resolves a writable local JSON path for desktop/mobile settings persistence.
+SettingsPersistence? defaultSettingsPersistence() {
+  try {
+    if (Platform.isWindows) {
+      final localAppData = Platform.environment['LOCALAPPDATA'];
+      if (localAppData != null && localAppData.isNotEmpty) {
+        return JsonFileSettingsPersistence('$localAppData\\Harrbor\\settings.json');
+      }
+    }
+    if (Platform.isLinux || Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        return JsonFileSettingsPersistence('$home/.config/harrbor/settings.json');
+      }
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
 /// Wires Layer 0 services and registers all installed Layer 1 modules.
-HarrborRuntime bootstrapHarrbor({DeviceKind? deviceKind}) {
+HarrborRuntime bootstrapHarrbor({
+  DeviceKind? deviceKind,
+  SettingsPersistence? persistence,
+}) {
   final settings = SettingsStore();
   final registry = ModuleRegistry(settings: settings);
   const storage = SystemFallbackStorageProvider();
+  final connection = HarrborConnectionController();
 
   // Core-protected system module.
   registry.register(const SystemModule());
@@ -53,6 +118,8 @@ HarrborRuntime bootstrapHarrbor({DeviceKind? deviceKind}) {
     settings: settings,
     registry: registry,
     storage: storage,
+    connection: connection,
     defaultDeviceKind: deviceKind ?? detectDeviceKind(),
+    persistence: persistence,
   );
 }

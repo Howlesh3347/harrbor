@@ -35,12 +35,14 @@ class PortfolioModule extends HarrborModule {
 
   @override
   Widget buildHome(BuildContext context, ModuleHost host) {
-    return const _PortfolioDashboardView();
+    return _PortfolioDashboardView(connection: host.connection);
   }
 }
 
 class _PortfolioDashboardView extends StatefulWidget {
-  const _PortfolioDashboardView();
+  const _PortfolioDashboardView({required this.connection});
+
+  final HarrborConnectionController connection;
 
   @override
   State<_PortfolioDashboardView> createState() =>
@@ -55,19 +57,34 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
   double _monthlyDepositPkr = 100000;
   double _dividendPkr = 25000;
   bool _rulesExpanded = false;
+  Map<String, dynamic>? _liveQuotes;
 
   @override
   void initState() {
     super.initState();
     _depositController = TextEditingController(text: '100000');
     _dividendController = TextEditingController(text: '25000');
+    widget.connection.addListener(_refreshQuotes);
+    _refreshQuotes();
   }
 
   @override
   void dispose() {
+    widget.connection.removeListener(_refreshQuotes);
     _depositController.dispose();
     _dividendController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshQuotes() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    try {
+      final quotes = await client.fetchPortfolioQuotes();
+      if (mounted) setState(() => _liveQuotes = quotes);
+    } catch (_) {
+      // Keep local preview snapshot intact when offline.
+    }
   }
 
   String _formatPkr(double value) {
@@ -117,7 +134,9 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Zero-custody read-only tracking · Preview market feed',
+                  _liveQuotes != null
+                      ? 'Live BTC \$${_liveQuotes!['btc_usd'] ?? '—'} · USD/PKR ${_liveQuotes!['usd_pkr'] ?? '—'} · Gold PKR ${_liveQuotes!['gold_pkr_per_tola'] ?? '—'}/tola'
+                      : 'Zero-custody read-only tracking · Preview market feed',
                   style: TextStyle(color: t.textMuted, fontSize: 13),
                 ),
               ],

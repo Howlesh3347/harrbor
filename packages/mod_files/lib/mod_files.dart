@@ -42,6 +42,7 @@ class FilesModule extends HarrborModule {
     return _FilesExplorerView(
       repository: repository,
       storage: host.storage,
+      connection: host.connection,
     );
   }
 }
@@ -50,10 +51,12 @@ class _FilesExplorerView extends StatefulWidget {
   const _FilesExplorerView({
     required this.repository,
     required this.storage,
+    required this.connection,
   });
 
   final DriveRepository repository;
   final StorageProvider storage;
+  final HarrborConnectionController connection;
 
   @override
   State<_FilesExplorerView> createState() => _FilesExplorerViewState();
@@ -67,16 +70,73 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   DriveEntry? _selected;
   late final TextEditingController _searchController;
 
+  List<DriveEntry>? _liveEntries;
+  double? _liveUsedTb;
+  double? _liveTotalTb;
+  bool _loading = false;
+
   @override
   void initState() {
     super.initState();
     _searchController = TextEditingController();
+    widget.connection.addListener(_refreshIfConnected);
+    _refreshIfConnected();
   }
 
   @override
   void dispose() {
+    widget.connection.removeListener(_refreshIfConnected);
     _searchController.dispose();
     super.dispose();
+  }
+
+  DriveEntryKind _parseKind(String value) => switch (value) {
+        'folder' => DriveEntryKind.folder,
+        'document' => DriveEntryKind.document,
+        'image' => DriveEntryKind.image,
+        'archive' => DriveEntryKind.archive,
+        _ => DriveEntryKind.other,
+      };
+
+  Future<void> _refreshIfConnected() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    if (mounted) setState(() => _loading = true);
+    try {
+      final results = await Future.wait([
+        client.listFiles(_currentPath),
+        client.fetchDriveQuota(),
+      ]);
+      final listJson = results[0];
+      final quotaJson = results[1];
+      final rawEntries = listJson['entries'];
+      final parsed = rawEntries is List
+          ? rawEntries
+              .whereType<Map<String, dynamic>>()
+              .map(
+                (e) => DriveEntry(
+                  id: '${e['id'] ?? ''}',
+                  name: '${e['name'] ?? ''}',
+                  parentPath: '${e['parent_path'] ?? _currentPath}',
+                  kind: _parseKind('${e['kind'] ?? 'other'}'),
+                  sizeLabel: '${e['size_label'] ?? '—'}',
+                  modifiedLabel: '${e['modified_label'] ?? ''}',
+                  readOnly: e['read_only'] == true,
+                ),
+              )
+              .toList(growable: false)
+          : const <DriveEntry>[];
+
+      if (!mounted) return;
+      setState(() {
+        _liveEntries = parsed;
+        _liveUsedTb = (quotaJson['used_tb'] as num?)?.toDouble();
+        _liveTotalTb = (quotaJson['total_tb'] as num?)?.toDouble();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   void _selectRoot(DriveRootScope root) {
@@ -85,15 +145,53 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       _currentPath = root.path;
       _selected = null;
       _query = '';
+      _liveEntries = null;
       _searchController.clear();
     });
+    _refreshIfConnected();
   }
 
   void _navigateTo(String path) {
     setState(() {
       _currentPath = path;
       _selected = null;
+      _liveEntries = null;
     });
+    _refreshIfConnected();
+  }
+
+  Future<void> _promptNewFolder() async {
+    final client = widget.connection.client;
+    if (client == null || _root.isReadOnly) return;
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('New folder'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Folder name',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(ctrl.text.trim()),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (name == null || name.isEmpty) return;
+    await client.createFolder('$_currentPath/$name');
+    await _refreshIfConnected();
   }
 
   List<String> get _breadcrumbs {
@@ -112,7 +210,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
 
   List<DriveEntry> get _visibleEntries {
     final q = _query.trim().toLowerCase();
-    final items = widget.repository.listChildren(_currentPath);
+    final items = _liveEntries ?? widget.repository.listChildren(_currentPath);
     if (q.isEmpty) return items;
     return items
         .where((entry) => entry.name.toLowerCase().contains(q))
@@ -159,6 +257,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     final entries = _visibleEntries;
+    final usedTb = _liveUsedTb ?? widget.repository.usedTb;
+    final totalTb = _liveTotalTb ?? widget.repository.totalTb;
+    final isLive = _liveEntries != null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -229,10 +330,26 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
               onSelectionChanged: (set) =>
                   setState(() => _gridMode = set.first),
             ),
+            HarrborStatusBadge(
+              label: isLive ? 'Live Drive' : 'Preview',
+              tone: isLive ? HarrborBadgeTone.healthy : HarrborBadgeTone.neutral,
+            ),
             if (_root.isReadOnly)
               const HarrborStatusBadge(
                 label: 'Read-only',
                 tone: HarrborBadgeTone.warning,
+              ),
+            if (widget.connection.isConnected && !_root.isReadOnly)
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _promptNewFolder,
+                icon: const Icon(Icons.create_new_folder_outlined, size: 17),
+                label: const Text('New folder'),
+              ),
+            if (widget.connection.isConnected)
+              IconButton(
+                tooltip: 'Refresh folder',
+                onPressed: _loading ? null : _refreshIfConnected,
+                icon: const Icon(Icons.refresh, size: 19),
               ),
           ],
         );
@@ -287,7 +404,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                             const SizedBox(height: 4),
                             Text(
                               entry.sizeLabel,
-                              style: TextStyle(color: t.textMuted, fontSize: 11),
+                              style:
+                                  TextStyle(color: t.textMuted, fontSize: 11),
                             ),
                           ],
                         ),
@@ -380,7 +498,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Google Drive',
+                              'Google Drive (Encrypted)',
                               style: TextStyle(
                                 color: t.textPrimary,
                                 fontSize: 12,
@@ -389,7 +507,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${widget.repository.usedTb.toStringAsFixed(2)} TB / ${widget.repository.totalTb.toStringAsFixed(1)} TB',
+                              '${usedTb.toStringAsFixed(2)} TB / ${totalTb.toStringAsFixed(1)} TB',
                               style:
                                   TextStyle(color: t.textMuted, fontSize: 11),
                             ),
@@ -397,8 +515,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(999),
                               child: LinearProgressIndicator(
-                                value: widget.repository.usedTb /
-                                    widget.repository.totalTb,
+                                value: totalTb == 0 ? 0 : usedTb / totalTb,
                                 minHeight: 5,
                                 backgroundColor: t.canvas,
                                 valueColor:

@@ -1,13 +1,16 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.2.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.3.0).
 
-Uses SQLite for lightweight preference sync, photo library indexing (replacing
-Immich Server with Google Drive originals + `_thumbs/`), cross-platform Foto
-Scale job queueing, zero-custody portfolio config/state storage, host telemetry,
-structured logs, and upstream Umbrel tracking.
+Uses SQLite for lightweight preference sync, live encrypted Google Drive file
+browsing, photo library indexing with automatic WebP thumbnails and stacking
+(replacing Immich Server), cross-platform Foto Scale job queueing, zero-custody
+portfolio config/state + live BTC/USD/PKR/Gold quotes, host telemetry, logs,
+and upstream Umbrel release/commit tracking.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import platform
@@ -21,20 +24,34 @@ from pathlib import Path
 from typing import Any
 from urllib import request as urlrequest
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
 
-APP_VERSION = "0.2.0"
+try:
+    from PIL import Image
+except ImportError:  # pragma: no cover
+    Image = None  # type: ignore[assignment]
+
+APP_VERSION = "0.3.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
 LEGACY_SETTINGS_FILE = Path(
     os.environ.get("HARRBOR_SETTINGS_FILE", "/data/settings.json")
 )
+GDRIVE_ROOT = Path(os.environ.get("HARRBOR_GDRIVE_ROOT", "/mnt/gdrive"))
 GDRIVE_PERSONAL_PATH = Path(
-    os.environ.get("HARRBOR_GDRIVE_PERSONAL", "/mnt/gdrive/Personal-Harrbor")
+    os.environ.get("HARRBOR_GDRIVE_PERSONAL", str(GDRIVE_ROOT / "Personal-Harrbor"))
+)
+GDRIVE_WORK_PATH = Path(
+    os.environ.get("HARRBOR_GDRIVE_WORK", str(GDRIVE_ROOT / "Work-Nextcloud"))
 )
 API_TOKEN = os.environ.get("HARRBOR_API_TOKEN", "")
 RELEASE_CACHE_TTL_SECONDS = int(os.environ.get("HARRBOR_RELEASE_CACHE_TTL", "21600"))
 QUOTES_CACHE_TTL_SECONDS = int(os.environ.get("HARRBOR_QUOTES_CACHE_TTL", "300"))
 TOLA_GRAMS = 11.6638
+TROY_OUNCE_GRAMS = 31.1034768
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+DOC_EXTS = {".md", ".txt", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".csv"}
+ARCHIVE_EXTS = {".zip", ".tar", ".gz", ".7z", ".rar"}
 
 _STARTED_AT = time.time()
 _db_lock = threading.Lock()
@@ -107,7 +124,6 @@ def init_db() -> None:
                 );
                 """
             )
-            # Migrate legacy JSON settings once if DB is empty.
             cur = conn.execute("SELECT payload_json FROM settings WHERE id = 1")
             if cur.fetchone() is None:
                 initial: dict[str, Any] = {
@@ -269,6 +285,95 @@ def _db_ok() -> bool:
         return False
 
 
+def _format_size(num_bytes: int) -> str:
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024**2:
+        return f"{num_bytes / 1024:.1f} KB"
+    if num_bytes < 1024**3:
+        return f"{num_bytes / (1024**2):.1f} MB"
+    return f"{num_bytes / (1024**3):.2f} GB"
+
+
+def _classify_kind(path: Path) -> str:
+    if path.is_dir():
+        return "folder"
+    ext = path.suffix.lower()
+    if ext in IMAGE_EXTS:
+        return "image"
+    if ext in DOC_EXTS:
+        return "document"
+    if ext in ARCHIVE_EXTS:
+        return "archive"
+    return "other"
+
+
+def _resolve_logical_drive_path(logical_path: str) -> tuple[Path, bool, str]:
+    """Resolve a logical path safely inside `/Personal-Harrbor` or `/Work-Nextcloud`.
+
+    Returns `(real_path, is_read_only, normalized_logical_path)`.
+    """
+    cleaned = logical_path.strip().replace("\\", "/")
+    if not cleaned.startswith("/"):
+        cleaned = "/" + cleaned
+    parts = [p for p in cleaned.split("/") if p]
+    if any(p == ".." for p in parts) or not parts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid logical path",
+        )
+    root_name = parts[0]
+    rel_parts = parts[1:]
+    if root_name == "Personal-Harrbor":
+        base = GDRIVE_PERSONAL_PATH.resolve()
+        read_only = False
+    elif root_name == "Work-Nextcloud":
+        base = GDRIVE_WORK_PATH.resolve()
+        read_only = True
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Path must be inside /Personal-Harrbor or /Work-Nextcloud",
+        )
+
+    target = (base.joinpath(*rel_parts)).resolve()
+    if target != base and base not in target.parents:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Path escapes allowed root",
+        )
+    normalized = "/" + "/".join([root_name, *rel_parts])
+    return target, read_only, normalized
+
+
+def _photos_dir() -> Path:
+    return GDRIVE_PERSONAL_PATH / "Photos"
+
+
+def _thumbs_dir() -> Path:
+    return _photos_dir() / "_thumbs"
+
+
+def _safe_filename(name: str) -> str:
+    stem = Path(name).name.replace("..", "_").replace("/", "_").replace("\\", "_")
+    return stem or f"image_{uuid.uuid4().hex[:8]}.webp"
+
+
+def _generate_thumbnail(source_bytes: bytes, dest_thumb: Path) -> tuple[int, int]:
+    """Create a 420px WebP thumbnail and return `(width, height)` of the source."""
+    if Image is None:
+        return 0, 0
+    dest_thumb.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(io.BytesIO(source_bytes)) as img:
+        orig_w, orig_h = img.size
+        thumb = img.copy()
+        if thumb.mode not in ("RGB", "RGBA"):
+            thumb = thumb.convert("RGB")
+        thumb.thumbnail((420, 420))
+        thumb.save(dest_thumb, format="WEBP", quality=82, method=4)
+        return orig_w, orig_h
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {
@@ -322,6 +427,19 @@ def system_telemetry() -> dict[str, Any]:
     disk_used_gb = round((disk.total - disk.free) / (1024**3), 1)
     disk_total_gb = round(disk.total / (1024**3), 1)
     mem_used_gb, mem_total_gb = _read_memory_stats()
+    gdrive_mounted = GDRIVE_PERSONAL_PATH.exists() and (
+        os.path.ismount(str(GDRIVE_PERSONAL_PATH))
+        or os.path.ismount(str(GDRIVE_PERSONAL_PATH.parent))
+    )
+    drive_used_tb = 0.0
+    drive_total_tb = 5.0
+    if gdrive_mounted:
+        try:
+            du = shutil.disk_usage(str(GDRIVE_PERSONAL_PATH))
+            drive_total_tb = round(du.total / (1024**4), 2)
+            drive_used_tb = round((du.total - du.free) / (1024**4), 3)
+        except OSError:
+            pass
     return {
         "host": platform.node() or "harrbor-oci",
         "os": platform.system(),
@@ -331,8 +449,9 @@ def system_telemetry() -> dict[str, Any]:
         "memory_total_gb": mem_total_gb,
         "disk_used_gb": disk_used_gb,
         "disk_total_gb": disk_total_gb,
-        "gdrive_mounted": GDRIVE_PERSONAL_PATH.exists()
-        and os.path.ismount(str(GDRIVE_PERSONAL_PATH.parent)),
+        "gdrive_mounted": gdrive_mounted,
+        "drive_used_tb": drive_used_tb,
+        "drive_total_tb": drive_total_tb,
         "kvm_required": False,
         "immich_required": False,
     }
@@ -377,7 +496,75 @@ def umbrel_releases() -> dict[str, Any]:
     return {"cached": False, "releases": items}
 
 
-# --- Photos Index (Replaces Immich Server; Originals Live on Google Drive) ---
+# --- Live Encrypted Google Drive Files API ---
+
+
+@app.get("/api/v1/files/quota", dependencies=[Depends(require_auth)])
+def files_quota() -> dict[str, Any]:
+    try:
+        du = shutil.disk_usage(str(GDRIVE_PERSONAL_PATH))
+        return {
+            "mounted": True,
+            "total_tb": round(du.total / (1024**4), 2),
+            "used_tb": round((du.total - du.free) / (1024**4), 3),
+            "free_tb": round(du.free / (1024**4), 3),
+        }
+    except OSError:
+        return {"mounted": False, "total_tb": 5.0, "used_tb": 0.0, "free_tb": 5.0}
+
+
+@app.get("/api/v1/files/list", dependencies=[Depends(require_auth)])
+def files_list(path: str = Query(default="/Personal-Harrbor")) -> dict[str, Any]:
+    target, read_only, normalized = _resolve_logical_drive_path(path)
+    if not target.exists():
+        return {"path": normalized, "read_only": read_only, "entries": []}
+    if not target.is_dir():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path is not a directory",
+        )
+    entries: list[dict[str, Any]] = []
+    for child in sorted(
+        target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())
+    ):
+        if child.name.startswith(".vault-check"):
+            continue
+        try:
+            st = child.stat()
+        except OSError:
+            continue
+        is_dir = child.is_dir()
+        modified = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime("%b %d")
+        entries.append(
+            {
+                "id": hashlib.sha1(f"{normalized}/{child.name}".encode()).hexdigest()[:12],
+                "name": child.name,
+                "parent_path": normalized,
+                "kind": _classify_kind(child),
+                "size_bytes": 0 if is_dir else st.st_size,
+                "size_label": "—" if is_dir else _format_size(st.st_size),
+                "modified_label": modified,
+                "read_only": read_only,
+            }
+        )
+    return {"path": normalized, "read_only": read_only, "entries": entries}
+
+
+@app.post("/api/v1/files/mkdir", dependencies=[Depends(require_auth)])
+def files_mkdir(payload: dict[str, Any]) -> dict[str, Any]:
+    raw_path = str(payload.get("path", "")).strip()
+    target, read_only, normalized = _resolve_logical_drive_path(raw_path)
+    if read_only:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="/Work-Nextcloud is strictly read-only inside Harrbor",
+        )
+    target.mkdir(parents=True, exist_ok=True)
+    _log_event("files", "INFO", f"Created folder {normalized}.")
+    return {"ok": True, "path": normalized}
+
+
+# --- Photos Index, Upload, Thumbnails & Streaming (Replaces Immich Server) ---
 
 
 @app.get("/api/v1/photos", dependencies=[Depends(require_auth)])
@@ -459,6 +646,225 @@ def register_photo(payload: dict[str, Any]) -> dict[str, Any]:
             return {"ok": True, "duplicate": False, "id": photo_id}
         finally:
             conn.close()
+
+
+@app.post("/api/v1/photos/upload", dependencies=[Depends(require_auth)])
+async def upload_photo(
+    file: UploadFile = File(...),
+    title: str = Form(default=""),
+    stack_with_id: str = Form(default=""),
+    upscaled_label: str = Form(default="Wonder 4 · 6x"),
+    compress_webp: bool = Form(default=True),
+) -> dict[str, Any]:
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is empty",
+        )
+    sha256 = hashlib.sha256(raw_bytes).hexdigest()
+
+    if not stack_with_id:
+        with _db_lock:
+            conn = _connect()
+            try:
+                dup = conn.execute(
+                    "SELECT id FROM photos WHERE sha256 = ?", (sha256,)
+                ).fetchone()
+                if dup:
+                    return {"ok": True, "duplicate": True, "id": dup["id"]}
+            finally:
+                conn.close()
+
+    _photos_dir().mkdir(parents=True, exist_ok=True)
+    safe_name = _safe_filename(file.filename or "upload.png")
+    photo_id = f"ph_{uuid.uuid4().hex[:12]}"
+    out_bytes = raw_bytes
+    out_ext = Path(safe_name).suffix.lower() or ".webp"
+    width, height = 0, 0
+
+    if compress_webp and Image is not None:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            width, height = img.size
+            converted = img.convert("RGB") if img.mode not in ("RGB", "RGBA") else img
+            buf = io.BytesIO()
+            converted.save(buf, format="WEBP", quality=90, method=4)
+            out_bytes = buf.getvalue()
+            out_ext = ".webp"
+
+    stored_name = f"{photo_id}{out_ext}"
+    dest_file = _photos_dir() / stored_name
+    dest_file.write_bytes(out_bytes)
+    logical_drive_path = f"/Personal-Harrbor/Photos/{stored_name}"
+
+    if stack_with_id:
+        with _db_lock:
+            conn = _connect()
+            try:
+                existing = conn.execute(
+                    "SELECT id FROM photos WHERE id = ?", (stack_with_id,)
+                ).fetchone()
+                if not existing:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Target photo for stacking not found",
+                    )
+                conn.execute(
+                    "UPDATE photos SET is_stacked = 1, upscaled_drive_path = ?, upscaled_label = ? WHERE id = ?",
+                    (logical_drive_path, upscaled_label, stack_with_id),
+                )
+                conn.commit()
+                return {
+                    "ok": True,
+                    "stacked": True,
+                    "id": stack_with_id,
+                    "drive_path": logical_drive_path,
+                    "size_bytes": len(out_bytes),
+                }
+            finally:
+                conn.close()
+
+    thumb_name = f"{photo_id}.webp"
+    thumb_file = _thumbs_dir() / thumb_name
+    tw, th = _generate_thumbnail(out_bytes, thumb_file)
+    if width == 0:
+        width, height = tw, th
+    logical_thumb_path = f"/Personal-Harrbor/Photos/_thumbs/{thumb_name}"
+
+    display_title = title.strip() or Path(safe_name).stem.replace("_", " ").replace("-", " ")
+    with _db_lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO photos (id, title, drive_path, thumb_path, sha256, width, height, size_bytes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    photo_id,
+                    display_title,
+                    logical_drive_path,
+                    logical_thumb_path,
+                    sha256,
+                    width,
+                    height,
+                    len(out_bytes),
+                    _utc_now(),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    _log_event("photos", "INFO", f"Uploaded {photo_id} ({_format_size(len(out_bytes))}).")
+    return {
+        "ok": True,
+        "duplicate": False,
+        "id": photo_id,
+        "title": display_title,
+        "drive_path": logical_drive_path,
+        "thumb_path": logical_thumb_path,
+        "size_bytes": len(out_bytes),
+    }
+
+
+@app.post("/api/v1/photos/scan", dependencies=[Depends(require_auth)])
+def scan_photos() -> dict[str, Any]:
+    photos_root = _photos_dir()
+    if not photos_root.exists():
+        return {"ok": True, "added": 0}
+    added = 0
+    for child in sorted(photos_root.iterdir()):
+        if not child.is_file() or child.suffix.lower() not in IMAGE_EXTS:
+            continue
+        logical = f"/Personal-Harrbor/Photos/{child.name}"
+        with _db_lock:
+            conn = _connect()
+            try:
+                if conn.execute(
+                    "SELECT id FROM photos WHERE drive_path = ? OR upscaled_drive_path = ?",
+                    (logical, logical),
+                ).fetchone():
+                    continue
+            finally:
+                conn.close()
+        raw = child.read_bytes()
+        sha = hashlib.sha256(raw).hexdigest()
+        photo_id = f"ph_{uuid.uuid4().hex[:12]}"
+        thumb_file = _thumbs_dir() / f"{photo_id}.webp"
+        w, h = _generate_thumbnail(raw, thumb_file)
+        with _db_lock:
+            conn = _connect()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO photos (id, title, drive_path, thumb_path, sha256, width, height, size_bytes, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        photo_id,
+                        child.stem,
+                        logical,
+                        f"/Personal-Harrbor/Photos/_thumbs/{photo_id}.webp",
+                        sha,
+                        w,
+                        h,
+                        len(raw),
+                        _utc_now(),
+                    ),
+                )
+                conn.commit()
+                added += 1
+            finally:
+                conn.close()
+    return {"ok": True, "added": added}
+
+
+@app.get("/api/v1/photos/{photo_id}/thumb", dependencies=[Depends(require_auth)])
+def get_photo_thumb(photo_id: str) -> FileResponse:
+    with _db_lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT thumb_path, drive_path FROM photos WHERE id = ?", (photo_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    for candidate in (row["thumb_path"], row["drive_path"]):
+        if not candidate:
+            continue
+        target, _, _ = _resolve_logical_drive_path(candidate)
+        if target.exists() and target.is_file():
+            return FileResponse(target)
+    raise HTTPException(status_code=404, detail="Thumbnail file missing")
+
+
+@app.get("/api/v1/photos/{photo_id}/file", dependencies=[Depends(require_auth)])
+def get_photo_file(
+    photo_id: str,
+    variant: str = Query(default="original"),
+) -> FileResponse:
+    with _db_lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT drive_path, upscaled_drive_path FROM photos WHERE id = ?",
+                (photo_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    logical = (
+        row["upscaled_drive_path"]
+        if variant == "upscaled" and row["upscaled_drive_path"]
+        else row["drive_path"]
+    )
+    target, _, _ = _resolve_logical_drive_path(logical)
+    if target.exists() and target.is_file():
+        return FileResponse(target)
+    raise HTTPException(status_code=404, detail="Image file missing")
 
 
 @app.delete("/api/v1/photos/{photo_id}", dependencies=[Depends(require_auth)])
@@ -679,11 +1085,30 @@ def get_portfolio_quotes() -> dict[str, Any]:
     except Exception:
         usd_pkr = None
 
+    xau_usd = None
+    gold_pkr_per_gram = None
+    gold_pkr_per_tola = None
+    try:
+        gold = _fetch_json("https://api.gold-api.com/price/XAU", timeout=6)
+        xau_usd = float(gold["price"])
+        if usd_pkr is not None:
+            gold_pkr_per_gram = (xau_usd / TROY_OUNCE_GRAMS) * usd_pkr
+            gold_pkr_per_tola = gold_pkr_per_gram * TOLA_GRAMS
+    except Exception:
+        xau_usd = None
+
     payload = {
         "fetched_at": _utc_now(),
         "btc_usd": round(btc_usd, 2) if btc_usd is not None else None,
         "btc_source": btc_source,
         "usd_pkr": round(usd_pkr, 2) if usd_pkr is not None else None,
+        "xau_usd": round(xau_usd, 2) if xau_usd is not None else None,
+        "gold_pkr_per_gram": round(gold_pkr_per_gram, 0)
+        if gold_pkr_per_gram is not None
+        else None,
+        "gold_pkr_per_tola": round(gold_pkr_per_tola, 0)
+        if gold_pkr_per_tola is not None
+        else None,
         "tola_grams": TOLA_GRAMS,
     }
     _quotes_cache["fetched_at"] = now

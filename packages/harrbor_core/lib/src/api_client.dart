@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'settings_store.dart';
 
 /// Connection details for a self-hosted `harrbor-api` instance.
@@ -54,11 +56,58 @@ class HarrborApiHealth {
   }
 }
 
+/// Reactive controller holding the active `harrbor-api` session so all Layer 1
+/// modules automatically switch between live server data and local fallback.
+class HarrborConnectionController extends ChangeNotifier {
+  HarrborConnectionController({
+    HarrborServerConfig? initialConfig,
+    HarrborApiHealth? initialHealth,
+  })  : _config = initialConfig ??
+            const HarrborServerConfig(baseUrl: 'https://api.harrbor.com'),
+        _health = initialHealth;
+
+  HarrborServerConfig _config;
+  HarrborApiHealth? _health;
+
+  HarrborServerConfig get config => _config;
+  HarrborApiHealth? get health => _health;
+
+  bool get isConnected =>
+      _health?.ok == true && _config.isConfigured;
+
+  HarrborApiClient? get client =>
+      isConnected ? HarrborApiClient(config: _config) : null;
+
+  Map<String, String> get authHeaders {
+    final token = _config.apiToken.trim();
+    if (token.isEmpty) return const {};
+    return {HttpHeaders.authorizationHeader: 'Bearer $token'};
+  }
+
+  void updateConfig(HarrborServerConfig config, {HarrborApiHealth? health}) {
+    _config = config;
+    if (health != null) {
+      _health = health;
+    }
+    notifyListeners();
+  }
+
+  void setHealth(HarrborApiHealth? health) {
+    _health = health;
+    notifyListeners();
+  }
+
+  void disconnect() {
+    _health = null;
+    notifyListeners();
+  }
+}
+
 /// Lightweight HTTP client for `harrbor-api` using standard `dart:io`.
 class HarrborApiClient {
   HarrborApiClient({
     required this.config,
-    this.timeout = const Duration(seconds: 6),
+    this.timeout = const Duration(seconds: 8),
   });
 
   final HarrborServerConfig config;
@@ -86,7 +135,8 @@ class HarrborApiClient {
         request.add(utf8.encode(jsonEncode(body)));
       }
       final response = await request.close().timeout(timeout);
-      final raw = await response.transform(utf8.decoder).join().timeout(timeout);
+      final raw =
+          await response.transform(utf8.decoder).join().timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw HttpException(
           'HTTP ${response.statusCode}: ${raw.isEmpty ? 'Request failed' : raw}',
@@ -142,8 +192,126 @@ class HarrborApiClient {
     return _requestJson('GET', '/api/v1/system/telemetry');
   }
 
+  /// Fetches structured server logs.
+  Future<List<Map<String, dynamic>>> fetchLogs({int limit = 50}) async {
+    final json = await _requestJson('GET', '/api/v1/system/logs?limit=$limit');
+    final raw = json['logs'];
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    }
+    return const [];
+  }
+
   /// Fetches cached upstream Umbrel release/commit tracking entries.
-  Future<Map<String, dynamic>> fetchUmbrelReleases() {
-    return _requestJson('GET', '/api/v1/system/umbrel-releases');
+  Future<List<Map<String, dynamic>>> fetchUmbrelReleases() async {
+    final json = await _requestJson('GET', '/api/v1/system/umbrel-releases');
+    final raw = json['releases'];
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    }
+    return const [];
+  }
+
+  /// Lists files inside `/Personal-Harrbor` or `/Work-Nextcloud`.
+  Future<Map<String, dynamic>> listFiles(String logicalPath) {
+    final encoded = Uri.encodeQueryComponent(logicalPath);
+    return _requestJson('GET', '/api/v1/files/list?path=$encoded');
+  }
+
+  /// Creates a directory inside `/Personal-Harrbor`.
+  Future<Map<String, dynamic>> createFolder(String logicalPath) {
+    return _requestJson('POST', '/api/v1/files/mkdir', body: {'path': logicalPath});
+  }
+
+  /// Fetches Google Drive mount quota telemetry.
+  Future<Map<String, dynamic>> fetchDriveQuota() {
+    return _requestJson('GET', '/api/v1/files/quota');
+  }
+
+  /// Fetches indexed photo metadata from SQLite.
+  Future<List<Map<String, dynamic>>> fetchPhotos() async {
+    final json = await _requestJson('GET', '/api/v1/photos');
+    final raw = json['photos'];
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    }
+    return const [];
+  }
+
+  String photoThumbUrl(String photoId) =>
+      '${config.normalizedBaseUrl}/api/v1/photos/$photoId/thumb';
+
+  String photoFileUrl(String photoId, {bool upscaled = false}) =>
+      '${config.normalizedBaseUrl}/api/v1/photos/$photoId/file?variant=${upscaled ? 'upscaled' : 'original'}';
+
+  /// Fetches cross-platform Foto Scale queue jobs.
+  Future<List<Map<String, dynamic>>> fetchFotoJobs() async {
+    final json = await _requestJson('GET', '/api/v1/fotosuper/jobs');
+    final raw = json['jobs'];
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    }
+    return const [];
+  }
+
+  Future<Map<String, dynamic>> enqueueFotoJob({
+    required String fileName,
+    required String action,
+    required String model,
+    required String scale,
+    String? dimensionsLabel,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/v1/fotosuper/jobs',
+      body: {
+        'file_name': fileName,
+        'action': action,
+        'model': model,
+        'scale': scale,
+        if (dimensionsLabel != null) 'dimensions_label': dimensionsLabel,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> updateFotoJob(
+    String jobId, {
+    required String status,
+    double? progress,
+    String? errorMessage,
+  }) {
+    return _requestJson(
+      'PATCH',
+      '/api/v1/fotosuper/jobs/$jobId',
+      body: {
+        'status': status,
+        if (progress != null) 'progress': progress,
+        if (errorMessage != null) 'error_message': errorMessage,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> clearCompletedFotoJobs() {
+    return _requestJson('POST', '/api/v1/fotosuper/jobs/clear-completed');
+  }
+
+  Future<Map<String, dynamic>> fetchPortfolioConfig() {
+    return _requestJson('GET', '/api/v1/portfolio/config');
+  }
+
+  Future<Map<String, dynamic>> pushPortfolioConfig(Map<String, Object?> payload) {
+    return _requestJson('PUT', '/api/v1/portfolio/config', body: payload);
+  }
+
+  Future<Map<String, dynamic>> fetchPortfolioState() {
+    return _requestJson('GET', '/api/v1/portfolio/state');
+  }
+
+  Future<Map<String, dynamic>> pushPortfolioState(Map<String, Object?> payload) {
+    return _requestJson('PUT', '/api/v1/portfolio/state', body: payload);
+  }
+
+  Future<Map<String, dynamic>> fetchPortfolioQuotes() {
+    return _requestJson('GET', '/api/v1/portfolio/quotes');
   }
 }

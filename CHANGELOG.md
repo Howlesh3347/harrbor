@@ -3,9 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-20
 
 ### Added
+- Upgraded `server/harrbor-api` to `v0.3.0` with live encrypted Google Drive file browsing (`/api/v1/files/list`, `/mkdir`, `/quota`), multipart photo upload with automatic WebP q82 thumbnails & streaming (`/api/v1/photos/upload`, `/scan`, `/thumb`, `/file`), kernel-enforced Personal RW / Work RO mounts, and live Gold XAU/USD → PKR/gram & PKR/tola quotes.
+- Added `HarrborConnectionController` and full typed `HarrborApiClient` methods in `packages/harrbor_core`, wired with instant local fallback across all 5 Layer 1 modules (`mod_system`, `mod_files`, `mod_photos`, `mod_fotosuper`, `mod_portfolio`) and `JsonFileSettingsPersistence` in `app/lib/bootstrap.dart`.
+- Added Windows queue worker scaffold in `tools/gigapixel_worker/` and prepared Hetzner Storage Box ed25519 SSH key auth + `0 3 * * *` cron inside `server/backups/nightly-backup.sh`.
 - Upgraded `server/harrbor-api` to `v0.2.0` with SQLite persistence (`/data/harrbor.db`), SHA-256 photo index & stacking endpoints (replacing Immich Server), cross-platform Foto Scale job queue, zero-custody portfolio config/state + live BTC/USD & USD/PKR quotes, structured logs, and fixed `getumbrel/umbrel-apps` commit tracking.
 - Added isolated `server/nextcloud-work/` stack (`mariadb:11`, `redis:7-alpine`, `nextcloud:30-apache`, no ONLYOFFICE server, `/Work-Nextcloud` only).
 - Added `server/cloudflared/` tunnel kit (`api.harrbor.com` + `work.harrbor.com`, reserving `harrbor.com`) and `server/backups/` (`rclone-gdrive.service` + nightly encrypted Hetzner `restic` script).

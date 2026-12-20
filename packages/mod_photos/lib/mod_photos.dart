@@ -6,7 +6,7 @@ import 'src/models.dart';
 
 export 'src/models.dart';
 
-/// Swappable photos client backed by Immich server and Google Drive storage.
+/// Swappable photos client backed by Google Drive + `harrbor-api` SQLite index.
 class PhotosModule extends HarrborModule {
   const PhotosModule({
     this.source = const SampleImmichPhotoSource(),
@@ -22,7 +22,7 @@ class PhotosModule extends HarrborModule {
 
   @override
   String get description =>
-      'Immich timeline, variable zoom grid, swipe viewer, and compare slider.';
+      'Google Drive gallery, variable zoom grid, swipe viewer, and compare slider.';
 
   @override
   ModuleCategory get category => ModuleCategory.media;
@@ -40,7 +40,8 @@ class PhotosModule extends HarrborModule {
   @override
   Widget buildHome(BuildContext context, ModuleHost host) {
     return _PhotosTimelineView(
-      photos: source.listPhotos(),
+      fallbackPhotos: source.listPhotos(),
+      connection: host.connection,
       onOpenFotoScale: () => host.openModule('mod_fotosuper'),
     );
   }
@@ -48,11 +49,13 @@ class PhotosModule extends HarrborModule {
 
 class _PhotosTimelineView extends StatefulWidget {
   const _PhotosTimelineView({
-    required this.photos,
+    required this.fallbackPhotos,
+    required this.connection,
     required this.onOpenFotoScale,
   });
 
-  final List<PhotoAsset> photos;
+  final List<PhotoAsset> fallbackPhotos;
+  final HarrborConnectionController connection;
   final VoidCallback onOpenFotoScale;
 
   @override
@@ -64,12 +67,61 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
   int? _viewerIndex;
   bool _compareMode = false;
   PageController? _pageController;
+  List<PhotoAsset>? _livePhotos;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.connection.addListener(_refreshIfConnected);
+    _refreshIfConnected();
+  }
 
   @override
   void dispose() {
+    widget.connection.removeListener(_refreshIfConnected);
     _pageController?.dispose();
     super.dispose();
   }
+
+  Future<void> _refreshIfConnected() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    try {
+      final rows = await client.fetchPhotos();
+      if (rows.isEmpty) {
+        if (mounted) setState(() => _livePhotos = null);
+        return;
+      }
+      final mapped = rows.map((r) {
+        final id = '${r['id'] ?? ''}';
+        final w = (r['width'] as num?)?.toInt() ?? 0;
+        final h = (r['height'] as num?)?.toInt() ?? 0;
+        final bytes = (r['size_bytes'] as num?)?.toInt() ?? 0;
+        final mb = bytes > 0 ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB' : 'WebP';
+        return PhotoAsset(
+          id: id,
+          title: '${r['title'] ?? 'Photo'}',
+          dateGroup: 'Drive library',
+          dimensionsLabel: w > 0 && h > 0 ? '$w × $h' : 'Original',
+          sizeLabel: mb,
+          previewColors: const [Color(0xFF152940), Color(0xFFD4AF37)],
+          isStacked: r['is_stacked'] == true,
+          upscaledLabel: '${r['upscaled_label'] ?? 'Upscaled 6x'}',
+          thumbUrl: client.photoThumbUrl(id),
+          fileUrl: client.photoFileUrl(id),
+          upscaledUrl: r['is_stacked'] == true
+              ? client.photoFileUrl(id, upscaled: true)
+              : null,
+        );
+      }).toList(growable: false);
+
+      if (mounted) setState(() => _livePhotos = mapped);
+    } catch (_) {
+      // Keep local preview fallback when offline.
+    }
+  }
+
+  List<PhotoAsset> get _photos => _livePhotos ?? widget.fallbackPhotos;
 
   void _openViewer(int index) {
     _pageController?.dispose();
@@ -89,8 +141,9 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
 
   Map<String, List<int>> get _groupedIndices {
     final map = <String, List<int>>{};
-    for (int i = 0; i < widget.photos.length; i++) {
-      map.putIfAbsent(widget.photos[i].dateGroup, () => []).add(i);
+    final list = _photos;
+    for (int i = 0; i < list.length; i++) {
+      map.putIfAbsent(list[i].dateGroup, () => []).add(i);
     }
     return map;
   }
@@ -103,6 +156,7 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
 
     final t = HarrborTheme.tokensOf(context);
     final groups = _groupedIndices;
+    final isLive = _livePhotos != null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -141,7 +195,12 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      const HarrborStatusBadge(label: 'Immich preview'),
+                      HarrborStatusBadge(
+                        label: isLive ? 'Live Drive' : 'Drive preview',
+                        tone: isLive
+                            ? HarrborBadgeTone.healthy
+                            : HarrborBadgeTone.neutral,
+                      ),
                     ],
                   ),
                   Row(
@@ -201,9 +260,10 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
                       itemCount: entry.value.length,
                       itemBuilder: (context, idx) {
                         final photoIndex = entry.value[idx];
-                        final photo = widget.photos[photoIndex];
+                        final photo = _photos[photoIndex];
                         return _PhotoTile(
                           photo: photo,
+                          authHeaders: widget.connection.authHeaders,
                           onTap: () => _openViewer(photoIndex),
                         );
                       },
@@ -221,7 +281,7 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
 
   Widget _buildViewer(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final active = widget.photos[_viewerIndex!];
+    final active = _photos[_viewerIndex!];
 
     return Column(
       children: [
@@ -263,7 +323,7 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
                 ),
               ),
               if (active.isStacked)
-                HarrborStatusBadge(
+                const HarrborStatusBadge(
                   label: 'Stacked',
                   tone: HarrborBadgeTone.healthy,
                 ),
@@ -278,10 +338,12 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
                     before: _PhotoPreviewCanvas(
                       photo: active,
                       isUpscaled: false,
+                      authHeaders: widget.connection.authHeaders,
                     ),
                     after: _PhotoPreviewCanvas(
                       photo: active,
                       isUpscaled: true,
+                      authHeaders: widget.connection.authHeaders,
                     ),
                     beforeLabel: 'Original',
                     afterLabel: active.upscaledLabel,
@@ -290,7 +352,7 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
               : PageView.builder(
                   key: const ValueKey('viewer_page_view'),
                   controller: _pageController,
-                  itemCount: widget.photos.length,
+                  itemCount: _photos.length,
                   onPageChanged: (index) {
                     setState(() {
                       _viewerIndex = index;
@@ -303,8 +365,9 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(t.radiusMd),
                         child: _PhotoPreviewCanvas(
-                          photo: widget.photos[index],
+                          photo: _photos[index],
                           isUpscaled: false,
+                          authHeaders: widget.connection.authHeaders,
                         ),
                       ),
                     );
@@ -359,15 +422,26 @@ class _PhotosTimelineViewState extends State<_PhotosTimelineView> {
 class _PhotoTile extends StatelessWidget {
   const _PhotoTile({
     required this.photo,
+    required this.authHeaders,
     required this.onTap,
   });
 
   final PhotoAsset photo;
+  final Map<String, String> authHeaders;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: photo.previewColors,
+        ),
+      ),
+    );
 
     return InkWell(
       borderRadius: BorderRadius.circular(t.radiusSm),
@@ -377,15 +451,15 @@ class _PhotoTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: photo.previewColors,
-                ),
-              ),
-            ),
+            if (photo.thumbUrl != null)
+              Image.network(
+                photo.thumbUrl!,
+                headers: authHeaders,
+                fit: BoxFit.cover,
+                errorBuilder: (context, err, stack) => fallback,
+              )
+            else
+              fallback,
             if (photo.isStacked)
               Positioned(
                 right: 6,
@@ -444,10 +518,12 @@ class _PhotoPreviewCanvas extends StatelessWidget {
   const _PhotoPreviewCanvas({
     required this.photo,
     required this.isUpscaled,
+    required this.authHeaders,
   });
 
   final PhotoAsset photo;
   final bool isUpscaled;
+  final Map<String, String> authHeaders;
 
   @override
   Widget build(BuildContext context) {
@@ -455,8 +531,9 @@ class _PhotoPreviewCanvas extends StatelessWidget {
     final colors = isUpscaled
         ? photo.previewColors
         : photo.previewColors.map((c) => c.withAlpha(190)).toList();
+    final url = isUpscaled ? photo.upscaledUrl : photo.fileUrl;
 
-    return DecoratedBox(
+    final fallback = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: isUpscaled ? Alignment.topLeft : Alignment.bottomRight,
@@ -493,5 +570,15 @@ class _PhotoPreviewCanvas extends StatelessWidget {
         ),
       ),
     );
+
+    if (url != null) {
+      return Image.network(
+        url,
+        headers: authHeaders,
+        fit: BoxFit.contain,
+        errorBuilder: (context, err, stack) => fallback,
+      );
+    }
+    return fallback;
   }
 }
