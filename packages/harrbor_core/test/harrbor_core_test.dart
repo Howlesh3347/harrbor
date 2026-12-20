@@ -270,6 +270,34 @@ void main() {
           return;
         }
 
+        if (req.uri.path == '/api/v1/backups/status' && req.method == 'GET') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({
+              'configured': true,
+              'target_name': 'Hetzner Storage Box',
+              'provider_type': 'sftp',
+              'encryption': 'restic AES-256',
+              'last_status': 'ok',
+              'pending_run': false,
+              'snapshots': [
+                {'short_id': '3d55e526', 'time': '2026-12-20T15:14:04Z'},
+              ],
+            }));
+          await req.response.close();
+          return;
+        }
+
+        if (req.uri.path == '/api/v1/backups/run' && req.method == 'POST') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'ok': true, 'queued': true}));
+          await req.response.close();
+          return;
+        }
+
         req.response.statusCode = HttpStatus.notFound;
         await req.response.close();
       });
@@ -291,6 +319,12 @@ void main() {
 
       final quotes = await client.fetchPortfolioQuotes();
       expect(quotes['btc_usd'], 47000.0);
+
+      final backupStatus = await client.fetchBackupStatus();
+      expect(backupStatus['configured'], isTrue);
+      expect(backupStatus['provider_type'], 'sftp');
+      final backupRun = await client.triggerBackupNow();
+      expect(backupRun['queued'], isTrue);
 
       final conn = HarrborConnectionController();
       conn.updateConfig(

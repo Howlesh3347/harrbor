@@ -442,4 +442,34 @@ class HarrborApiClient {
   Future<Map<String, dynamic>> logout() {
     return _requestJson('POST', '/api/v1/auth/logout');
   }
+
+  Future<Map<String, dynamic>> fetchBackupStatus() {
+    return _requestJson('GET', '/api/v1/backups/status');
+  }
+
+  Future<Map<String, dynamic>> updateBackupConfig({
+    required String targetName,
+    required String providerType,
+    required String schedule,
+    required int keepDaily,
+    required int keepWeekly,
+    required int keepMonthly,
+  }) {
+    return _requestJson(
+      'PUT',
+      '/api/v1/backups/config',
+      body: {
+        'target_name': targetName,
+        'provider_type': providerType,
+        'schedule': schedule,
+        'keep_daily': keepDaily,
+        'keep_weekly': keepWeekly,
+        'keep_monthly': keepMonthly,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> triggerBackupNow() {
+    return _requestJson('POST', '/api/v1/backups/run');
+  }
 }

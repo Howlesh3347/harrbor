@@ -1,4 +1,4 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.5.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.6.0).
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
@@ -37,8 +37,12 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
+BACKUP_STATUS_FILE = DB_FILE.parent / "backup_status.json"
+BACKUP_POLICY_FILE = DB_FILE.parent / "backup_policy.json"
+BACKUP_TRIGGER_FILE = DB_FILE.parent / "backup_trigger.json"
+BACKUP_PROVIDER_TYPES = ("sftp", "s3", "b2", "local", "rest")
 LEGACY_SETTINGS_FILE = Path(
     os.environ.get("HARRBOR_SETTINGS_FILE", "/data/settings.json")
 )
@@ -1700,3 +1704,134 @@ async def upload_look_wallpaper(file: UploadFile = File(...)) -> dict[str, Any]:
         "accent_hex": accent,
         "size_bytes": len(raw),
     }
+
+
+# --- Provider-Neutral Encrypted Backups (restic) ---
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+@app.get("/api/v1/backups/status", dependencies=[Depends(require_auth)])
+def get_backups_status() -> dict[str, Any]:
+    status_data = _read_json_file(BACKUP_STATUS_FILE)
+    policy_data = _read_json_file(BACKUP_POLICY_FILE)
+
+    target_name = str(
+        policy_data.get("target_name")
+        or status_data.get("target_name")
+        or "Hetzner Storage Box"
+    ).strip()
+    provider_type = str(
+        policy_data.get("provider_type")
+        or status_data.get("provider_type")
+        or "sftp"
+    ).strip().lower()
+    if provider_type not in BACKUP_PROVIDER_TYPES:
+        provider_type = "sftp"
+    schedule = str(
+        policy_data.get("schedule")
+        or status_data.get("schedule")
+        or "Daily 03:00 UTC"
+    ).strip()
+
+    status_ret = status_data.get("retention") if isinstance(status_data.get("retention"), dict) else {}
+    retention = {
+        "daily": int(policy_data.get("keep_daily") or status_ret.get("daily") or 7),
+        "weekly": int(policy_data.get("keep_weekly") or status_ret.get("weekly") or 4),
+        "monthly": int(policy_data.get("keep_monthly") or status_ret.get("monthly") or 6),
+    }
+
+    snapshots = status_data.get("snapshots") if isinstance(status_data.get("snapshots"), list) else []
+    included = status_data.get("included_items") if isinstance(status_data.get("included_items"), list) else [
+        "harrbor.db (SQLite)",
+        "nextcloud.sql (MariaDB)",
+        "service .env configs",
+    ]
+
+    return {
+        "configured": bool(status_data.get("configured", False)),
+        "target_name": target_name,
+        "provider_type": provider_type,
+        "repository_masked": str(status_data.get("repository_masked") or ""),
+        "encryption": str(status_data.get("encryption") or "restic AES-256"),
+        "schedule": schedule,
+        "retention": retention,
+        "last_run_at": str(status_data.get("last_run_at") or ""),
+        "last_status": str(status_data.get("last_status") or "never"),
+        "last_error": status_data.get("last_error"),
+        "last_duration_seconds": float(status_data.get("last_duration_seconds") or 0.0),
+        "included_items": included,
+        "snapshots": snapshots,
+        "pending_run": BACKUP_TRIGGER_FILE.exists(),
+        "restore_command_template": "/opt/harrbor/backups/restore-backup.sh <snapshot_id>",
+    }
+
+
+@app.put("/api/v1/backups/config", dependencies=[Depends(require_auth)])
+def update_backups_config(payload: dict[str, Any]) -> dict[str, Any]:
+    target_name = str(payload.get("target_name") or "").strip()[:80]
+    if not target_name:
+        raise HTTPException(status_code=400, detail="target_name is required")
+
+    provider_type = str(payload.get("provider_type") or "").strip().lower()
+    if provider_type not in BACKUP_PROVIDER_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"provider_type must be one of: {', '.join(BACKUP_PROVIDER_TYPES)}",
+        )
+
+    schedule = str(payload.get("schedule") or "Daily 03:00 UTC").strip()[:80]
+
+    def _validate_retention(key: str, default: int) -> int:
+        raw = payload.get(key, default)
+        try:
+            val = int(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail=f"{key} must be an integer")
+        if val < 1 or val > 365:
+            raise HTTPException(status_code=400, detail=f"{key} must be between 1 and 365")
+        return val
+
+    keep_daily = _validate_retention("keep_daily", 7)
+    keep_weekly = _validate_retention("keep_weekly", 4)
+    keep_monthly = _validate_retention("keep_monthly", 6)
+
+    policy = {
+        "target_name": target_name,
+        "provider_type": provider_type,
+        "schedule": schedule,
+        "keep_daily": keep_daily,
+        "keep_weekly": keep_weekly,
+        "keep_monthly": keep_monthly,
+        "updated_at": _utc_now(),
+    }
+    BACKUP_POLICY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BACKUP_POLICY_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+    tmp.replace(BACKUP_POLICY_FILE)
+
+    _log_event(
+        "backups",
+        "INFO",
+        f"Updated backup target '{target_name}' ({provider_type}), retention {keep_daily}d/{keep_weekly}w/{keep_monthly}m.",
+    )
+    return {"ok": True, "policy": policy}
+
+
+@app.post("/api/v1/backups/run", dependencies=[Depends(require_auth)])
+def trigger_backup_run() -> dict[str, Any]:
+    requested_at = _utc_now()
+    BACKUP_TRIGGER_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BACKUP_TRIGGER_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"requested_at": requested_at}), encoding="utf-8")
+    tmp.replace(BACKUP_TRIGGER_FILE)
+    _log_event("backups", "INFO", "Manual backup requested.")
+    return {"ok": True, "queued": True, "requested_at": requested_at}

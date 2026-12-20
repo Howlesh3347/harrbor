@@ -3,6 +3,14 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-20
+
+### Added
+- Provider-neutral encrypted backups backend (`harrbor-api` `v0.6.0`): `GET /api/v1/backups/status`, `PUT /api/v1/backups/config`, and `POST /api/v1/backups/run` supporting any `restic` target (`sftp`, `s3`, `b2`, `local`, `rest`), credential-free masked repository labels, snapshot listing, and retention policy overrides.
+- Upgraded `server/backups/nightly-backup.sh` with `--status-only`, optional policy JSON overrides, and atomic `backup_status.json` updates (still 100% compatible with existing `/opt/harrbor/backups/.env`).
+- Added `server/backups/restore-backup.sh` (non-destructive restore + automatic SQLite `PRAGMA integrity_check` & non-empty `nextcloud.sql` check; verified against live Hetzner snapshot `3d55e526`) and `server/backups/harrbor-backup-trigger.sh` (`flock`-guarded manual run helper).
+- Added clean Umbrel-style **Backups** sub-view (`app/lib/features/settings/backups_sheet.dart`) opened from **Settings → System → Backups**, plus live backup status & **Back up now** action inside `mod_system`.
+
 ## [0.5.0] - 2026-12-20
 
 ### Removed

@@ -38,7 +38,7 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             health = api.health()
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.5.0")
+            self.assertEqual(health["version"], "0.6.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
@@ -170,6 +170,43 @@ class HarrborApiV3Tests(unittest.TestCase):
             api.auth_revoke_session(sessions[0]["id"])
             api.auth_disable_2fa({"password": "correct-horse-battery"})
             self.assertFalse(api.auth_status()["totp_enabled"])
+
+            # Provider-neutral backup status, policy validation, and manual trigger
+            b_status = api.get_backups_status()
+            self.assertFalse(b_status["configured"])
+            self.assertEqual(b_status["provider_type"], "sftp")
+            self.assertFalse(b_status["pending_run"])
+
+            saved_policy = api.update_backups_config(
+                {
+                    "target_name": "Backblaze Vault",
+                    "provider_type": "b2",
+                    "schedule": "Daily 03:00 UTC",
+                    "keep_daily": 14,
+                    "keep_weekly": 6,
+                    "keep_monthly": 12,
+                }
+            )
+            self.assertTrue(saved_policy["ok"])
+
+            b_status_after = api.get_backups_status()
+            self.assertEqual(b_status_after["target_name"], "Backblaze Vault")
+            self.assertEqual(b_status_after["provider_type"], "b2")
+            self.assertEqual(b_status_after["retention"]["daily"], 14)
+
+            with self.assertRaises(HTTPException) as bad_prov:
+                api.update_backups_config({"target_name": "X", "provider_type": "dropbox"})
+            self.assertEqual(bad_prov.exception.status_code, 400)
+
+            with self.assertRaises(HTTPException) as bad_ret:
+                api.update_backups_config(
+                    {"target_name": "X", "provider_type": "sftp", "keep_daily": 0}
+                )
+            self.assertEqual(bad_ret.exception.status_code, 400)
+
+            trig = api.trigger_backup_run()
+            self.assertTrue(trig["queued"])
+            self.assertTrue(api.get_backups_status()["pending_run"])
 
 
 if __name__ == "__main__":

@@ -67,8 +67,10 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
   SystemTelemetrySnapshot? _liveStats;
   List<UmbrelReleaseEntry>? _liveReleases;
   List<HarrborConsoleLogEntry>? _liveLogs;
+  Map<String, dynamic>? _liveBackup;
   final List<double> _cpuHistory = [];
   bool _loading = false;
+  bool _triggeringBackup = false;
 
   @override
   void initState() {
@@ -105,10 +107,12 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
         client.fetchTelemetry(),
         client.fetchUmbrelReleases(),
         client.fetchLogs(),
+        client.fetchBackupStatus().catchError((_) => <String, dynamic>{}),
       ]);
       final tJson = results[0] as Map<String, dynamic>;
       final rList = results[1] as List<Map<String, dynamic>>;
       final lList = results[2] as List<Map<String, dynamic>>;
+      final bJson = results[3] as Map<String, dynamic>;
 
       final uptime = (tJson['uptime_seconds'] as num?)?.toInt() ?? 0;
       final liveStats = SystemTelemetrySnapshot(
@@ -161,10 +165,36 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
         if (_cpuHistory.length > 24) _cpuHistory.removeAt(0);
         _liveReleases = liveReleases;
         _liveLogs = liveLogs;
+        if (bJson.isNotEmpty) {
+          _liveBackup = bJson;
+        }
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _triggerBackup() async {
+    final client = widget.connection.client;
+    if (client == null || _triggeringBackup) return;
+    setState(() => _triggeringBackup = true);
+    try {
+      await client.triggerBackupNow();
+      await _refreshIfConnected();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Backup queued. It will start within a minute.'),
+        ),
+      );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not queue backup: $err')),
+      );
+    } finally {
+      if (mounted) setState(() => _triggeringBackup = false);
     }
   }
 
@@ -296,25 +326,90 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
         LayoutBuilder(
           builder: (context, constraints) {
             final sideBySide = constraints.maxWidth >= 820;
+            final liveB = _liveBackup;
+            final backupTitle = liveB != null
+                ? '${liveB['target_name'] ?? 'Backup target'} · ${'${liveB['provider_type'] ?? 'sftp'}'.toUpperCase()}'
+                : backup.destination;
+            final backupLastStatus = '${liveB?['last_status'] ?? 'never'}';
+            final backupPending = liveB?['pending_run'] == true;
+            final backupBadgeLabel = liveB == null
+                ? 'Preview'
+                : (backupPending
+                    ? 'Queued'
+                    : (liveB['configured'] != true
+                        ? 'Not configured'
+                        : (backupLastStatus == 'ok'
+                            ? 'Healthy'
+                            : (backupLastStatus == 'error'
+                                ? 'Error'
+                                : 'Pending'))));
+            final backupBadgeTone = liveB == null
+                ? HarrborBadgeTone.neutral
+                : (backupPending
+                    ? HarrborBadgeTone.warning
+                    : (backupLastStatus == 'ok'
+                        ? HarrborBadgeTone.healthy
+                        : (backupLastStatus == 'error'
+                            ? HarrborBadgeTone.error
+                            : HarrborBadgeTone.warning)));
+            final snapshots = (liveB?['snapshots'] is List)
+                ? (liveB!['snapshots'] as List).whereType<Map>().toList()
+                : const <Map>[];
+            final latestSnap = snapshots.isNotEmpty
+                ? '${snapshots.first['short_id'] ?? ''}'
+                : '';
+            final lastRunShort = liveB != null &&
+                    '${liveB['last_run_at'] ?? ''}'.isNotEmpty
+                ? '${liveB['last_run_at']}'.split('T').first
+                : backup.lastRunLabel;
+            final scheduleSubtitle = liveB != null
+                ? '${liveB['schedule'] ?? 'Daily 03:00 UTC'} · Last: $lastRunShort'
+                : '${backup.nextRunLabel} · ${backup.lastRunLabel}';
+
             final backupCard = HarrborWindowFrame(
               title: 'Backups',
-              subtitle: backup.destination,
+              subtitle: backupTitle,
               trailing: HarrborStatusBadge(
-                label: backup.statusLabel,
-                tone: HarrborBadgeTone.healthy,
+                label: backupBadgeLabel,
+                tone: backupBadgeTone,
               ),
               bodyPadding: EdgeInsets.zero,
               child: Column(
                 children: [
                   HarrborSettingsRow(
                     title: 'Encryption',
-                    subtitle: backup.encryption,
+                    subtitle: liveB != null
+                        ? '${liveB['encryption'] ?? 'restic AES-256'}'
+                        : backup.encryption,
                   ),
                   Divider(height: 1, color: t.borderSubtle),
                   HarrborSettingsRow(
                     title: 'Schedule',
-                    subtitle: '${backup.nextRunLabel} · ${backup.lastRunLabel}',
+                    subtitle: scheduleSubtitle,
                   ),
+                  if (liveB != null) ...[
+                    Divider(height: 1, color: t.borderSubtle),
+                    HarrborSettingsRow(
+                      title: 'Snapshots',
+                      subtitle: snapshots.isEmpty
+                          ? 'No snapshots recorded yet.'
+                          : '${snapshots.length} stored${latestSnap.isNotEmpty ? ' · Latest $latestSnap' : ''}',
+                      trailing: widget.connection.isConnected
+                          ? OutlinedButton(
+                              onPressed: (_triggeringBackup || backupPending)
+                                  ? null
+                                  : _triggerBackup,
+                              child: Text(
+                                backupPending
+                                    ? 'Queued'
+                                    : (_triggeringBackup
+                                        ? 'Queuing...'
+                                        : 'Back up now'),
+                              ),
+                            )
+                          : null,
+                    ),
+                  ],
                   Divider(height: 1, color: t.borderSubtle),
                   HarrborSettingsRow(
                     title: 'Core storage fallback',

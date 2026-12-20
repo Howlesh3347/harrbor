@@ -57,11 +57,32 @@ void main() {
     expect(find.text('DESKTOP & ANDROID APPS'), findsOneWidget);
     expect(find.text('No custom apps added yet.'), findsOneWidget);
 
-    // Switch to System tab to verify App updates and run health checks.
+    // Switch to System tab to verify App updates, Backups sub-view, and health checks.
     await tester.tap(find.text('System'));
     await tester.pumpAndSettle();
     expect(find.text('App updates'), findsOneWidget);
     expect(find.byKey(const ValueKey('check_app_updates')), findsOneWidget);
+    expect(find.byKey(const ValueKey('open_backups_sheet')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('open_backups_sheet')));
+    await tester.pumpAndSettle();
+    expect(find.text('TARGET & RETENTION'), findsOneWidget);
+    final provDropdown = find.byKey(const ValueKey('backup_provider_dropdown'));
+    await tester.ensureVisible(provDropdown);
+    await tester.tap(provDropdown);
+    await tester.pumpAndSettle();
+    expect(find.text('Backblaze B2'), findsOneWidget);
+    expect(find.text('S3 Compatible (AWS / R2 / MinIO)'), findsOneWidget);
+    await tester.tap(find.text('Backblaze B2').last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('SNAPSHOTS & RESTORE'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('SNAPSHOTS & RESTORE'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close').last);
+    await tester.pumpAndSettle();
 
     final checkBtn = find.byKey(const ValueKey('run_health_checks'));
     await tester.ensureVisible(checkBtn);

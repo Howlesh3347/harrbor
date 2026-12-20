@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../bootstrap.dart';
 import '../../services/app_launcher.dart';
 import '../hub/hub_screen.dart';
+import 'backups_sheet.dart';
 
 enum _SettingsTab {
   all('All'),
@@ -98,6 +99,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _syncingServer = false;
   Map<String, dynamic>? _telemetry;
   Map<String, dynamic>? _quota;
+  Map<String, dynamic>? _backupStatus;
   bool? _totpEnabled;
   bool? _passwordSet;
 
@@ -160,10 +162,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final tel = await client.fetchTelemetry();
       final q = await client.fetchDriveQuota();
+      final b = await client.fetchBackupStatus().catchError((_) => <String, dynamic>{});
       if (!mounted) return;
       setState(() {
         _telemetry = tel;
         _quota = q;
+        if (b.isNotEmpty) _backupStatus = b;
       });
     } catch (_) {
       // Quietly keep cached/placeholder values.
@@ -689,7 +693,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 22),
       ],
       if (_showTab(_SettingsTab.system) &&
-          _matches('system update updates version release health diagnostics')) ...[
+          _matches('system update updates version release health diagnostics backup backups restore restic hetzner')) ...[
         _buildSystemSection(t, registry),
       ],
     ];
@@ -1604,8 +1608,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  void _openBackupsSheet() {
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close backups',
+      barrierColor: Colors.transparent,
+      pageBuilder: (dialogContext, animation, secondaryAnimation) => Material(
+        type: MaterialType.transparency,
+        child: HarrborSheetScaffold(
+          onClose: () => Navigator.of(dialogContext).pop(),
+          child: BackupsSheet(
+            runtime: widget.runtime,
+            onClose: () => Navigator.of(dialogContext).pop(),
+          ),
+        ),
+      ),
+    ).then((_) {
+      if (mounted) _loadLiveMeters();
+    });
+  }
+
   Widget _buildSystemSection(HarrborThemeTokens t, ModuleRegistry registry) {
     final updater = widget.runtime.updater;
+    final b = _backupStatus;
+    final backupSubtitle = b == null
+        ? 'Encrypted server snapshots (SFTP, S3, B2, Local, REST).'
+        : '${b['target_name'] ?? 'Backup target'} · ${'${b['provider_type'] ?? 'sftp'}'.toUpperCase()} · ${b['last_status'] == 'ok' ? 'Healthy' : (b['pending_run'] == true ? 'Queued' : '${b['last_status'] ?? 'Ready'}')}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1618,6 +1647,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 updater.status == HarrborUpdateStatus.installing;
             return HarrborGroupedCard(
               children: [
+                _SettingsRow(
+                  icon: Icons.backup_outlined,
+                  highlightedIcon: b?['last_status'] == 'ok',
+                  title: 'Backups',
+                  subtitle: backupSubtitle,
+                  trailing: OutlinedButton(
+                    key: const ValueKey('open_backups_sheet'),
+                    onPressed: _openBackupsSheet,
+                    child: const Text('Open'),
+                  ),
+                ),
                 _SettingsRow(
                   icon: Icons.system_update_alt,
                   highlightedIcon: updater.hasUpdate,
