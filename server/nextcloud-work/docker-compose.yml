@@ -1,6 +1,6 @@
 services:
   nextcloud-db:
-    image: mariadb:11
+    image: mariadb:11.8
     container_name: harrbor-nextcloud-db
     restart: unless-stopped
     command: --transaction-isolation=READ-COMMITTED --log-bin=binlog --binlog-format=ROW
@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
 
   nextcloud-app:
-    image: nextcloud:30-apache
+    image: nextcloud:33-apache
     container_name: harrbor-nextcloud-work
     restart: unless-stopped
     depends_on:
