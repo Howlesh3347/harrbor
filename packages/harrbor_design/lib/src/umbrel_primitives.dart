@@ -469,9 +469,11 @@ class HarrborModalWindow extends StatelessWidget {
         SafeArea(
           child: Center(
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isDesktop ? 24 : 14,
-                vertical: isDesktop ? 20 : 12,
+              padding: EdgeInsets.fromLTRB(
+                isDesktop ? 24 : 14,
+                isDesktop ? 20 : 12,
+                isDesktop ? 24 : 14,
+                isDesktop ? 28 : 20,
               ),
               child: TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0.0, end: 1.0),

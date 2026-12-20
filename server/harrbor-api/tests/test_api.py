@@ -20,6 +20,7 @@ def _load_api(db_path: str, gdrive_root: str):
     os.environ["HARRBOR_GDRIVE_PERSONAL"] = str(Path(gdrive_root) / "Personal-Harrbor")
     os.environ["HARRBOR_GDRIVE_WORK"] = str(Path(gdrive_root) / "Work-Nextcloud")
     os.environ["HARRBOR_API_TOKEN"] = ""
+    os.environ["HARRBOR_ENABLE_LEGACY_MEDIA"] = "0"
     spec = importlib.util.spec_from_file_location("harrbor_api_app_v3", API_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
@@ -38,7 +39,7 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             health = api.health()
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.6.0")
+            self.assertEqual(health["version"], "0.7.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
@@ -147,22 +148,76 @@ class HarrborApiV3Tests(unittest.TestCase):
             self.assertTrue(api.auth_status()["password_set"])
             self.assertFalse(api.auth_status()["totp_enabled"])
 
-            login_plain = api.auth_login({"password": "correct-horse-battery", "device_name": "Phone"})
+            class _FakeClient:
+                def __init__(self, host: str) -> None:
+                    self.host = host
+
+            class _FakeRequest:
+                def __init__(self, ip: str = "127.0.0.1") -> None:
+                    self.headers = {"cf-connecting-ip": ip}
+                    self.client = _FakeClient(ip)
+
+            login_plain = api.auth_login(
+                {"password": "correct-horse-battery", "device_name": "Phone"},
+                _FakeRequest(),
+            )
             self.assertFalse(login_plain["requires_2fa"])
             self.assertTrue(login_plain["token"].startswith("hbr_"))
 
             with self.assertRaises(HTTPException):
-                api.auth_login({"password": "wrong-password"})
+                api.auth_login({"password": "wrong-password"}, _FakeRequest())
+
+            # Verify legacy media endpoints are disabled by default
+            with self.assertRaises(HTTPException) as disabled_ctx:
+                api.require_legacy_media()
+            self.assertEqual(disabled_ctx.exception.status_code, 410)
 
             enroll = api.auth_enroll_2fa()
             self.assertTrue(enroll["otpauth_uri"].startswith("otpauth://totp/"))
             valid_code = api._totp_at(enroll["secret"], int(__import__("time").time() // 30))
             enabled = api.auth_enable_2fa({"code": valid_code})
             self.assertTrue(enabled["totp_enabled"])
+            self.assertEqual(len(enabled["recovery_codes"]), 8)
 
-            login_2fa = api.auth_login({"password": "correct-horse-battery", "device_name": "Laptop"})
+            # Per-IP rate limiting: exhausting IP A must NOT block IP B
+            for _ in range(10):
+                api._record_login_failure("1.2.3.4")
+            with self.assertRaises(HTTPException) as rl:
+                api._check_login_rate_limit("1.2.3.4")
+            self.assertEqual(rl.exception.status_code, 429)
+            api._check_login_rate_limit("5.6.7.8")  # should NOT raise
+
+            # Recovery code single-use verification
+            login_rec = api.auth_login(
+                {"password": "correct-horse-battery", "device_name": "Backup PC"},
+                _FakeRequest("9.9.9.9"),
+            )
+            self.assertTrue(login_rec["requires_2fa"])
+            first_recovery = enabled["recovery_codes"][0]
+            rec_ok = api.auth_verify_2fa(
+                {"challenge_id": login_rec["challenge_id"], "code": first_recovery},
+                _FakeRequest("9.9.9.9"),
+            )
+            self.assertTrue(rec_ok["used_recovery_code"])
+            login_rec2 = api.auth_login(
+                {"password": "correct-horse-battery", "device_name": "Retry PC"},
+                _FakeRequest("9.9.9.9"),
+            )
+            with self.assertRaises(HTTPException):
+                api.auth_verify_2fa(
+                    {"challenge_id": login_rec2["challenge_id"], "code": first_recovery},
+                    _FakeRequest("9.9.9.9"),
+                )
+
+            login_2fa = api.auth_login(
+                {"password": "correct-horse-battery", "device_name": "Laptop"},
+                _FakeRequest("9.9.9.9"),
+            )
             self.assertTrue(login_2fa["requires_2fa"])
-            verified = api.auth_verify_2fa({"challenge_id": login_2fa["challenge_id"], "code": valid_code})
+            verified = api.auth_verify_2fa(
+                {"challenge_id": login_2fa["challenge_id"], "code": valid_code},
+                _FakeRequest("9.9.9.9"),
+            )
             self.assertTrue(verified["token"].startswith("hbr_"))
 
             sessions = api.auth_list_sessions()["sessions"]

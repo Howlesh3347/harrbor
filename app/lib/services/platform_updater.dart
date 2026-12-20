@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -5,6 +6,58 @@ import 'package:harrbor_core/harrbor_core.dart';
 
 const MethodChannel _androidUpdaterChannel =
     MethodChannel('com.harrbor.harrbor_app/updater');
+
+String _harrborBaseDataDir() {
+  if (Platform.isWindows) {
+    final local = Platform.environment['LOCALAPPDATA'];
+    if (local != null && local.isNotEmpty) {
+      return '$local\\Harrbor';
+    }
+  }
+  return '${Directory.systemTemp.path}\\Harrbor';
+}
+
+File _pendingUpdateFile() =>
+    File('${_harrborBaseDataDir()}\\logs\\pending_update.json');
+
+File _updateLogFile() =>
+    File('${_harrborBaseDataDir()}\\logs\\update.log');
+
+Future<void> _appendUpdateLog(String message) async {
+  try {
+    final file = _updateLogFile();
+    await file.parent.create(recursive: true);
+    final line = '[${DateTime.now().toUtc().toIso8601String()}] $message\r\n';
+    await file.writeAsString(line, mode: FileMode.append);
+  } catch (_) {}
+}
+
+/// Checks if a previous Windows update attempt did not complete so the shell
+/// can notify the user instead of failing silently.
+Future<String?> checkPendingUpdateFailure(String currentVersion) async {
+  if (!Platform.isWindows) return null;
+  final file = _pendingUpdateFile();
+  if (!await file.exists()) return null;
+  try {
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! Map) {
+      await file.delete();
+      return null;
+    }
+    final target = '${decoded['target_version'] ?? ''}'.trim();
+    if (target.isEmpty || compareSemVer(currentVersion, target) >= 0) {
+      await file.delete();
+      return null;
+    }
+    await file.delete();
+    return target;
+  } catch (_) {
+    try {
+      await file.delete();
+    } catch (_) {}
+    return null;
+  }
+}
 
 /// Downloads and launches an in-place update on Windows or Android.
 Future<HarrborUpdateInstallResult> installHarrborUpdate(
@@ -44,9 +97,16 @@ Future<HarrborUpdateInstallResult> _installWindowsUpdate(
     );
   }
 
-  final workDir = '${Directory.systemTemp.path}\\harrbor-update';
+  final baseDir = _harrborBaseDataDir();
+  final workDir = '$baseDir\\update';
+  final stagingDir = '$workDir\\staging';
+  final logsDir = '$baseDir\\logs';
   final zipPath = '$workDir\\harrbor-windows-x64.zip';
   final installDir = File(executablePath).parent.path;
+
+  await Directory(workDir).create(recursive: true);
+  await Directory(logsDir).create(recursive: true);
+  await _appendUpdateLog('Starting update to v${release.version} in $installDir');
 
   onProgress(0.0, 'Downloading v${release.version} for Windows...');
   await HarrborUpdateController.downloadFile(
@@ -57,55 +117,94 @@ Future<HarrborUpdateInstallResult> _installWindowsUpdate(
       onProgress(p, 'Downloading v${release.version}$pct...');
     },
   );
+  await _appendUpdateLog('Downloaded archive to $zipPath');
 
-  onProgress(null, 'Preparing installer...');
-  final escapedZip = zipPath.replaceAll("'", "''");
-  final escapedInstallDir = installDir.replaceAll("'", "''");
-  final escapedExe = executablePath.replaceAll("'", "''");
-  final escapedStaging = '$workDir\\staging'.replaceAll("'", "''");
-
-  final scriptFile = File('$workDir\\apply_update.ps1');
-  await scriptFile.writeAsString('''
-\$ErrorActionPreference = "Stop"
-\$appPid = $pid
-for (\$i = 0; \$i -lt 40; \$i++) {
-  if (-not (Get-Process -Id \$appPid -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 250
-}
-if (Test-Path '$escapedStaging') {
-  Remove-Item '$escapedStaging' -Recurse -Force -ErrorAction SilentlyContinue
-}
-Expand-Archive -Path '$escapedZip' -DestinationPath '$escapedStaging' -Force
-Copy-Item -Path '$escapedStaging\\*' -Destination '$escapedInstallDir' -Recurse -Force
-Remove-Item '$escapedStaging' -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item '$escapedZip' -Force -ErrorAction SilentlyContinue
-\$targetExe = Join-Path '$escapedInstallDir' 'Harrbor.exe'
-\$legacyExe = Join-Path '$escapedInstallDir' 'harrbor_app.exe'
-if (Test-Path \$targetExe) {
-  if (Test-Path \$legacyExe) {
-    Remove-Item \$legacyExe -Force -ErrorAction SilentlyContinue
+  // Extract BEFORE closing Harrbor using Windows' built-in signed tar.exe.
+  onProgress(null, 'Extracting update...');
+  final staging = Directory(stagingDir);
+  if (await staging.exists()) {
+    await staging.delete(recursive: true);
   }
-  Start-Process -FilePath \$targetExe -WorkingDirectory '$escapedInstallDir'
-} else {
-  Start-Process -FilePath '$escapedExe' -WorkingDirectory '$escapedInstallDir'
-}
+  await staging.create(recursive: true);
+
+  final extractResult = await Process.run(
+    'tar.exe',
+    ['-xf', zipPath, '-C', stagingDir],
+  );
+  if (extractResult.exitCode != 0) {
+    final msg = 'Extraction failed (exit ${extractResult.exitCode}): ${extractResult.stderr}';
+    await _appendUpdateLog(msg);
+    return const HarrborUpdateInstallResult(
+      ok: false,
+      message: 'Could not extract update archive. Check update.log for details.',
+    );
+  }
+
+  final stagedExe = File('$stagingDir\\Harrbor.exe');
+  if (!await stagedExe.exists()) {
+    await _appendUpdateLog('Harrbor.exe missing from staging dir after extraction.');
+    return const HarrborUpdateInstallResult(
+      ok: false,
+      message: 'Update archive is incomplete (Harrbor.exe not found).',
+    );
+  }
+
+  // Record pending update marker so next launch can report if apply failed.
+  final pendingFile = _pendingUpdateFile();
+  await pendingFile.parent.create(recursive: true);
+  await pendingFile.writeAsString(
+    jsonEncode({
+      'target_version': release.version,
+      'started_at': DateTime.now().toUtc().toIso8601String(),
+    }),
+  );
+
+  // Use standard cmd.exe batch + robocopy (no PowerShell ExecutionPolicy Bypass).
+  final logPath = _updateLogFile().path;
+  final scriptFile = File('$workDir\\apply_update.cmd');
+  await scriptFile.writeAsString('''
+@echo off
+setlocal enableextensions
+set "LOG=$logPath"
+set "STAGING=$stagingDir"
+set "TARGET=$installDir"
+set "BACKUP=$workDir\\rollback"
+echo [%DATE% %TIME%] Waiting for Harrbor (PID $pid) to exit...>>"%LOG%"
+for /L %%I in (1,1,40) do (
+  tasklist /FI "PID eq $pid" 2>NUL | find /I "$pid" >NUL
+  if errorlevel 1 goto :exited
+  ping -n 1 -w 250 127.0.0.1 >NUL
+)
+:exited
+if exist "%BACKUP%" rmdir /S /Q "%BACKUP%" >NUL 2>&1
+mkdir "%BACKUP%" >NUL 2>&1
+if exist "%TARGET%\\Harrbor.exe" copy /Y "%TARGET%\\Harrbor.exe" "%BACKUP%\\Harrbor.exe" >NUL 2>&1
+echo [%DATE% %TIME%] Applying staged files to "%TARGET%"...>>"%LOG%"
+robocopy "%STAGING%" "%TARGET%" /E /IS /IT /R:5 /W:1 /NP /NFL /NDL >>"%LOG%" 2>&1
+set "RC=%ERRORLEVEL%"
+if %RC% GEQ 8 (
+  echo [%DATE% %TIME%] Robocopy failed with exit %RC%. Restoring rollback executable...>>"%LOG%"
+  if exist "%BACKUP%\\Harrbor.exe" copy /Y "%BACKUP%\\Harrbor.exe" "%TARGET%\\Harrbor.exe" >NUL 2>&1
+  goto :launch
+)
+echo [%DATE% %TIME%] Update applied successfully (robocopy exit %RC%).>>"%LOG%"
+rmdir /S /Q "%STAGING%" >NUL 2>&1
+del /Q "$zipPath" >NUL 2>&1
+:launch
+if exist "%TARGET%\\harrbor_app.exe" del /Q "%TARGET%\\harrbor_app.exe" >NUL 2>&1
+echo [%DATE% %TIME%] Relaunching Harrbor.exe...>>"%LOG%"
+start "" /D "%TARGET%" "%TARGET%\\Harrbor.exe"
+exit /b 0
 ''');
 
-  onProgress(null, 'Installing and relaunching...');
+  onProgress(null, 'Applying update and relaunching...');
+  await _appendUpdateLog('Launching apply_update.cmd');
   await Process.start(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-WindowStyle',
-      'Hidden',
-      '-File',
-      scriptFile.path,
-    ],
+    'cmd.exe',
+    ['/c', scriptFile.path],
     mode: ProcessStartMode.detached,
   );
-  await Future<void>.delayed(const Duration(milliseconds: 200));
+  await Future<void>.delayed(const Duration(milliseconds: 250));
   exit(0);
 }
 

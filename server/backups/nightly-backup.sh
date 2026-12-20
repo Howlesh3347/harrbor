@@ -131,6 +131,8 @@ payload = {
     "included_items": [
         "harrbor.db (SQLite)",
         "nextcloud.sql (MariaDB)",
+        "rclone.conf (Drive crypt keys)",
+        "docker-compose & systemd configs",
         "service .env configs",
     ],
     "snapshots": trimmed,
@@ -221,9 +223,16 @@ if sudo docker ps --format '{{.Names}}' | grep -q '^harrbor-nextcloud-db$'; then
     > "$STAGE_DIR/nextcloud.sql"
 fi
 
-# 3. Encrypted snapshot to configured restic repository
+# 3. Encrypted snapshot to configured restic repository (data + keys + configs)
 BACKUP_PATHS=("$STAGE_DIR")
-for cfg in /opt/harrbor/harrbor-api/.env /opt/harrbor/nextcloud-work/.env; do
+for cfg in \
+  /opt/harrbor/harrbor-api/.env \
+  /opt/harrbor/harrbor-api/docker-compose.yml \
+  /opt/harrbor/nextcloud-work/.env \
+  /opt/harrbor/nextcloud-work/docker-compose.yml \
+  /opt/harrbor/cloudflared/docker-compose.yml \
+  /opt/harrbor/backups/rclone-gdrive.service \
+  /home/ubuntu/.config/rclone/rclone.conf; do
   if [[ -f "$cfg" ]]; then
     BACKUP_PATHS+=("$cfg")
   fi

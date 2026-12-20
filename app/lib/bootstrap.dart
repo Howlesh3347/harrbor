@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:mod_files/mod_files.dart';
@@ -45,19 +46,23 @@ class HarrborRuntime {
   final DeviceKind defaultDeviceKind;
   final SettingsPersistence? persistence;
   final SessionPersistence? sessionPersistence;
+  SettingsPersistence? _resolvedPersistence;
   Timer? _persistTimer;
   Timer? _syncTimer;
   bool _isPullingSettings = false;
+  bool _initialLoadDone = false;
+
+  SettingsPersistence? get _activePersistence => _resolvedPersistence ?? persistence;
 
   void _schedulePersist() {
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(milliseconds: 350), () {
-      persistence?.save(settings);
+      _activePersistence?.save(settings);
     });
   }
 
   void _scheduleAutoSync() {
-    if (_isPullingSettings || !connection.isConnected) return;
+    if (!_initialLoadDone || _isPullingSettings || !connection.isConnected) return;
     _syncTimer?.cancel();
     _syncTimer = Timer(const Duration(seconds: 2), () {
       final client = connection.client;
@@ -73,13 +78,30 @@ class HarrborRuntime {
     _isPullingSettings = true;
     try {
       await client.pullSettingsInto(settings);
+      await _activePersistence?.save(settings);
     } finally {
       _isPullingSettings = false;
     }
   }
 
+  Future<void> _ensureAndroidPersistence() async {
+    if (_activePersistence != null) return;
+    if (!Platform.isAndroid) return;
+    try {
+      const ch = MethodChannel('com.harrbor.harrbor_app/updater');
+      final base = await ch.invokeMethod<String>('getPrivateDir');
+      if (base != null && base.isNotEmpty) {
+        _resolvedPersistence = JsonFileSettingsPersistence('$base/settings.json');
+        settings.addListener(_schedulePersist);
+      }
+    } catch (_) {
+      // Keep in-memory settings cleanly if channel unavailable.
+    }
+  }
+
   Future<void> loadPersistedSettings() async {
-    final p = persistence;
+    await _ensureAndroidPersistence();
+    final p = _activePersistence;
     if (p != null) {
       try {
         await p.loadInto(settings);
@@ -99,23 +121,31 @@ class HarrborRuntime {
         final saved = await sp.load();
         if (saved != null && saved.apiToken.isNotEmpty) {
           connection.updateConfig(saved);
-          unawaited(
-            HarrborApiClient(config: saved).checkHealth().then((health) {
-              connection.setHealth(health);
-            }),
-          );
+          try {
+            final api = HarrborApiClient(config: saved);
+            final health = await api.checkHealth();
+            connection.setHealth(health);
+            if (health.ok) {
+              // Pull server settings BEFORE enabling auto-push so a stale/fresh device
+              // never overwrites newer preferences on the other device.
+              await pullSettingsQuietly(api);
+            }
+          } catch (_) {
+            // Keep local-first state quietly on network error.
+          }
         }
       } catch (_) {
         // Keep local-first state quietly on load error.
       }
     }
+    _initialLoadDone = true;
     await wallpapers.initFromCache();
   }
 
   void dispose() {
     _persistTimer?.cancel();
     _syncTimer?.cancel();
-    if (persistence != null) {
+    if (persistence != null || _resolvedPersistence != null) {
       settings.removeListener(_schedulePersist);
     }
     settings.removeListener(_scheduleAutoSync);

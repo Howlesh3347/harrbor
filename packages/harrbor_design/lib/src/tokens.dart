@@ -168,13 +168,18 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     radiusIconTile: 8.0,
   );
 
-  /// Derives a complete token set using [brand] (normalizing lightness to 25%,
-  /// 33%, and 41% for fills, hover states, and high-contrast text accents).
+  /// Derives a complete token set using [brand], steering red/orange hues to
+  /// Harrbor's teal so alerts/errors keep unambiguous red contrast, and using
+  /// readable lightness values (40%, 48%, and 62%) on dark glass surfaces.
   HarrborThemeTokens withBrand(Color brand) {
-    final hsl = HSLColor.fromColor(brand);
-    final base = hsl.withSaturation(hsl.saturation.clamp(0.55, 1.0)).withLightness(0.25).toColor();
-    final lighter = hsl.withSaturation(hsl.saturation.clamp(0.55, 1.0)).withLightness(0.33).toColor();
-    final lightest = hsl.withSaturation(hsl.saturation.clamp(0.55, 1.0)).withLightness(0.45).toColor();
+    var hsl = HSLColor.fromColor(brand);
+    if (hsl.hue < 28.0 || hsl.hue > 335.0) {
+      hsl = HSLColor.fromColor(const Color(0xFF0E7C86));
+    }
+    final sat = hsl.saturation.clamp(0.45, 0.78);
+    final base = hsl.withSaturation(sat).withLightness(0.40).toColor();
+    final lighter = hsl.withSaturation(sat).withLightness(0.48).toColor();
+    final lightest = hsl.withSaturation(sat).withLightness(0.62).toColor();
     return copyWith(
       accent: base,
       accentFrameBorder: lighter,

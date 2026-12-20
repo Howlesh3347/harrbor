@@ -3,6 +3,23 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-20
+
+### Security & Data Safety
+- Added `/home/ubuntu/.config/rclone/rclone.conf` (Drive crypt keys), `rclone-gdrive.service`, and all 3 `docker-compose.yml` files to `server/backups/nightly-backup.sh` and ran snapshot `0ae8e584` live to Hetzner Storage Box.
+- Replaced global login rate limit with per-IP limiting (`CF-Connecting-IP` / `X-Forwarded-For` / client host) in `harrbor-api` `v0.7.0`.
+- Added 8 one-time SHA-256-hashed 2FA recovery codes generated when enabling 2FA and shown once in Settings with a copy action; `POST /api/v1/auth/verify-2fa` consumes a recovery code on use.
+- Disabled leftover removed-module endpoints (`/api/v1/photos*`, `/api/v1/fotosuper/jobs*`) behind `HARRBOR_ENABLE_LEGACY_MEDIA=1` (returning HTTP 410 Gone by default).
+- Added a first-run confirmation guard before launching synced Windows app targets (`%LOCALAPPDATA%\Harrbor\approved_launchers.json`).
+- Added `SHA256SUMS.txt` checksum publishing to `.github/workflows/release.yml`.
+
+### Fixed
+- **Windows self-updater (`platform_updater.dart`):** Replaced hidden PowerShell `-ExecutionPolicy Bypass` with signed `tar.exe` extraction (before exiting) + `cmd.exe`/`robocopy` swap with rollback copy, persistent `%LOCALAPPDATA%\Harrbor\logs\update.log`, and `pending_update.json` failure notice on next launch.
+- **Periodic update notices:** Checks on launch, resume, and every 6 hours, raising a toast in `HarrborNotificationDeck` and showing release notes under Settings → System.
+- **Settings sync & Android persistence:** Added Android `settings.json` local persistence via `getPrivateDir`, pulls server settings on launch (before enabling auto-push) and on app resume.
+- **Row-level Settings search:** Matches space-separated words loosely per row (finding `rotation`, `2fa`, `password`, etc.), adds empty state + Clear button, `Ctrl+F` shortcut, `Esc` to clear, plain human labels, and a collapsible **Advanced** group.
+- **UI/UX fixes:** Steered red/orange wallpaper accents to teal with readable lightness (`0.40` / `0.48` / `0.62`), added neutral `showThresholdStatus: false` mode on `HarrborMetricGaugeCard` so Portfolio net worth never shows a red `"High"` badge, formatted Portfolio quotes with commas and no stray decimals, used neutral folder icons and hidden empty Inspector / non-functional Open button in `mod_files`, added translucent dark glass behind module windows, and added bottom clearance for `HarrborModalWindow`'s close button.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

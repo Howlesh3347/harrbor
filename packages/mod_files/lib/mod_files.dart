@@ -328,14 +328,6 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         DriveEntryKind.other => Icons.insert_drive_file_outlined,
       };
 
-  Future<void> _openWithSystem(String path) async {
-    final result = await widget.storage.openLocation(path);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(result.message)),
-    );
-  }
-
   void _handleTapEntry(DriveEntry entry, bool isDesktop) {
     if (entry.isFolder) {
       _navigateTo(entry.fullPath);
@@ -524,7 +516,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                 children: [
                                   if (entry.isFolder)
                                     _UmbrelFolderTile(
-                                      color: t.brandLighter,
+                                      color: isSelected
+                                          ? t.brandLighter
+                                          : const Color(0xFF9AA3AE),
                                       glyph: _folderGlyph(entry.name),
                                     )
                                   else
@@ -605,15 +599,20 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                 width: 32,
                                 height: 28,
                                 child: _UmbrelFolderTile(
-                                  color: t.brandLighter,
+                                  color: _selected?.id == entry.id
+                                      ? t.brandLighter
+                                      : const Color(0xFF9AA3AE),
                                   glyph: _folderGlyph(entry.name),
                                   compact: true,
                                 ),
                               )
                             : HarrborIconTile(icon: _iconFor(entry.kind)),
                         title: entry.name,
-                        subtitle:
-                            '${entry.kind.label} · ${entry.sizeLabel} · Modified ${entry.modifiedLabel}',
+                        subtitle: entry.isFolder
+                            ? (entry.modifiedLabel.isNotEmpty
+                                ? 'Folder · Modified ${entry.modifiedLabel}'
+                                : 'Folder')
+                            : '${entry.kind.label} · ${entry.sizeLabel}${entry.modifiedLabel.isNotEmpty ? ' · Modified ${entry.modifiedLabel}' : ''}',
                         badge: entry.readOnly
                             ? const HarrborStatusBadge(
                                 label: 'Read-only',
@@ -751,25 +750,16 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 ),
               ),
               Expanded(child: centerPane),
-              VerticalDivider(width: 1, color: t.borderSubtle),
-              SizedBox(
-                width: 260,
-                child: Padding(
-                  padding: EdgeInsets.all(t.spaceMd),
-                  child: _selected == null
-                      ? HarrborEmptyState(
-                          icon: Icons.info_outline,
-                          title: 'Inspector',
-                          message:
-                              'Select a file to inspect metadata or open it with the system handler.',
-                          action: OutlinedButton(
-                            onPressed: () => _openWithSystem(_currentPath),
-                            child: const Text('Open folder'),
-                          ),
-                        )
-                      : _buildInspectorContent(t, _selected!),
+              if (_selected != null) ...[
+                VerticalDivider(width: 1, color: t.borderSubtle),
+                SizedBox(
+                  width: 260,
+                  child: Padding(
+                    padding: EdgeInsets.all(t.spaceMd),
+                    child: _buildInspectorContent(t, _selected!),
+                  ),
                 ),
-              ),
+              ],
             ],
           );
         }
@@ -843,10 +833,10 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         HarrborSettingsRow(title: 'Modified', subtitle: entry.modifiedLabel),
         HarrborSettingsRow(title: 'Path', subtitle: entry.fullPath),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: () => _openWithSystem(entry.fullPath),
-          icon: const Icon(Icons.open_in_new, size: 17),
-          label: const Text('Open with system handler'),
+        Text(
+          'File download & "Open with" are coming in the next Files update.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: t.textMuted, fontSize: 12),
         ),
       ],
     );

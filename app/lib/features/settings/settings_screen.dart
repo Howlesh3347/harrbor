@@ -88,7 +88,9 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   _SettingsTab _tab = _SettingsTab.all;
   String _query = '';
+  bool _advancedExpanded = false;
   late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
   late final TextEditingController _nameController;
   late final TextEditingController _customGreetingController;
   late final TextEditingController _serverUrlController;
@@ -107,6 +109,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _searchController = TextEditingController();
+    _searchFocusNode = FocusNode();
     _nameController = TextEditingController(text: widget.displayName);
     _customGreetingController =
         TextEditingController(text: widget.customGreeting);
@@ -136,6 +139,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocusNode.dispose();
     _nameController.dispose();
     _customGreetingController.dispose();
     _serverUrlController.dispose();
@@ -274,7 +278,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
         if (confirmed == true) {
-          await client.enableTwoFactor(codeCtrl.text.trim());
+          final enableRes = await client.enableTwoFactor(codeCtrl.text.trim());
+          final recovery = (enableRes['recovery_codes'] is List)
+              ? (enableRes['recovery_codes'] as List)
+                  .map((e) => '$e')
+                  .toList(growable: false)
+              : const <String>[];
           if (!mounted) return;
           setState(() => _totpEnabled = true);
           widget.runtime.notifications.show(
@@ -282,6 +291,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
             message: 'New device sign-ins now require a 6-digit code.',
             icon: Icons.security_outlined,
           );
+          if (recovery.isNotEmpty) {
+            await showDialog<void>(
+              context: context,
+              builder: (recContext) => AlertDialog(
+                title: const Text('Save your recovery codes'),
+                content: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Each code works once if you lose your authenticator app. Store them in your password manager.',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0x14FFFFFF),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: SelectableText(
+                          recovery.join('\n'),
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 14,
+                            height: 1.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(
+                        ClipboardData(text: recovery.join('\n')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy, size: 15),
+                    label: const Text('Copy recovery codes'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(recContext).pop(),
+                    child: const Text('Done'),
+                  ),
+                ],
+              ),
+            );
+          }
         }
         codeCtrl.dispose();
       } catch (err) {
@@ -398,12 +460,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  bool _showTab(_SettingsTab tab) => _tab == _SettingsTab.all || _tab == tab;
+  bool _showTab(_SettingsTab tab) =>
+      _tab == _SettingsTab.all || _query.trim().isNotEmpty || _tab == tab;
 
   bool _matches(String haystack) {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return haystack.toLowerCase().contains(q);
+    final lower = haystack.toLowerCase();
+    final words = q.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    return words.every((w) => lower.contains(w));
   }
 
   Future<void> _runHealthChecks() async {
@@ -668,37 +733,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final profileColumn = _buildProfileColumn(t);
     final tabBar = _buildTabAndSearchBar(t);
 
+    final lookSection = _showTab(_SettingsTab.look)
+        ? _buildLookSection(t, settings, device)
+        : null;
+    final modulesSection = _showTab(_SettingsTab.modules)
+        ? _buildModulesSection(t, registry, device)
+        : null;
+    final appsSection = _showTab(_SettingsTab.apps)
+        ? _buildAppsSection(t)
+        : null;
+    final syncSection = _showTab(_SettingsTab.sync)
+        ? _buildSyncSection(t)
+        : null;
+    final systemSection = _showTab(_SettingsTab.system)
+        ? _buildSystemSection(t, registry)
+        : null;
+    final advancedSection = _buildAdvancedSection(t, device);
+
     final sections = <Widget>[
-      if (_showTab(_SettingsTab.look) &&
-          _matches(
-            'look appearance wallpaper rotate brand logo mark umbrella anchor greeting name layout dial menu glass blur solid frosted boot animation',
-          )) ...[
-        _buildLookSection(t, settings, device),
-        const SizedBox(height: 22),
-      ],
-      if (_showTab(_SettingsTab.modules)) ...[
-        _buildModulesSection(t, registry, device),
-        const SizedBox(height: 22),
-      ],
-      if (_showTab(_SettingsTab.apps) &&
-          _matches(
-            'apps custom launcher apk desktop android install',
-          )) ...[
-        _buildAppsSection(t),
-        const SizedBox(height: 22),
-      ],
-      if (_showTab(_SettingsTab.sync) &&
-          _matches('storage sync api token server fallback snapshot json')) ...[
-        _buildSyncSection(t),
-        const SizedBox(height: 22),
-      ],
-      if (_showTab(_SettingsTab.system) &&
-          _matches('system update updates version release health diagnostics backup backups restore restic hetzner')) ...[
-        _buildSystemSection(t, registry),
-      ],
+      for (final s in [
+        lookSection,
+        modulesSection,
+        appsSection,
+        syncSection,
+        systemSection,
+        advancedSection,
+      ])
+        if (s != null) ...[
+          s,
+          const SizedBox(height: 22),
+        ],
     ];
 
-    return LayoutBuilder(
+    if (sections.isEmpty && _query.trim().isNotEmpty) {
+      sections.add(
+        HarrborEmptyState(
+          icon: Icons.search_off_outlined,
+          title: 'No settings match "${_query.trim()}"',
+          message:
+              'Try another keyword like wallpaper, rotation, 2FA, backups, or updates.',
+          action: OutlinedButton(
+            key: const ValueKey('clear_settings_search'),
+            onPressed: () {
+              _searchController.clear();
+              setState(() => _query = '');
+            },
+            child: const Text('Clear'),
+          ),
+        ),
+      );
+    }
+
+    final content = LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop = constraints.maxWidth >= 820;
 
@@ -758,6 +844,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
       },
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+            _searchFocusNode.requestFocus(),
+        if (_query.isNotEmpty)
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            _searchController.clear();
+            setState(() => _query = '');
+          },
+      },
+      child: content,
     );
   }
 
@@ -1040,6 +1139,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           height: 40,
           child: TextField(
             controller: _searchController,
+            focusNode: _searchFocusNode,
             onChanged: (v) => setState(() => _query = v),
             style: const TextStyle(fontSize: 13, color: Colors.white),
             decoration: InputDecoration(
@@ -1064,268 +1164,260 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildLookSection(
+  Widget? _buildLookSection(
     HarrborThemeTokens t,
     SettingsStore settings,
     DeviceKind device,
   ) {
     final wp = widget.runtime.wallpapers;
-    final targetDevice = widget.applyAsDeviceOverride ? device : null;
+    final rows = <Widget>[
+      if (widget.onOpenCustomise != null &&
+          _matches('customise customize home screen greeting dial glass themes look'))
+        _SettingsRow(
+          icon: Icons.tune_outlined,
+          highlightedIcon: true,
+          title: 'Customise home screen',
+          subtitle: 'Drag the greeting, edit the dial, adjust glass and themes.',
+          trailing: FilledButton(
+            key: const ValueKey('open_customise_canvas'),
+            onPressed: widget.onOpenCustomise,
+            child: const Text('Open'),
+          ),
+        ),
+      if (_matches('wallpapers wallpaper background photo drive sync next look'))
+        _SettingsRow(
+          icon: Icons.wallpaper_outlined,
+          title: 'Wallpapers',
+          subtitle: wp.items.isEmpty
+              ? 'Sign in to sync your wallpapers.'
+              : '${wp.items.where((e) => e.localFile != null).length} of ${wp.items.length} synced locally.',
+          trailing: Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: wp.isSyncing ? null : () => wp.syncFromServer(),
+                child: Text(wp.isSyncing ? 'Syncing...' : 'Sync'),
+              ),
+              if (wp.items.any((e) => e.localFile != null))
+                OutlinedButton(
+                  onPressed: wp.nextWallpaper,
+                  child: const Text('Next'),
+                ),
+            ],
+          ),
+        ),
+      if (_matches('wallpapers wallpaper background photo') &&
+          wp.items.any((e) => e.localFile != null))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+          child: SizedBox(
+            height: 76,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: wp.items.where((e) => e.localFile != null).length,
+              separatorBuilder: (context, index) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final synced = wp.items
+                    .where((e) => e.localFile != null)
+                    .toList(growable: false);
+                final item = synced[index];
+                final selected = wp.activeItem?.id == item.id;
+                return GestureDetector(
+                  onTap: () => wp.selectWallpaper(item.id),
+                  child: Container(
+                    width: 120,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: selected
+                            ? t.brandLightest
+                            : const Color(0x22FFFFFF),
+                        width: selected ? 2.2 : 0.8,
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.file(
+                        item.localFile!,
+                        cacheWidth: 240,
+                        filterQuality: FilterQuality.low,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      if (_matches('wallpaper rotation rotate schedule interval timer look'))
+        _SettingsRow(
+          icon: Icons.schedule_outlined,
+          title: 'Wallpaper rotation',
+          subtitle: 'Same picture on Desktop and Android.',
+          trailing: DropdownButton<int>(
+            value: [0, 15, 30, 60].contains(wp.rotationMinutes)
+                ? wp.rotationMinutes
+                : 30,
+            underline: const SizedBox.shrink(),
+            dropdownColor: const Color(0xF014161A),
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Off')),
+              DropdownMenuItem(value: 15, child: Text('15 min')),
+              DropdownMenuItem(value: 30, child: Text('30 min')),
+              DropdownMenuItem(value: 60, child: Text('60 min')),
+            ],
+            onChanged: (v) {
+              if (v != null) {
+                settings.setShared<int>(
+                  HarrborSettingKeys.wallpaperRotationMinutes,
+                  v,
+                );
+                wp.enableAutoRotation();
+              }
+            },
+          ),
+        ),
+      if (_matches('wallpaper collection folder yours umbrel group look'))
+        _SettingsRow(
+          icon: Icons.collections_outlined,
+          title: 'Wallpaper collection',
+          subtitle: 'Choose which folder rotates.',
+          trailing: DropdownButton<String>(
+            value: wp.activeGroup,
+            underline: const SizedBox.shrink(),
+            dropdownColor: const Color(0xF014161A),
+            items: const [
+              DropdownMenuItem(value: 'yours', child: Text('Yours')),
+              DropdownMenuItem(value: 'umbrel', child: Text('Umbrel')),
+              DropdownMenuItem(value: 'all', child: Text('All')),
+            ],
+            onChanged: (v) {
+              if (v != null) {
+                settings.setShared<String>(
+                  HarrborSettingKeys.wallpaperGroup,
+                  v,
+                );
+                wp.enableAutoRotation();
+              }
+            },
+          ),
+        ),
+      if (_matches('home style layout dock menu dial grid look'))
+        _SettingsRow(
+          icon: Icons.donut_large_outlined,
+          title: 'Home style',
+          subtitle: 'Dock button + half dial, or classic icon grid.',
+          trailing: SegmentedButton<HubLauncherLayout>(
+            segments: const [
+              ButtonSegment(
+                value: HubLauncherLayout.dial,
+                label: Text('Dock'),
+              ),
+              ButtonSegment(
+                value: HubLauncherLayout.grid,
+                label: Text('Menu'),
+              ),
+            ],
+            selected: {widget.layout},
+            onSelectionChanged: (s) => widget.onLayoutChanged(s.first),
+          ),
+        ),
+      if (_matches('window glass blur solid frosted transparency look'))
+        _SettingsRow(
+          icon: Icons.blur_on_outlined,
+          title: 'Window glass',
+          subtitle: 'Solid saves battery; Blur softly blurs the wallpaper.',
+          trailing: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'solid', label: Text('Solid')),
+              ButtonSegment(value: 'frosted', label: Text('Blur')),
+            ],
+            selected: {widget.glassStyle == 'solid' ? 'solid' : 'frosted'},
+            onSelectionChanged: (s) => widget.onGlassStyleChanged(s.first),
+          ),
+        ),
+      if (_matches('logo mark brand icon umbrella anchor look'))
+        _SettingsRow(
+          icon: Icons.auto_awesome_outlined,
+          title: 'Logo mark',
+          subtitle: 'Shown above the greeting and in the opening animation.',
+          trailing: DropdownButton<String>(
+            value: HarrborBrandMark.options
+                    .any((o) => o.$1 == widget.brandMarkId)
+                ? widget.brandMarkId
+                : 'umbrella',
+            underline: const SizedBox.shrink(),
+            dropdownColor: const Color(0xF014161A),
+            items: [
+              for (final opt in HarrborBrandMark.options)
+                DropdownMenuItem(value: opt.$1, child: Text(opt.$2)),
+            ],
+            onChanged: (v) {
+              if (v != null) widget.onBrandMarkChanged(v);
+            },
+          ),
+        ),
+      if (_matches('display name greeting profile user look'))
+        _SettingsRow(
+          icon: Icons.person_outline,
+          title: 'Display name',
+          subtitle: 'Shown in the home screen greeting.',
+          trailing: SizedBox(
+            width: 150,
+            child: TextField(
+              key: const ValueKey('display_name_field'),
+              controller: _nameController,
+              onSubmitted: widget.onDisplayNameChanged,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+        ),
+      if (_matches('opening animation boot intro launch reveal look'))
+        _SettingsRow(
+          icon: Icons.play_circle_outline,
+          title: 'Opening animation',
+          subtitle: 'Animate the logo mark and circular reveal at launch.',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              OutlinedButton(
+                onPressed: widget.onPreviewBootAnimation,
+                child: const Text('Play'),
+              ),
+              const SizedBox(width: 8),
+              Switch(
+                value: widget.bootAnimation,
+                onChanged: widget.onBootAnimationChanged,
+              ),
+            ],
+          ),
+        ),
+    ];
 
+    if (rows.isEmpty) return null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _sectionTitle('LOOK & APPEARANCE', t),
-        HarrborGroupedCard(
-          children: [
-            if (widget.onOpenCustomise != null)
-              _SettingsRow(
-                icon: Icons.tune_outlined,
-                highlightedIcon: true,
-                title: 'Customise home screen',
-                subtitle:
-                    'Drag the greeting, edit the dial, adjust glass and themes.',
-                trailing: FilledButton(
-                  key: const ValueKey('open_customise_canvas'),
-                  onPressed: widget.onOpenCustomise,
-                  child: const Text('Open'),
-                ),
-              ),
-            _SettingsRow(
-              icon: Icons.wallpaper_outlined,
-              title: 'Wallpapers',
-              subtitle: wp.items.isEmpty
-                  ? 'Connect to harrbor-api to sync your Drive wallpapers.'
-                  : '${wp.items.where((e) => e.localFile != null).length} of ${wp.items.length} synced locally.',
-              trailing: Wrap(
-                spacing: 8,
-                children: [
-                  OutlinedButton(
-                    onPressed: wp.isSyncing ? null : () => wp.syncFromServer(),
-                    child: Text(wp.isSyncing ? 'Syncing...' : 'Sync'),
-                  ),
-                  if (wp.items.any((e) => e.localFile != null))
-                    OutlinedButton(
-                      onPressed: wp.nextWallpaper,
-                      child: const Text('Next'),
-                    ),
-                ],
-              ),
-            ),
-            if (wp.items.any((e) => e.localFile != null))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-                child: SizedBox(
-                  height: 76,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: wp.items.where((e) => e.localFile != null).length,
-                    separatorBuilder: (context, index) => const SizedBox(width: 10),
-                    itemBuilder: (context, index) {
-                      final synced = wp.items
-                          .where((e) => e.localFile != null)
-                          .toList(growable: false);
-                      final item = synced[index];
-                      final selected = wp.activeItem?.id == item.id;
-                      return GestureDetector(
-                        onTap: () => wp.selectWallpaper(item.id),
-                        child: Container(
-                          width: 120,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: selected
-                                  ? t.brandLightest
-                                  : const Color(0x22FFFFFF),
-                              width: selected ? 2.2 : 0.8,
-                            ),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.file(
-                              item.localFile!,
-                              cacheWidth: 240,
-                              filterQuality: FilterQuality.low,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            _SettingsRow(
-              icon: Icons.schedule_outlined,
-              title: 'Wallpaper rotation',
-              subtitle: 'Same picture on Desktop and Android.',
-              trailing: DropdownButton<int>(
-                value: [0, 15, 30, 60].contains(wp.rotationMinutes)
-                    ? wp.rotationMinutes
-                    : 30,
-                underline: const SizedBox.shrink(),
-                dropdownColor: const Color(0xF014161A),
-                items: const [
-                  DropdownMenuItem(value: 0, child: Text('Off')),
-                  DropdownMenuItem(value: 15, child: Text('15 min')),
-                  DropdownMenuItem(value: 30, child: Text('30 min')),
-                  DropdownMenuItem(value: 60, child: Text('60 min')),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    settings.setShared<int>(
-                      HarrborSettingKeys.wallpaperRotationMinutes,
-                      v,
-                    );
-                    wp.enableAutoRotation();
-                  }
-                },
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.collections_outlined,
-              title: 'Wallpaper collection',
-              subtitle: 'Choose which Drive folder rotates.',
-              trailing: DropdownButton<String>(
-                value: wp.activeGroup,
-                underline: const SizedBox.shrink(),
-                dropdownColor: const Color(0xF014161A),
-                items: const [
-                  DropdownMenuItem(value: 'yours', child: Text('Yours')),
-                  DropdownMenuItem(value: 'umbrel', child: Text('Umbrel')),
-                  DropdownMenuItem(value: 'all', child: Text('All')),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    settings.setShared<String>(
-                      HarrborSettingKeys.wallpaperGroup,
-                      v,
-                    );
-                    wp.enableAutoRotation();
-                  }
-                },
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.donut_large_outlined,
-              title: 'Home style',
-              subtitle: 'Dock button + half dial, or classic icon grid.',
-              trailing: SegmentedButton<HubLauncherLayout>(
-                segments: const [
-                  ButtonSegment(
-                    value: HubLauncherLayout.dial,
-                    label: Text('Dock'),
-                  ),
-                  ButtonSegment(
-                    value: HubLauncherLayout.grid,
-                    label: Text('Menu'),
-                  ),
-                ],
-                selected: {widget.layout},
-                onSelectionChanged: (s) => widget.onLayoutChanged(s.first),
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.blur_on_outlined,
-              title: 'Window glass',
-              subtitle: 'Solid saves battery; Frosted/Clear blurs wallpaper.',
-              trailing: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'solid', label: Text('Solid')),
-                  ButtonSegment(value: 'frosted', label: Text('Blur')),
-                ],
-                selected: {widget.glassStyle == 'solid' ? 'solid' : 'frosted'},
-                onSelectionChanged: (s) => widget.onGlassStyleChanged(s.first),
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.auto_awesome_outlined,
-              title: 'Logo mark',
-              subtitle: 'Shown above the greeting and in the opening animation.',
-              trailing: DropdownButton<String>(
-                value: HarrborBrandMark.options
-                        .any((o) => o.$1 == widget.brandMarkId)
-                    ? widget.brandMarkId
-                    : 'umbrella',
-                underline: const SizedBox.shrink(),
-                dropdownColor: const Color(0xF014161A),
-                items: [
-                  for (final opt in HarrborBrandMark.options)
-                    DropdownMenuItem(value: opt.$1, child: Text(opt.$2)),
-                ],
-                onChanged: (v) {
-                  if (v != null) widget.onBrandMarkChanged(v);
-                },
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.person_outline,
-              title: 'Display name',
-              subtitle: 'Shown in the home screen greeting.',
-              trailing: SizedBox(
-                width: 150,
-                child: TextField(
-                  key: const ValueKey('display_name_field'),
-                  controller: _nameController,
-                  onSubmitted: widget.onDisplayNameChanged,
-                  style: const TextStyle(fontSize: 13),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.play_circle_outline,
-              title: 'Opening animation',
-              subtitle: 'Animate the logo mark and circular reveal at launch.',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton(
-                    onPressed: widget.onPreviewBootAnimation,
-                    child: const Text('Play'),
-                  ),
-                  const SizedBox(width: 8),
-                  Switch(
-                    value: widget.bootAnimation,
-                    onChanged: widget.onBootAnimationChanged,
-                  ),
-                ],
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.devices_outlined,
-              title: 'Profile scope',
-              subtitle: widget.applyAsDeviceOverride
-                  ? 'Saving changes for ${device.label} only.'
-                  : 'Saving changes shared across devices.',
-              trailing: FilterChip(
-                label: Text(
-                  widget.applyAsDeviceOverride ? device.label : 'Shared',
-                ),
-                selected: widget.applyAsDeviceOverride,
-                onSelected: widget.onApplyScopeChanged,
-              ),
-            ),
-            if (targetDevice != null)
-              const SizedBox.shrink(),
-          ],
-        ),
+        HarrborGroupedCard(children: rows),
       ],
     );
   }
 
-  Widget _buildModulesSection(
+  Widget? _buildModulesSection(
     HarrborThemeTokens t,
     ModuleRegistry registry,
     DeviceKind device,
   ) {
     final filtered = registry.modules.where((m) {
-      return _matches('${m.displayName} ${m.description} ${m.category.label}');
+      return _matches('${m.displayName} ${m.description} ${m.category.label} module');
     }).toList(growable: false);
-    if (filtered.isEmpty) return const SizedBox.shrink();
+    if (filtered.isEmpty) return null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1376,8 +1468,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildAppsSection(HarrborThemeTokens t) {
-    final apps = widget.runtime.installedApps.apps;
+  Widget? _buildAppsSection(HarrborThemeTokens t) {
+    final allApps = widget.runtime.installedApps.apps;
+    final appsMatchSection = _matches('apps app launcher install apk desktop android');
+    final matchingApps = allApps
+        .where((a) => _matches('${a.name} ${a.description} app launcher'))
+        .toList(growable: false);
+    if (!appsMatchSection && matchingApps.isEmpty) return null;
+    final apps = appsMatchSection ? allApps : matchingApps;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1448,162 +1546,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildSyncSection(HarrborThemeTokens t) {
-    final health = widget.runtime.connection.health;
-    final badgeLabel = health == null
-        ? 'Not connected'
-        : (health.ok ? 'Connected (v${health.version})' : 'Offline');
-    final badgeTone = health == null
-        ? HarrborBadgeTone.neutral
-        : (health.ok ? HarrborBadgeTone.healthy : HarrborBadgeTone.error);
+  Widget? _buildSyncSection(HarrborThemeTokens t) {
+    final isConnected = widget.runtime.connection.isConnected;
+    final rows = <Widget>[
+      if (_matches('sign in sign-in login password 2fa two-factor security auth devices revoke'))
+        _SettingsRow(
+          icon: Icons.lock_outline,
+          highlightedIcon: isConnected,
+          title: 'Sign-in & security',
+          subtitle: isConnected
+              ? (_totpEnabled == true
+                  ? 'Password + 6-digit 2FA active.'
+                  : (_passwordSet == false
+                      ? 'Create a password for new device sign-ins.'
+                      : 'Connected to your server. 2FA is optional.'))
+              : 'Sign in with password and optional 2FA code.',
+          trailing: Wrap(
+            spacing: 8,
+            children: [
+              if (isConnected)
+                OutlinedButton(
+                  onPressed: _showSessionsDialog,
+                  child: const Text('Devices'),
+                ),
+              if (isConnected)
+                OutlinedButton(
+                  onPressed: _signOut,
+                  child: const Text('Sign out'),
+                ),
+              if (widget.onOpenSignIn != null && !isConnected)
+                FilledButton(
+                  key: const ValueKey('open_signin_screen'),
+                  onPressed: widget.onOpenSignIn,
+                  child: const Text('Sign in'),
+                ),
+            ],
+          ),
+        ),
+      if (isConnected &&
+          _matches('2fa two-factor authenticator code recovery security'))
+        _SettingsRow(
+          icon: Icons.security_outlined,
+          title: 'Two-factor authentication (2FA)',
+          subtitle: 'Require a 6-digit authenticator code on new devices.',
+          trailing: Switch(
+            value: _totpEnabled == true,
+            onChanged: (v) => _toggleTwoFactor(v),
+          ),
+        ),
+    ];
 
+    if (rows.isEmpty) return null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionTitle('SECURITY & SYNC', t),
-        HarrborGroupedCard(
-          children: [
-            _SettingsRow(
-              icon: Icons.lock_outline,
-              highlightedIcon: widget.runtime.connection.isConnected,
-              title: 'Sign-in & 2FA',
-              subtitle: widget.runtime.connection.isConnected
-                  ? (_totpEnabled == true
-                      ? 'Password + 6-digit 2FA active.'
-                      : (_passwordSet == false
-                          ? 'Create a password for new device sign-ins.'
-                          : 'Password active. 2FA is optional.'))
-                  : 'Sign in with password and optional 2FA code.',
-              trailing: Wrap(
-                spacing: 8,
-                children: [
-                  if (widget.runtime.connection.isConnected)
-                    OutlinedButton(
-                      onPressed: _showSessionsDialog,
-                      child: const Text('Devices'),
-                    ),
-                  if (widget.onOpenSignIn != null)
-                    FilledButton(
-                      key: const ValueKey('open_signin_screen'),
-                      onPressed: widget.onOpenSignIn,
-                      child: Text(
-                        widget.runtime.connection.isConnected
-                            ? 'Switch / Setup'
-                            : 'Sign in',
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (widget.runtime.connection.isConnected)
-              _SettingsRow(
-                icon: Icons.security_outlined,
-                title: 'Two-factor authentication (2FA)',
-                subtitle: 'Require a 6-digit authenticator code on new devices.',
-                trailing: Switch(
-                  value: _totpEnabled == true,
-                  onChanged: (v) => _toggleTwoFactor(v),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Server sync (harrbor-api)',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      HarrborStatusBadge(label: badgeLabel, tone: badgeTone),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const ValueKey('sync_server_url_field'),
-                    controller: _serverUrlController,
-                    decoration: const InputDecoration(
-                      labelText: 'Server URL',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    key: const ValueKey('sync_api_token_field'),
-                    controller: _apiTokenController,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Bearer token (session only)',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const ValueKey('test_server_connection'),
-                        onPressed:
-                            _testingServer ? null : _testServerConnection,
-                        icon: const Icon(Icons.wifi_tethering, size: 17),
-                        label: Text(
-                          _testingServer ? 'Testing...' : 'Test connection',
-                        ),
-                      ),
-                      FilledButton.icon(
-                        key: const ValueKey('push_server_settings'),
-                        onPressed:
-                            _syncingServer ? null : _pushPreferencesToServer,
-                        icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-                        label: Text(
-                          _syncingServer ? 'Syncing...' : 'Sync preferences',
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (health != null &&
-                      !health.ok &&
-                      health.errorMessage != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        health.errorMessage!,
-                        style: TextStyle(color: t.statusError, fontSize: 12),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.security_outlined,
-              title: widget.runtime.storage.name,
-              subtitle: 'Non-removable fallback when Files is disabled.',
-              trailing: const HarrborStatusBadge(
-                label: 'Protected',
-                tone: HarrborBadgeTone.healthy,
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.copy_outlined,
-              title: 'Preferences snapshot',
-              subtitle: 'Export shared and device-override settings as JSON.',
-              trailing: OutlinedButton(
-                onPressed: _copySnapshot,
-                child: const Text('Copy JSON'),
-              ),
-            ),
-          ],
-        ),
+        _sectionTitle('SECURITY & SIGN-IN', t),
+        HarrborGroupedCard(children: rows),
       ],
     );
   }
@@ -1629,12 +1627,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  Widget _buildSystemSection(HarrborThemeTokens t, ModuleRegistry registry) {
+  Widget? _buildSystemSection(HarrborThemeTokens t, ModuleRegistry registry) {
     final updater = widget.runtime.updater;
     final b = _backupStatus;
     final backupSubtitle = b == null
         ? 'Encrypted server snapshots (SFTP, S3, B2, Local, REST).'
         : '${b['target_name'] ?? 'Backup target'} · ${'${b['provider_type'] ?? 'sftp'}'.toUpperCase()} · ${b['last_status'] == 'ok' ? 'Healthy' : (b['pending_run'] == true ? 'Queued' : '${b['last_status'] ?? 'Ready'}')}';
+
+    final showBackups = _matches('backup backups restore snapshot restic hetzner s3 b2');
+    final showUpdates = _matches('update updates app version release install check');
+    if (!showBackups && !showUpdates) return null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1645,58 +1648,235 @@ class _SettingsScreenState extends State<SettingsScreen> {
             final busy = updater.status == HarrborUpdateStatus.checking ||
                 updater.status == HarrborUpdateStatus.downloading ||
                 updater.status == HarrborUpdateStatus.installing;
+            final relNotes = updater.availableRelease?.releaseNotes.trim() ?? '';
             return HarrborGroupedCard(
               children: [
-                _SettingsRow(
-                  icon: Icons.backup_outlined,
-                  highlightedIcon: b?['last_status'] == 'ok',
-                  title: 'Backups',
-                  subtitle: backupSubtitle,
-                  trailing: OutlinedButton(
-                    key: const ValueKey('open_backups_sheet'),
-                    onPressed: _openBackupsSheet,
-                    child: const Text('Open'),
+                if (showBackups)
+                  _SettingsRow(
+                    icon: Icons.backup_outlined,
+                    highlightedIcon: b?['last_status'] == 'ok',
+                    title: 'Backups',
+                    subtitle: backupSubtitle,
+                    trailing: OutlinedButton(
+                      key: const ValueKey('open_backups_sheet'),
+                      onPressed: _openBackupsSheet,
+                      child: const Text('Open'),
+                    ),
+                  ),
+                if (showUpdates)
+                  _SettingsRow(
+                    icon: Icons.system_update_alt,
+                    highlightedIcon: updater.hasUpdate,
+                    title: 'App updates',
+                    subtitle: updater.statusMessage ??
+                        updater.errorMessage ??
+                        'Current version: v${updater.currentVersion}',
+                    trailing: Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton(
+                          key: const ValueKey('check_app_updates'),
+                          onPressed:
+                              busy ? null : () => updater.checkForUpdates(),
+                          child: Text(
+                            updater.status == HarrborUpdateStatus.checking
+                                ? 'Checking...'
+                                : 'Check for updates',
+                          ),
+                        ),
+                        if (updater.hasUpdate)
+                          FilledButton(
+                            key: const ValueKey('install_app_update'),
+                            onPressed: busy
+                                ? null
+                                : () => updater.installAvailableUpdate(),
+                            child: Text(
+                              'Install v${updater.availableRelease!.version}',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (showUpdates && updater.hasUpdate && relNotes.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                    child: Text(
+                      relNotes,
+                      maxLines: 6,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: t.textMuted, fontSize: 12),
+                    ),
+                  ),
+                if (showUpdates &&
+                    (updater.status == HarrborUpdateStatus.downloading ||
+                        updater.status == HarrborUpdateStatus.installing))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                    child: LinearProgressIndicator(value: updater.progress),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget? _buildAdvancedSection(HarrborThemeTokens t, DeviceKind device) {
+    final health = widget.runtime.connection.health;
+    final badgeLabel = health == null
+        ? 'Not connected'
+        : (health.ok ? 'Connected (v${health.version})' : 'Offline');
+    final badgeTone = health == null
+        ? HarrborBadgeTone.neutral
+        : (health.ok ? HarrborBadgeTone.healthy : HarrborBadgeTone.error);
+
+    final showServerSync =
+        _matches('server url bearer token api sync connection test preferences');
+    final showScope = _matches('profile scope override device shared');
+    final showDiagnostics = _matches('module diagnostics health checks');
+    final showFallback = _matches('storage fallback system file handler protected');
+    final showSnapshot = _matches('preferences snapshot export json copy');
+
+    final anyMatch = showServerSync ||
+        showScope ||
+        showDiagnostics ||
+        showFallback ||
+        showSnapshot;
+    if (_query.trim().isNotEmpty && !anyMatch) return null;
+
+    final expanded = _advancedExpanded || _query.trim().isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _advancedExpanded = !_advancedExpanded),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'ADVANCED',
+                    style: TextStyle(
+                      color: t.textLabel,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.6,
+                    ),
                   ),
                 ),
-                _SettingsRow(
-                  icon: Icons.system_update_alt,
-                  highlightedIcon: updater.hasUpdate,
-                  title: 'App updates',
-                  subtitle: updater.statusMessage ??
-                      updater.errorMessage ??
-                      'Current version: v${updater.currentVersion}',
-                  trailing: Wrap(
-                    spacing: 8,
+                Icon(
+                  expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 18,
+                  color: t.textLabel,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (expanded) ...[
+          const SizedBox(height: 4),
+          HarrborGroupedCard(
+            children: [
+              if (showServerSync)
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      OutlinedButton(
-                        key: const ValueKey('check_app_updates'),
-                        onPressed:
-                            busy ? null : () => updater.checkForUpdates(),
-                        child: Text(
-                          updater.status == HarrborUpdateStatus.checking
-                              ? 'Checking...'
-                              : 'Check for updates',
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Server sync',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          HarrborStatusBadge(label: badgeLabel, tone: badgeTone),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const ValueKey('sync_server_url_field'),
+                        controller: _serverUrlController,
+                        decoration: const InputDecoration(
+                          labelText: 'Server URL',
+                          isDense: true,
+                          border: OutlineInputBorder(),
                         ),
                       ),
-                      if (updater.hasUpdate)
-                        FilledButton(
-                          key: const ValueKey('install_app_update'),
-                          onPressed: busy
-                              ? null
-                              : () => updater.installAvailableUpdate(),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('sync_api_token_field'),
+                        controller: _apiTokenController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Bearer token (session only)',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            key: const ValueKey('test_server_connection'),
+                            onPressed:
+                                _testingServer ? null : _testServerConnection,
+                            icon: const Icon(Icons.wifi_tethering, size: 17),
+                            label: Text(
+                              _testingServer ? 'Testing...' : 'Test connection',
+                            ),
+                          ),
+                          FilledButton.icon(
+                            key: const ValueKey('push_server_settings'),
+                            onPressed:
+                                _syncingServer ? null : _pushPreferencesToServer,
+                            icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+                            label: Text(
+                              _syncingServer ? 'Syncing...' : 'Sync now',
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (health != null &&
+                          !health.ok &&
+                          health.errorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
                           child: Text(
-                            'Install v${updater.availableRelease!.version}',
+                            health.errorMessage!,
+                            style: TextStyle(color: t.statusError, fontSize: 12),
                           ),
                         ),
                     ],
                   ),
                 ),
-                if (updater.status == HarrborUpdateStatus.downloading ||
-                    updater.status == HarrborUpdateStatus.installing)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                    child: LinearProgressIndicator(value: updater.progress),
+              if (showScope)
+                _SettingsRow(
+                  icon: Icons.devices_outlined,
+                  title: 'Profile scope',
+                  subtitle: widget.applyAsDeviceOverride
+                      ? 'Saving changes for ${device.label} only.'
+                      : 'Saving changes shared across devices.',
+                  trailing: FilterChip(
+                    label: Text(
+                      widget.applyAsDeviceOverride ? device.label : 'Shared',
+                    ),
+                    selected: widget.applyAsDeviceOverride,
+                    onSelected: widget.onApplyScopeChanged,
                   ),
+                ),
+              if (showDiagnostics)
                 _SettingsRow(
                   icon: Icons.health_and_safety_outlined,
                   title: 'Module diagnostics',
@@ -1711,10 +1891,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-              ],
-            );
-          },
-        ),
+              if (showFallback)
+                _SettingsRow(
+                  icon: Icons.security_outlined,
+                  title: widget.runtime.storage.name,
+                  subtitle: 'Fallback handler when Files is disabled.',
+                  trailing: const HarrborStatusBadge(
+                    label: 'Protected',
+                    tone: HarrborBadgeTone.healthy,
+                  ),
+                ),
+              if (showSnapshot)
+                _SettingsRow(
+                  icon: Icons.copy_outlined,
+                  title: 'Preferences snapshot',
+                  subtitle: 'Export shared and device-override settings as JSON.',
+                  trailing: OutlinedButton(
+                    onPressed: _copySnapshot,
+                    child: const Text('Copy JSON'),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

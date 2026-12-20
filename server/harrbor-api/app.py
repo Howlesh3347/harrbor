@@ -1,4 +1,4 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.6.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.7.0).
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib import request as urlrequest
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 
 try:
@@ -37,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.7.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
 BACKUP_STATUS_FILE = DB_FILE.parent / "backup_status.json"
 BACKUP_POLICY_FILE = DB_FILE.parent / "backup_policy.json"
@@ -67,7 +67,7 @@ _db_lock = threading.Lock()
 _release_cache: dict[str, Any] = {"fetched_at": 0.0, "items": []}
 _quotes_cache: dict[str, Any] = {"fetched_at": 0.0, "data": {}}
 _accent_cache: dict[str, tuple[float, str]] = {}
-_login_attempts: list[float] = []
+_login_attempts_by_ip: dict[str, list[float]] = {}
 WALLPAPER_GROUPS = ("yours", "umbrel")
 WALLPAPERS_ROOT = GDRIVE_PERSONAL_PATH / "Harrbor" / "Wallpapers"
 
@@ -141,6 +141,7 @@ def init_db() -> None:
                     totp_secret TEXT NOT NULL DEFAULT '',
                     pending_totp_secret TEXT NOT NULL DEFAULT '',
                     totp_enabled INTEGER NOT NULL DEFAULT 0,
+                    recovery_codes_json TEXT NOT NULL DEFAULT '[]',
                     updated_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -158,6 +159,15 @@ def init_db() -> None:
                 );
                 """
             )
+            # Safe migration for existing v0.5.0/v0.6.0 databases missing recovery_codes_json
+            cols = {
+                r["name"]
+                for r in conn.execute("PRAGMA table_info(auth_config)").fetchall()
+            }
+            if "recovery_codes_json" not in cols:
+                conn.execute(
+                    "ALTER TABLE auth_config ADD COLUMN recovery_codes_json TEXT NOT NULL DEFAULT '[]'"
+                )
             cur = conn.execute("SELECT payload_json FROM settings WHERE id = 1")
             if cur.fetchone() is None:
                 initial: dict[str, Any] = {
@@ -253,20 +263,61 @@ def _hash_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-def _check_login_rate_limit() -> None:
+def _client_ip(request: Request | None) -> str:
+    if request is None:
+        return "local"
+    cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+    if cf_ip:
+        return cf_ip[:64]
+    xff = (request.headers.get("x-forwarded-for") or "").strip()
+    if xff:
+        return xff.split(",", 1)[0].strip()[:64]
+    if request.client and request.client.host:
+        return str(request.client.host)[:64]
+    return "unknown"
+
+
+def _check_login_rate_limit(ip: str = "local") -> None:
     now = time.time()
     cutoff = now - 60.0
-    while _login_attempts and _login_attempts[0] < cutoff:
-        _login_attempts.pop(0)
-    if len(_login_attempts) >= 10:
+    bucket = [ts for ts in _login_attempts_by_ip.get(ip, []) if ts >= cutoff]
+    if bucket:
+        _login_attempts_by_ip[ip] = bucket
+    else:
+        _login_attempts_by_ip.pop(ip, None)
+    if len(bucket) >= 10:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed login attempts. Wait a minute and try again.",
+            detail="Too many failed login attempts from this address. Wait a minute and try again.",
         )
 
 
-def _record_login_failure() -> None:
-    _login_attempts.append(time.time())
+def _record_login_failure(ip: str = "local") -> None:
+    now = time.time()
+    cutoff = now - 60.0
+    bucket = [ts for ts in _login_attempts_by_ip.get(ip, []) if ts >= cutoff]
+    bucket.append(now)
+    _login_attempts_by_ip[ip] = bucket
+
+
+def _generate_recovery_codes(count: int = 8) -> tuple[list[str], list[str]]:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    plain: list[str] = []
+    hashed: list[str] = []
+    for _ in range(count):
+        left = "".join(secrets.choice(alphabet) for _ in range(4))
+        right = "".join(secrets.choice(alphabet) for _ in range(4))
+        code = f"{left}-{right}"
+        plain.append(code)
+        hashed.append(_hash_token(code))
+    return plain, hashed
+
+
+def _normalize_recovery_code(code: str) -> str:
+    cleaned = "".join(ch for ch in str(code).upper() if ch.isalnum())
+    if len(cleaned) == 8:
+        return f"{cleaned[:4]}-{cleaned[4:]}"
+    return str(code).strip().upper()
 
 
 def _issue_session(device_name: str) -> tuple[str, str]:
@@ -321,6 +372,7 @@ def _get_auth_row() -> dict[str, Any]:
                     "totp_secret": "",
                     "pending_totp_secret": "",
                     "totp_enabled": 0,
+                    "recovery_codes_json": "[]",
                 }
             return dict(row)
         finally:
@@ -413,9 +465,19 @@ def auth_setup(
     }
 
 
+def require_legacy_media() -> None:
+    """Gate removed Photos/Foto Scale endpoints behind HARRBOR_ENABLE_LEGACY_MEDIA=1."""
+    if os.environ.get("HARRBOR_ENABLE_LEGACY_MEDIA", "0").strip() != "1":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="This module endpoint is disabled. Set HARRBOR_ENABLE_LEGACY_MEDIA=1 to re-enable.",
+        )
+
+
 @app.post("/api/v1/auth/login")
-def auth_login(payload: dict[str, Any]) -> dict[str, Any]:
-    _check_login_rate_limit()
+def auth_login(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+    ip = _client_ip(request)
+    _check_login_rate_limit(ip)
     row = _get_auth_row()
     if not row["password_hash"]:
         raise HTTPException(
@@ -424,7 +486,7 @@ def auth_login(payload: dict[str, Any]) -> dict[str, Any]:
         )
     password = str(payload.get("password", ""))
     if not _verify_password(password, row["password_hash"]):
-        _record_login_failure()
+        _record_login_failure(ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect password.",
@@ -460,8 +522,9 @@ def auth_login(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/api/v1/auth/verify-2fa")
-def auth_verify_2fa(payload: dict[str, Any]) -> dict[str, Any]:
-    _check_login_rate_limit()
+def auth_verify_2fa(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+    ip = _client_ip(request)
+    _check_login_rate_limit(ip)
     challenge_id = str(payload.get("challenge_id", "")).strip()
     code = str(payload.get("code", "")).strip()
     with _db_lock:
@@ -479,11 +542,37 @@ def auth_verify_2fa(payload: dict[str, Any]) -> dict[str, Any]:
             detail="Sign-in challenge expired. Enter your password again.",
         )
     row = _get_auth_row()
-    if not _verify_totp(row["totp_secret"], code):
-        _record_login_failure()
+    used_recovery = False
+    verified = _verify_totp(row["totp_secret"], code)
+    if not verified:
+        normalized = _normalize_recovery_code(code)
+        code_hash = _hash_token(normalized)
+        try:
+            stored_hashes = json.loads(row.get("recovery_codes_json") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            stored_hashes = []
+        if isinstance(stored_hashes, list):
+            for idx, existing_hash in enumerate(stored_hashes):
+                if isinstance(existing_hash, str) and hmac.compare_digest(existing_hash, code_hash):
+                    stored_hashes.pop(idx)
+                    verified = True
+                    used_recovery = True
+                    with _db_lock:
+                        conn = _connect()
+                        try:
+                            conn.execute(
+                                "UPDATE auth_config SET recovery_codes_json = ?, updated_at = ? WHERE id = 1",
+                                (json.dumps(stored_hashes), _utc_now()),
+                            )
+                            conn.commit()
+                        finally:
+                            conn.close()
+                    break
+    if not verified:
+        _record_login_failure(ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid 6-digit code.",
+            detail="Invalid 6-digit or recovery code.",
         )
     with _db_lock:
         conn = _connect()
@@ -494,8 +583,16 @@ def auth_verify_2fa(payload: dict[str, Any]) -> dict[str, Any]:
             conn.close()
     device_name = str(ch["device_name"])
     session_id, raw_token = _issue_session(device_name)
-    _log_event("auth", "INFO", f"2FA session signed in ({device_name}).")
-    return {"ok": True, "token": raw_token, "session_id": session_id}
+    if used_recovery:
+        _log_event("auth", "WARN", f"Used 2FA recovery code to sign in ({device_name}).")
+    else:
+        _log_event("auth", "INFO", f"2FA session signed in ({device_name}).")
+    return {
+        "ok": True,
+        "token": raw_token,
+        "session_id": session_id,
+        "used_recovery_code": used_recovery,
+    }
 
 
 @app.post("/api/v1/auth/2fa/enroll", dependencies=[Depends(require_auth)])
@@ -526,18 +623,19 @@ def auth_enable_2fa(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Start 2FA setup first.")
     if not _verify_totp(pending, code):
         raise HTTPException(status_code=400, detail="Invalid 6-digit verification code.")
+    plain_codes, hashed_codes = _generate_recovery_codes(8)
     with _db_lock:
         conn = _connect()
         try:
             conn.execute(
-                "UPDATE auth_config SET totp_secret = ?, pending_totp_secret = '', totp_enabled = 1, updated_at = ? WHERE id = 1",
-                (pending, _utc_now()),
+                "UPDATE auth_config SET totp_secret = ?, pending_totp_secret = '', totp_enabled = 1, recovery_codes_json = ?, updated_at = ? WHERE id = 1",
+                (pending, json.dumps(hashed_codes), _utc_now()),
             )
             conn.commit()
         finally:
             conn.close()
-    _log_event("auth", "INFO", "Two-factor authentication enabled.")
-    return {"ok": True, "totp_enabled": True}
+    _log_event("auth", "INFO", "Two-factor authentication enabled (8 recovery codes generated).")
+    return {"ok": True, "totp_enabled": True, "recovery_codes": plain_codes}
 
 
 @app.post("/api/v1/auth/2fa/disable", dependencies=[Depends(require_auth)])
@@ -1011,7 +1109,7 @@ def files_mkdir(payload: dict[str, Any]) -> dict[str, Any]:
 # --- Photos Index, Upload, Thumbnails & Streaming (Replaces Immich Server) ---
 
 
-@app.get("/api/v1/photos", dependencies=[Depends(require_auth)])
+@app.get("/api/v1/photos", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def list_photos() -> dict[str, Any]:
     with _db_lock:
         conn = _connect()
@@ -1029,7 +1127,7 @@ def list_photos() -> dict[str, Any]:
             conn.close()
 
 
-@app.post("/api/v1/photos/register", dependencies=[Depends(require_auth)])
+@app.post("/api/v1/photos/register", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def register_photo(payload: dict[str, Any]) -> dict[str, Any]:
     title = str(payload.get("title", "")).strip()
     drive_path = str(payload.get("drive_path", "")).strip()
@@ -1092,7 +1190,7 @@ def register_photo(payload: dict[str, Any]) -> dict[str, Any]:
             conn.close()
 
 
-@app.post("/api/v1/photos/upload", dependencies=[Depends(require_auth)])
+@app.post("/api/v1/photos/upload", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 async def upload_photo(
     file: UploadFile = File(...),
     title: str = Form(default=""),
@@ -1211,7 +1309,7 @@ async def upload_photo(
     }
 
 
-@app.post("/api/v1/photos/scan", dependencies=[Depends(require_auth)])
+@app.post("/api/v1/photos/scan", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def scan_photos() -> dict[str, Any]:
     photos_root = _photos_dir()
     if not photos_root.exists():
@@ -1263,7 +1361,7 @@ def scan_photos() -> dict[str, Any]:
     return {"ok": True, "added": added}
 
 
-@app.get("/api/v1/photos/{photo_id}/thumb", dependencies=[Depends(require_auth)])
+@app.get("/api/v1/photos/{photo_id}/thumb", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def get_photo_thumb(photo_id: str) -> FileResponse:
     with _db_lock:
         conn = _connect()
@@ -1284,7 +1382,7 @@ def get_photo_thumb(photo_id: str) -> FileResponse:
     raise HTTPException(status_code=404, detail="Thumbnail file missing")
 
 
-@app.get("/api/v1/photos/{photo_id}/file", dependencies=[Depends(require_auth)])
+@app.get("/api/v1/photos/{photo_id}/file", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def get_photo_file(
     photo_id: str,
     variant: str = Query(default="original"),
@@ -1311,7 +1409,7 @@ def get_photo_file(
     raise HTTPException(status_code=404, detail="Image file missing")
 
 
-@app.delete("/api/v1/photos/{photo_id}", dependencies=[Depends(require_auth)])
+@app.delete("/api/v1/photos/{photo_id}", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def delete_photo(photo_id: str) -> dict[str, Any]:
     with _db_lock:
         conn = _connect()
@@ -1331,7 +1429,7 @@ def delete_photo(photo_id: str) -> dict[str, Any]:
 # --- Cross-Platform Foto Scale & Gigapixel Queue ---
 
 
-@app.get("/api/v1/fotosuper/jobs", dependencies=[Depends(require_auth)])
+@app.get("/api/v1/fotosuper/jobs", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def list_foto_jobs() -> dict[str, Any]:
     with _db_lock:
         conn = _connect()
@@ -1346,7 +1444,7 @@ def list_foto_jobs() -> dict[str, Any]:
             conn.close()
 
 
-@app.post("/api/v1/fotosuper/jobs", dependencies=[Depends(require_auth)])
+@app.post("/api/v1/fotosuper/jobs", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def create_foto_job(payload: dict[str, Any]) -> dict[str, Any]:
     file_name = str(payload.get("file_name", "")).strip()
     if not file_name:
@@ -1384,7 +1482,7 @@ def create_foto_job(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "id": job_id, "status": "queued"}
 
 
-@app.patch("/api/v1/fotosuper/jobs/{job_id}", dependencies=[Depends(require_auth)])
+@app.patch("/api/v1/fotosuper/jobs/{job_id}", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def update_foto_job(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     allowed_status = {"queued", "processing", "completed", "failed"}
     with _db_lock:
@@ -1414,7 +1512,7 @@ def update_foto_job(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             conn.close()
 
 
-@app.post("/api/v1/fotosuper/jobs/clear-completed", dependencies=[Depends(require_auth)])
+@app.post("/api/v1/fotosuper/jobs/clear-completed", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
 def clear_completed_foto_jobs() -> dict[str, Any]:
     with _db_lock:
         conn = _connect()

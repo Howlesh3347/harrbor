@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
@@ -11,6 +13,7 @@ import 'features/customise/customise_screen.dart';
 import 'features/hub/hub_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'services/app_launcher.dart';
+import 'services/platform_updater.dart';
 import 'services/session_store.dart';
 
 void main() {
@@ -77,7 +80,8 @@ class HarrborShell extends StatefulWidget {
   State<HarrborShell> createState() => _HarrborShellState();
 }
 
-class _HarrborShellState extends State<HarrborShell> {
+class _HarrborShellState extends State<HarrborShell>
+    with WidgetsBindingObserver {
   _OverlayMode _overlay = _OverlayMode.none;
   String? _activeModuleId;
   final List<String> _openModuleIds = [];
@@ -85,10 +89,14 @@ class _HarrborShellState extends State<HarrborShell> {
   late DeviceKind _previewDevice;
   bool _applyAsDeviceOverride = false;
   late bool _bootVisible;
+  Timer? _updateTimer;
+  String? _notifiedUpdateVersion;
+  final Set<String> _approvedLaunchers = {};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _previewDevice = widget.runtime.defaultDeviceKind;
     final bootEnabled = widget.runtime.settings.resolve<bool>(
       HarrborSettingKeys.hubBootAnimation,
@@ -96,6 +104,95 @@ class _HarrborShellState extends State<HarrborShell> {
       fallback: HarrborSettingKeys.defaultBootAnimation,
     );
     _bootVisible = widget.showBootOverlay && bootEnabled;
+    widget.runtime.updater.addListener(_onUpdaterChanged);
+    _updateTimer = Timer.periodic(
+      const Duration(hours: 6),
+      (_) => widget.runtime.updater.checkForUpdates(silent: true),
+    );
+    _loadApprovedLaunchers();
+    _checkFailedPreviousUpdate();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.runtime.updater.removeListener(_onUpdaterChanged);
+    _updateTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final client = widget.runtime.connection.client;
+      if (client != null) {
+        unawaited(
+          widget.runtime.pullSettingsQuietly(client).catchError((_) {}),
+        );
+      }
+      widget.runtime.updater.checkForUpdates(silent: true);
+    }
+  }
+
+  void _onUpdaterChanged() {
+    final updater = widget.runtime.updater;
+    final rel = updater.availableRelease;
+    if (updater.hasUpdate &&
+        rel != null &&
+        rel.version != _notifiedUpdateVersion) {
+      _notifiedUpdateVersion = rel.version;
+      widget.runtime.notifications.show(
+        title: 'Harrbor v${rel.version} is ready',
+        message: 'Open Settings to review release notes and install.',
+        icon: Icons.system_update_alt,
+        actionLabel: 'Open',
+        onAction: _openSettings,
+      );
+    }
+  }
+
+  Future<void> _checkFailedPreviousUpdate() async {
+    if (!Platform.isWindows) return;
+    final failedTarget = await checkPendingUpdateFailure(
+      widget.runtime.updater.currentVersion,
+    );
+    if (!mounted || failedTarget == null) return;
+    widget.runtime.notifications.show(
+      title: 'Update did not finish',
+      message:
+          'Could not finish installing v$failedTarget. Check %LOCALAPPDATA%\\Harrbor\\logs\\update.log.',
+      icon: Icons.error_outline,
+      actionLabel: 'Settings',
+      onAction: _openSettings,
+    );
+  }
+
+  File? _approvedLaunchersFile() {
+    if (!Platform.isWindows) return null;
+    final local = Platform.environment['LOCALAPPDATA'];
+    if (local == null || local.isEmpty) return null;
+    return File('$local\\Harrbor\\approved_launchers.json');
+  }
+
+  Future<void> _loadApprovedLaunchers() async {
+    final file = _approvedLaunchersFile();
+    if (file == null || !await file.exists()) return;
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is List) {
+        _approvedLaunchers.addAll(decoded.map((e) => '$e'));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveApprovedLauncher(String key) async {
+    _approvedLaunchers.add(key);
+    final file = _approvedLaunchersFile();
+    if (file == null) return;
+    try {
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(_approvedLaunchers.toList()));
+    } catch (_) {}
   }
 
   void _openModule(String moduleId) {
@@ -180,6 +277,34 @@ class _HarrborShellState extends State<HarrborShell> {
 
   Future<void> _openCustomApp(InstalledAppEntry app) async {
     setState(() => _dialOpen = false);
+    if (_previewDevice == DeviceKind.desktop &&
+        Platform.isWindows &&
+        app.windowsTarget.trim().isNotEmpty) {
+      final approvalKey = '${app.id}::${app.windowsTarget.trim()}';
+      if (!_approvedLaunchers.contains(approvalKey)) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (dlgContext) => AlertDialog(
+            title: Text('Run ${app.name}?'),
+            content: Text(
+              'This synced launcher wants to run on this PC:\n\n${app.windowsTarget.trim()}\n\nApprove only if you trust this program.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dlgContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dlgContext).pop(true),
+                child: const Text('Run & remember'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return;
+        await _saveApprovedLauncher(approvalKey);
+      }
+    }
     final outcome = await launchInstalledApp(app, _previewDevice);
     if (!mounted) return;
     widget.runtime.notifications.show(
@@ -371,7 +496,7 @@ class _HarrborShellState extends State<HarrborShell> {
                     else
                       Positioned.fill(
                         child: ColoredBox(
-                          color: const Color(0xFF0D0D10),
+                          color: const Color(0xCC0C0D12),
                           child: Stack(
                             children: [
                               Positioned.fill(

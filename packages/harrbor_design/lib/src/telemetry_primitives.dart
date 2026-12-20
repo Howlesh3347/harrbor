@@ -47,6 +47,7 @@ class HarrborMetricGaugeCard extends StatelessWidget {
     this.secondaryLine,
     this.warningThreshold = 0.72,
     this.errorThreshold = 0.90,
+    this.showThresholdStatus = true,
   });
 
   final String title;
@@ -57,14 +58,17 @@ class HarrborMetricGaugeCard extends StatelessWidget {
   final String? secondaryLine;
   final double warningThreshold;
   final double errorThreshold;
+  final bool showThresholdStatus;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     final clamped = progress.clamp(0.0, 1.0);
-    final Color barColor = clamped >= errorThreshold
-        ? t.statusError
-        : (clamped >= warningThreshold ? t.statusWarning : t.statusHealthy);
+    final Color barColor = !showThresholdStatus
+        ? t.accent
+        : (clamped >= errorThreshold
+            ? t.statusError
+            : (clamped >= warningThreshold ? t.statusWarning : t.statusHealthy));
 
     return HarrborSurface(
       variant: HarrborSurfaceVariant.standard,
@@ -90,16 +94,17 @@ class HarrborMetricGaugeCard extends StatelessWidget {
                   ),
                 ),
               ),
-              HarrborStatusBadge(
-                label: clamped >= errorThreshold
-                    ? 'High'
-                    : (clamped >= warningThreshold ? 'Elevated' : 'Nominal'),
-                tone: clamped >= errorThreshold
-                    ? HarrborBadgeTone.error
-                    : (clamped >= warningThreshold
-                        ? HarrborBadgeTone.warning
-                        : HarrborBadgeTone.healthy),
-              ),
+              if (showThresholdStatus)
+                HarrborStatusBadge(
+                  label: clamped >= errorThreshold
+                      ? 'High'
+                      : (clamped >= warningThreshold ? 'Elevated' : 'Nominal'),
+                  tone: clamped >= errorThreshold
+                      ? HarrborBadgeTone.error
+                      : (clamped >= warningThreshold
+                          ? HarrborBadgeTone.warning
+                          : HarrborBadgeTone.healthy),
+                ),
             ],
           ),
           const SizedBox(height: 12),

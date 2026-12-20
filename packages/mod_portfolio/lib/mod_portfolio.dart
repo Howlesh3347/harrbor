@@ -87,8 +87,10 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
     }
   }
 
-  String _formatPkr(double value) {
-    final rounded = value.round().toString();
+  String _formatNumber(Object? raw) {
+    final n = raw is num ? raw.toDouble() : double.tryParse('$raw');
+    if (n == null) return '—';
+    final rounded = n.round().toString();
     final buf = StringBuffer();
     for (int i = 0; i < rounded.length; i++) {
       final posFromEnd = rounded.length - i;
@@ -97,8 +99,10 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
         buf.write(',');
       }
     }
-    return 'PKR $buf';
+    return '$buf';
   }
+
+  String _formatPkr(double value) => 'PKR ${_formatNumber(value)}';
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +139,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                 const SizedBox(height: 2),
                 Text(
                   _liveQuotes != null
-                      ? 'Live BTC \$${_liveQuotes!['btc_usd'] ?? '—'} · USD/PKR ${_liveQuotes!['usd_pkr'] ?? '—'} · Gold PKR ${_liveQuotes!['gold_pkr_per_tola'] ?? '—'}/tola'
+                      ? 'Live BTC \$${_formatNumber(_liveQuotes!['btc_usd'])} · USD/PKR ${_formatNumber(_liveQuotes!['usd_pkr'])} · Gold PKR ${_formatNumber(_liveQuotes!['gold_pkr_per_tola'])}/tola'
                       : 'Zero-custody read-only tracking · Preview market feed',
                   style: TextStyle(color: t.textMuted, fontSize: 13),
                 ),
@@ -177,6 +181,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                 subtitle: 'Invested + Dip Reserve',
                 progress: 1.0,
                 icon: Icons.account_balance_wallet_outlined,
+                showThresholdStatus: false,
               ),
               HarrborMetricGaugeCard(
                 title: 'Invested capital',
@@ -186,6 +191,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                     ? 0
                     : _state.investedTotalPkr / _state.totalNetWorthPkr,
                 icon: Icons.pie_chart_outline,
+                showThresholdStatus: false,
               ),
               HarrborMetricGaugeCard(
                 title: 'Dip reserve',
@@ -207,6 +213,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                 subtitle: 'Rolling drawdown checks',
                 progress: drawdowns.newAlerts.isEmpty ? 0.1 : 0.75,
                 icon: Icons.notifications_outlined,
+                showThresholdStatus: false,
               ),
             ];
             return Wrap(

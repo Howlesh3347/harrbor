@@ -27,6 +27,17 @@ void main() {
     expect(find.text('Healthy'), findsOneWidget);
   });
 
+  test('withBrand avoids red/orange error hues and keeps readable lightness', () {
+    final tokens = HarrborThemeTokens.darkDefaults.withBrand(
+      const Color(0xFFD93025),
+    );
+    final hsl = HSLColor.fromColor(tokens.accent);
+    expect(hsl.hue >= 28.0 && hsl.hue <= 335.0, isTrue);
+    expect(hsl.lightness, greaterThanOrEqualTo(0.38));
+    expect(HSLColor.fromColor(tokens.brandLightest).lightness,
+        greaterThanOrEqualTo(0.58));
+  });
+
   testWidgets('HarrborGlassSurface renders blur and lite modes',
       (tester) async {
     await tester.pumpWidget(

@@ -84,11 +84,27 @@ void main() {
     await tester.tap(find.byTooltip('Close').last);
     await tester.pumpAndSettle();
 
+    // Expand Advanced group to run module health checks.
+    final advHeader = find.text('ADVANCED');
+    await tester.ensureVisible(advHeader);
+    await tester.tap(advHeader);
+    await tester.pumpAndSettle();
+
     final checkBtn = find.byKey(const ValueKey('run_health_checks'));
     await tester.ensureVisible(checkBtn);
     await tester.tap(checkBtn);
     await tester.pumpAndSettle();
     expect(find.textContaining('healthy.'), findsOneWidget);
+
+    // Verify row-level search finds "rotation" and handles empty results with Clear.
+    await tester.enterText(find.byType(TextField).first, 'rotation');
+    await tester.pumpAndSettle();
+    expect(find.text('Wallpaper rotation'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'zzzznonexistent');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('clear_settings_search')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('clear_settings_search')));
+    await tester.pumpAndSettle();
 
     // Open Customise canvas from Look tab and verify controls.
     await tester.tap(find.text('Look'));
