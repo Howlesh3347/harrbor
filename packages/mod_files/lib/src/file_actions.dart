@@ -16,12 +16,16 @@ class FileActions {
     required this.client,
     required this.refresh,
     required this.uploads,
+    this.onRemoved,
   });
 
   final BuildContext context;
   final HarrborApiClient client;
   final Future<void> Function() refresh;
   final UploadQueue uploads;
+
+  /// Removes entries from the visible list right away, before the server re-list.
+  final void Function(List<DriveEntry> items)? onRemoved;
 
   void _toast(String title, {String message = '', IconData icon = Icons.check_circle_outline_rounded, String? actionLabel, VoidCallback? onAction}) {
     if (!context.mounted) return;
@@ -79,7 +83,7 @@ class FileActions {
         for (final t in (res['trashed'] as List? ?? const []))
           '${(t as Map)['id']}',
       ];
-      await refresh();
+      onRemoved?.call(items);
       _toast(
         'Moved to Trash',
         message: _describe(items),
@@ -90,6 +94,7 @@ class FileActions {
           await refresh();
         })),
       );
+      unawaited(refresh());
     });
   }
 

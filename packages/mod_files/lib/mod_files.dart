@@ -12,7 +12,9 @@ import 'src/file_viewer.dart';
 import 'src/models.dart';
 import 'src/trash_view.dart';
 
+export 'src/file_actions.dart' show FileActions, UploadQueue;
 export 'src/file_cache.dart' show FileCache;
+export 'src/file_viewer.dart' show openFileViewer;
 export 'src/models.dart';
 export 'src/trash_view.dart' show TrashList, showTrash;
 
@@ -108,6 +110,19 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       client: client,
       refresh: _refreshIfConnected,
       uploads: _uploads,
+      onRemoved: (items) {
+        if (!mounted) return;
+        final gone = {for (final e in items) e.fullPath};
+        setState(() {
+          final live = _liveEntries;
+          if (live != null) {
+            _liveEntries = [for (final e in live) if (!gone.contains(e.fullPath)) e];
+          }
+          _searchResults = _searchResults == null
+              ? null
+              : [for (final e in _searchResults!) if (!gone.contains(e.fullPath)) e];
+        });
+      },
     );
   }
 
@@ -354,13 +369,21 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         .toList(growable: false);
   }
 
-  IconData _iconFor(DriveEntryKind kind) => switch (kind) {
-        DriveEntryKind.folder => Icons.folder_outlined,
-        DriveEntryKind.document => Icons.description_outlined,
-        DriveEntryKind.image => Icons.image_outlined,
-        DriveEntryKind.archive => Icons.archive_outlined,
-        DriveEntryKind.other => Icons.insert_drive_file_outlined,
-      };
+  IconData _iconFor(DriveEntry entry) {
+    if (entry.kind == DriveEntryKind.folder) return Icons.folder_outlined;
+    return switch (viewerKindFor(entry.name)) {
+      FileViewerKind.image => Icons.image_outlined,
+      FileViewerKind.video => Icons.movie_outlined,
+      FileViewerKind.audio => Icons.music_note_outlined,
+      FileViewerKind.pdf => Icons.picture_as_pdf_outlined,
+      FileViewerKind.office => Icons.description_outlined,
+      FileViewerKind.markdown => Icons.notes_rounded,
+      FileViewerKind.csv => Icons.table_chart_outlined,
+      FileViewerKind.text => Icons.article_outlined,
+      FileViewerKind.archive => Icons.folder_zip_outlined,
+      FileViewerKind.other => Icons.insert_drive_file_outlined,
+    };
+  }
 
   void _handleTapEntry(DriveEntry entry, bool isDesktop) {
     if (_selectMode) {
@@ -594,7 +617,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         color: t.buttonFill,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Icon(_iconFor(entry.kind), size: 28, color: t.textSecondary),
+      child: Icon(_iconFor(entry), size: 28, color: t.textSecondary),
     );
     if (client == null || !hasThumbnail(entry.name)) return fallback;
     return ClipRRect(
@@ -886,7 +909,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                   compact: true,
                                 ),
                               )
-                            : HarrborIconTile(icon: _iconFor(entry.kind)),
+                            : HarrborIconTile(icon: _iconFor(entry)),
                         title: entry.name,
                         subtitle: _searchResults != null
                             ? entry.parentPath
@@ -1131,7 +1154,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
           padding: EdgeInsets.all(t.spaceMd),
           child: Column(
             children: [
-              Icon(_iconFor(entry.kind), size: 38, color: t.accent),
+              Icon(_iconFor(entry), size: 38, color: t.accent),
               const SizedBox(height: 10),
               Text(
                 entry.name,

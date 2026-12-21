@@ -605,6 +605,10 @@ class _TextViewState extends State<_TextView> {
             backgroundColor: t.groupFill,
             color: t.textPrimary,
           ),
+          tableHead: TextStyle(color: t.textTitle, fontSize: 14, fontWeight: FontWeight.w600),
+          tableBody: TextStyle(color: t.textSecondary, fontSize: 14),
+          tableBorder: TableBorder.all(color: t.borderSubtle),
+          tableCellsPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         ),
       );
     } else if (widget.kind == FileViewerKind.csv) {
@@ -792,6 +796,8 @@ class _ArchiveViewState extends State<_ArchiveView> {
         widget.entry.fullPath,
         widget.entry.parentPath,
       );
+      // Refresh the folder even if the viewer was closed while extracting.
+      widget.onExtracted();
       if (!mounted) return;
       showHarrborToast(
         context,
@@ -799,7 +805,6 @@ class _ArchiveViewState extends State<_ArchiveView> {
         message: '${res['path']}'.split('/').last,
         icon: Icons.unarchive_outlined,
       );
-      widget.onExtracted();
     } catch (err) {
       if (mounted) {
         showHarrborToast(

@@ -18,6 +18,9 @@ jobs:
       - name: Secret scan
         run: python3 tests/test_no_secrets.py
 
+      - name: Launcher icon check
+        run: pip install --quiet pillow && python3 tests/test_branding.py
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
