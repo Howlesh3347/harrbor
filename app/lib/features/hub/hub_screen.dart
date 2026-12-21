@@ -81,6 +81,10 @@ class HubScreen extends StatelessWidget {
   /// and dock fade out so they never show through translucent windows.
   final bool foregroundVisible;
 
+  /// Source of the current time for the greeting. Golden tests pin it so the
+  /// screenshot does not change with the time of day.
+  static DateTime Function() clock = DateTime.now;
+
   String _timePrefix(DateTime now) {
     final hour = now.hour;
     if (hour < 12) return 'Good morning,';
@@ -91,7 +95,7 @@ class HubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final now = DateTime.now();
+    final now = clock();
 
     return HarrborWallpaperBackdrop(
       wallpaperId: wallpaperId,

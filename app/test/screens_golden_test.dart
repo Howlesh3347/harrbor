@@ -7,6 +7,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/features/auth/sign_in_screen.dart';
+import 'package:harrbor_app/features/hub/hub_screen.dart';
 import 'package:harrbor_app/main.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -58,7 +59,11 @@ Future<void> _expectGolden(String screen, HarrborGoldenSize size) {
 }
 
 void main() {
-  setUpAll(loadHarrborTestFonts);
+  setUpAll(() async {
+    await loadHarrborTestFonts();
+    // Fixed evening time so the greeting never changes the screenshots.
+    HubScreen.clock = () => DateTime(2026, 12, 21, 19);
+  });
 
   for (final size in HarrborGoldenSize.all) {
     group(size.name, () {
