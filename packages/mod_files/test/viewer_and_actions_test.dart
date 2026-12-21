@@ -78,13 +78,14 @@ void main() {
     Color? color;
     if (cell is RichText) {
       color = _firstColor(cell.text);
-    } else {
-      // Selectable Markdown renders cells as SelectableText.rich.
-      final selectable = tester.widget<SelectableText>(
-        find.ancestor(of: cellFinder, matching: find.byType(SelectableText)).first,
+    } else if (cell is EditableText) {
+      // Selectable Markdown renders each cell as an EditableText.
+      final span = cell.controller.buildTextSpan(
+        context: tester.element(cellFinder),
+        style: cell.style,
+        withComposing: false,
       );
-      final span = selectable.textSpan;
-      color = (span == null ? null : _firstColor(span)) ?? selectable.style?.color;
+      color = _firstColor(span) ?? cell.style.color;
     }
     expect(color, isNotNull);
     expect(color!.computeLuminance(), greaterThan(0.25),
