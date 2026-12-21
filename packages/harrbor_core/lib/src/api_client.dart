@@ -648,7 +648,7 @@ class HarrborApiClient {
         onProgress?.call(received, total);
       }
       await sink.close();
-      return tmp.rename(destination.path);
+      return await tmp.rename(destination.path);
     } finally {
       client.close(force: true);
     }
