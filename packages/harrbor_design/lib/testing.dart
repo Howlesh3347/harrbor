@@ -8,7 +8,6 @@ library;
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 
 /// Screen sizes every golden test renders at (logical pixels, 1x).
 class HarrborGoldenSize {
