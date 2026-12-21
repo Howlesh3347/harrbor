@@ -19,7 +19,7 @@ jobs:
         run: python3 tests/test_no_secrets.py
 
       - name: Launcher icon check
-        run: pip install --quiet pillow && python3 tests/test_branding.py
+        run: pip install --quiet pillow && python3 tests/test_branding.py && python3 tests/test_workflows.py
 
       - uses: subosito/flutter-action@v2
         with:
@@ -82,6 +82,14 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+
+      - name: Configure release signing
+        uses: ./.github/actions/android-signing
+        with:
+          keystore-b64: ${{ secrets.HARRBOR_KEYSTORE_B64 }}
+          keystore-password: ${{ secrets.HARRBOR_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.HARRBOR_KEY_ALIAS }}
+          key-password: ${{ secrets.HARRBOR_KEY_PASSWORD }}
 
       - name: Build Android APK
         working-directory: app

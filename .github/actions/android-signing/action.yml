@@ -1,0 +1,38 @@
+name: Android release signing
+description: >
+  Writes app/android/key.properties from repository secrets so every APK
+  (test builds and releases) carries the same signature and can update the
+  installed app. Falls back to debug signing when the secrets are absent
+  (for example on pull requests from forks).
+inputs:
+  keystore-b64:
+    required: false
+  keystore-password:
+    required: false
+  key-alias:
+    required: false
+  key-password:
+    required: false
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        HARRBOR_KEYSTORE_B64: ${{ inputs.keystore-b64 }}
+        HARRBOR_KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        HARRBOR_KEY_ALIAS: ${{ inputs.key-alias }}
+        HARRBOR_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        if [ -n "$HARRBOR_KEYSTORE_B64" ]; then
+          printf '%s' "$HARRBOR_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > app/android/harrbor-release.p12
+          keytool -list -keystore app/android/harrbor-release.p12 -storepass "$HARRBOR_KEYSTORE_PASSWORD" -alias "$HARRBOR_KEY_ALIAS" >/dev/null
+          cat > app/android/key.properties <<EOF
+        storeFile=harrbor-release.p12
+        storePassword=${HARRBOR_KEYSTORE_PASSWORD}
+        keyAlias=${HARRBOR_KEY_ALIAS}
+        keyPassword=${HARRBOR_KEY_PASSWORD}
+        EOF
+          echo "Release signing configured."
+        else
+          echo "::warning::Release keystore secrets not set; this APK uses debug signing and cannot update an installed Harrbor."
+        fi

@@ -52,25 +52,12 @@ jobs:
           cache: true
 
       - name: Configure release signing
-        env:
-          HARRBOR_KEYSTORE_B64: ${{ secrets.HARRBOR_KEYSTORE_B64 }}
-          HARRBOR_KEYSTORE_PASSWORD: ${{ secrets.HARRBOR_KEYSTORE_PASSWORD }}
-          HARRBOR_KEY_ALIAS: ${{ secrets.HARRBOR_KEY_ALIAS }}
-          HARRBOR_KEY_PASSWORD: ${{ secrets.HARRBOR_KEY_PASSWORD }}
-        run: |
-          if [ -n "$HARRBOR_KEYSTORE_B64" ]; then
-            printf '%s' "$HARRBOR_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > app/android/harrbor-release.p12
-            keytool -list -keystore app/android/harrbor-release.p12 -storepass "$HARRBOR_KEYSTORE_PASSWORD" -alias "$HARRBOR_KEY_ALIAS" >/dev/null
-            cat > app/android/key.properties <<EOF
-          storeFile=harrbor-release.p12
-          storePassword=${HARRBOR_KEYSTORE_PASSWORD}
-          keyAlias=${HARRBOR_KEY_ALIAS}
-          keyPassword=${HARRBOR_KEY_PASSWORD}
-          EOF
-            echo "Release signing configured."
-          else
-            echo "::warning::Release keystore secrets not set; falling back to debug signing."
-          fi
+        uses: ./.github/actions/android-signing
+        with:
+          keystore-b64: ${{ secrets.HARRBOR_KEYSTORE_B64 }}
+          keystore-password: ${{ secrets.HARRBOR_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.HARRBOR_KEY_ALIAS }}
+          key-password: ${{ secrets.HARRBOR_KEY_PASSWORD }}
 
       - name: Build APK
         working-directory: app
