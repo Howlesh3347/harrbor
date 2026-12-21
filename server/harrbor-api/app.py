@@ -1069,7 +1069,7 @@ def files_list(path: str = Query(default="/Personal-Harrbor")) -> dict[str, Any]
     for child in sorted(
         target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())
     ):
-        if child.name.startswith(".vault-check"):
+        if child.name.startswith(".vault-check") or child.name.startswith(".harrbor-"):
             continue
         try:
             st = child.stat()
@@ -1933,3 +1933,24 @@ def trigger_backup_run() -> dict[str, Any]:
     tmp.replace(BACKUP_TRIGGER_FILE)
     _log_event("backups", "INFO", "Manual backup requested.")
     return {"ok": True, "queued": True, "requested_at": requested_at}
+
+
+# --- Files: streaming, uploads, operations, trash, search, previews ---
+
+from files_api import FilesConfig, create_files_router  # noqa: E402
+
+files_router, files_index = create_files_router(
+    FilesConfig(
+        resolve=_resolve_logical_drive_path,
+        require_auth=require_auth,
+        log_event=_log_event,
+        personal_root=GDRIVE_PERSONAL_PATH,
+        work_root=GDRIVE_WORK_PATH,
+        data_dir=DB_FILE.parent,
+        gotenberg_url=os.environ.get("HARRBOR_GOTENBERG_URL", ""),
+        index_interval_hours=float(os.environ.get("HARRBOR_INDEX_INTERVAL_HOURS", "6")),
+        index_enabled=os.environ.get("HARRBOR_INDEX_DISABLED", "0") != "1",
+    )
+)
+app.include_router(files_router)
+

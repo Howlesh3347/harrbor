@@ -418,7 +418,7 @@ class _SegmentButton extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: metrics.horizontalPadding - 2,
+              horizontal: metrics.horizontalPadding - 4,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,

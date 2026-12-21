@@ -21,6 +21,7 @@ def _load_api(db_path: str, gdrive_root: str):
     os.environ["HARRBOR_GDRIVE_WORK"] = str(Path(gdrive_root) / "Work-Nextcloud")
     os.environ["HARRBOR_API_TOKEN"] = ""
     os.environ["HARRBOR_ENABLE_LEGACY_MEDIA"] = "0"
+    os.environ["HARRBOR_INDEX_DISABLED"] = "1"
     spec = importlib.util.spec_from_file_location("harrbor_api_app_v3", API_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
