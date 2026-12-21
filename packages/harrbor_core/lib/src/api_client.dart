@@ -653,4 +653,40 @@ class HarrborApiClient {
       client.close(force: true);
     }
   }
+
+  // --- Remote Access (harrbor-mcp) Control Bridge ---
+
+  Future<Map<String, dynamic>> fetchMcpStatus() {
+    return _requestJson('GET', '/api/v1/mcp/status');
+  }
+
+  Future<Map<String, dynamic>> startMcpServer() {
+    return _requestJson('POST', '/api/v1/mcp/start');
+  }
+
+  Future<Map<String, dynamic>> stopMcpServer() {
+    return _requestJson('POST', '/api/v1/mcp/stop');
+  }
+
+  Future<Map<String, dynamic>> revokeAllMcpTokens() {
+    return _requestJson('POST', '/api/v1/mcp/revoke-all');
+  }
+
+  Future<Map<String, dynamic>> createMcpConnectionToken({
+    required String label,
+    required int ttlHours,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/v1/mcp/tokens',
+      body: {
+        'label': label,
+        'ttl_hours': ttlHours,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> revokeMcpConnectionToken(String tokenId) {
+    return _requestJson('DELETE', '/api/v1/mcp/tokens/$tokenId');
+  }
 }

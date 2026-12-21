@@ -130,6 +130,7 @@ payload = {
     "last_duration_seconds": duration,
     "included_items": [
         "harrbor.db (SQLite)",
+        "harrbor-mcp.db & .env",
         "nextcloud.sql (MariaDB)",
         "rclone.conf (Drive crypt keys)",
         "docker-compose & systemd configs",
@@ -216,6 +217,19 @@ src.close()
 PY
 fi
 
+# 1b. Atomic SQLite backup of harrbor-mcp database
+MCP_DB_FILE="/opt/harrbor/harrbor-mcp/data/mcp.db"
+if [[ -f "$MCP_DB_FILE" ]]; then
+  python3 - <<'PY' "$MCP_DB_FILE" "$STAGE_DIR/harrbor-mcp.db"
+import sqlite3, sys
+src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+dst.close()
+src.close()
+PY
+fi
+
 # 2. Consistent MariaDB dump for Team Nextcloud
 if sudo docker ps --format '{{.Names}}' | grep -q '^harrbor-nextcloud-db$'; then
   sudo docker exec harrbor-nextcloud-db sh -c \
@@ -228,6 +242,7 @@ BACKUP_PATHS=("$STAGE_DIR")
 for cfg in \
   /opt/harrbor/harrbor-api/.env \
   /opt/harrbor/harrbor-api/docker-compose.yml \
+  /opt/harrbor/harrbor-mcp/.env \
   /opt/harrbor/nextcloud-work/.env \
   /opt/harrbor/nextcloud-work/docker-compose.yml \
   /opt/harrbor/cloudflared/docker-compose.yml \

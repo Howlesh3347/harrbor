@@ -68,9 +68,11 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
   List<UmbrelReleaseEntry>? _liveReleases;
   List<HarrborConsoleLogEntry>? _liveLogs;
   Map<String, dynamic>? _liveBackup;
+  Map<String, dynamic>? _liveMcp;
   final List<double> _cpuHistory = [];
   bool _loading = false;
   bool _triggeringBackup = false;
+  bool _togglingMcp = false;
 
   @override
   void initState() {
@@ -108,11 +110,13 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
         client.fetchUmbrelReleases(),
         client.fetchLogs(),
         client.fetchBackupStatus().catchError((_) => <String, dynamic>{}),
+        client.fetchMcpStatus().catchError((_) => <String, dynamic>{}),
       ]);
       final tJson = results[0] as Map<String, dynamic>;
       final rList = results[1] as List<Map<String, dynamic>>;
       final lList = results[2] as List<Map<String, dynamic>>;
       final bJson = results[3] as Map<String, dynamic>;
+      final mJson = results[4] as Map<String, dynamic>;
 
       final uptime = (tJson['uptime_seconds'] as num?)?.toInt() ?? 0;
       final liveStats = SystemTelemetrySnapshot(
@@ -168,6 +172,9 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
         if (bJson.isNotEmpty) {
           _liveBackup = bJson;
         }
+        if (mJson.isNotEmpty) {
+          _liveMcp = mJson;
+        }
         _loading = false;
       });
     } catch (_) {
@@ -199,6 +206,32 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
       );
     } finally {
       if (mounted) setState(() => _triggeringBackup = false);
+    }
+  }
+
+  Future<void> _toggleMcp({required bool start}) async {
+    final client = widget.connection.client;
+    if (client == null || _togglingMcp) return;
+    setState(() => _togglingMcp = true);
+    try {
+      final updated =
+          start ? await client.startMcpServer() : await client.stopMcpServer();
+      if (!mounted) return;
+      setState(() => _liveMcp = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            start ? 'harrbor-mcp started.' : 'harrbor-mcp stopped.',
+          ),
+        ),
+      );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('MCP action failed: $err')),
+      );
+    } finally {
+      if (mounted) setState(() => _togglingMcp = false);
     }
   }
 
@@ -437,19 +470,77 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               ),
             );
 
-            if (sideBySide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            final liveM = _liveMcp;
+            final mcpAvailable = liveM?['available'] == true;
+            final mcpActive = liveM?['service_active'] == true;
+            final mcpBadgeLabel = liveM == null
+                ? 'Preview'
+                : (!mcpAvailable
+                    ? 'Unavailable'
+                    : (mcpActive ? 'Running' : 'Stopped'));
+            final mcpBadgeTone = liveM == null
+                ? HarrborBadgeTone.neutral
+                : (!mcpAvailable
+                    ? HarrborBadgeTone.neutral
+                    : (mcpActive
+                        ? HarrborBadgeTone.healthy
+                        : HarrborBadgeTone.warning));
+            final mcpCard = HarrborWindowFrame(
+              title: 'Remote Access (MCP)',
+              subtitle:
+                  '${liveM?['connector_url'] ?? 'https://mcp.harrbor.com/mcp'}',
+              trailing: HarrborStatusBadge(
+                label: mcpBadgeLabel,
+                tone: mcpBadgeTone,
+              ),
+              bodyPadding: EdgeInsets.zero,
+              child: Column(
                 children: [
-                  Expanded(child: backupCard),
-                  SizedBox(width: t.spaceMd),
-                  Expanded(child: releaseCard),
+                  HarrborSettingsRow(
+                    title: 'Service',
+                    subtitle: liveM == null
+                        ? 'Sign in to inspect or control harrbor-mcp.'
+                        : (!mcpAvailable
+                            ? 'Control bridge unavailable on host.'
+                            : '${mcpActive ? 'Accepting connections' : 'Paused (kill switch)'} · ${(liveM['active_access_tokens'] as num?)?.toInt() ?? 0} active tokens'),
+                    trailing: (widget.connection.isConnected && mcpAvailable)
+                        ? OutlinedButton(
+                            onPressed: _togglingMcp
+                                ? null
+                                : () => _toggleMcp(start: !mcpActive),
+                            child: Text(
+                              _togglingMcp
+                                  ? 'Working...'
+                                  : (mcpActive ? 'Stop' : 'Start'),
+                            ),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            );
+
+            if (sideBySide) {
+              return Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: backupCard),
+                      SizedBox(width: t.spaceMd),
+                      Expanded(child: releaseCard),
+                    ],
+                  ),
+                  SizedBox(height: t.spaceMd),
+                  mcpCard,
                 ],
               );
             }
             return Column(
               children: [
                 backupCard,
+                SizedBox(height: t.spaceMd),
+                mcpCard,
                 SizedBox(height: t.spaceMd),
                 releaseCard,
               ],

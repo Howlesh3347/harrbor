@@ -84,6 +84,22 @@ void main() {
     await tester.tap(find.byTooltip('Close').last);
     await tester.pumpAndSettle();
 
+    // Open Remote Access (MCP) control sheet from System tab.
+    expect(find.byKey(const ValueKey('open_mcp_control_sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('open_mcp_control_sheet')));
+    await tester.pumpAndSettle();
+    expect(find.text('CONNECTION TOKENS'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mcp_token_ttl_dropdown')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mcp_generate_token_btn')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('AUDIT LOG'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('AUDIT LOG'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close').last);
+    await tester.pumpAndSettle();
+
     // Expand Advanced group to run module health checks.
     final advHeader = find.text('ADVANCED');
     await tester.ensureVisible(advHeader);

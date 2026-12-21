@@ -40,7 +40,7 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             health = api.health()
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.7.0")
+            self.assertEqual(health["version"], "0.8.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
@@ -263,6 +263,69 @@ class HarrborApiV3Tests(unittest.TestCase):
             trig = api.trigger_backup_run()
             self.assertTrue(trig["queued"])
             self.assertTrue(api.get_backups_status()["pending_run"])
+
+            # MCP control bridge: unavailable fallback + validation + live AF_UNIX mock
+            api.MCP_CTL_SOCKET = Path(tmp) / "missing-mcp-ctl.sock"
+            mcp_missing = api.get_mcp_status()
+            self.assertFalse(mcp_missing["available"])
+            with self.assertRaises(HTTPException) as mcp_503:
+                api.stop_mcp()
+            self.assertEqual(mcp_503.exception.status_code, 503)
+            with self.assertRaises(HTTPException) as bad_ttl:
+                api.create_mcp_token({"label": "x", "ttl_hours": 0})
+            self.assertEqual(bad_ttl.exception.status_code, 400)
+            with self.assertRaises(HTTPException) as bad_tid:
+                api.revoke_mcp_token("bad/../id")
+            self.assertEqual(bad_tid.exception.status_code, 400)
+
+            import socket as _sock
+            import socketserver
+            import threading
+
+            if hasattr(_sock, "AF_UNIX") and hasattr(socketserver, "UnixStreamServer"):
+                sock_file = Path(tmp) / "mcp-ctl.sock"
+                state = {"active": True, "tokens": []}
+
+                class _MockHandler(socketserver.StreamRequestHandler):
+                    def handle(self) -> None:
+                        req = json.loads(self.rfile.readline().decode("utf-8"))
+                        act = req.get("action")
+                        if act == "status":
+                            resp = {"ok": True, "available": True, "service_active": state["active"], "connection_tokens": state["tokens"]}
+                        elif act == "stop":
+                            state["active"] = False
+                            resp = {"ok": True, "available": True, "service_active": False}
+                        elif act == "start":
+                            state["active"] = True
+                            resp = {"ok": True, "available": True, "service_active": True}
+                        elif act == "create_token":
+                            tok = {"id": "abc123", "label": req["label"], "token": "hbr_mcp_mock", "ttl_hours": req["ttl_hours"]}
+                            state["tokens"].append({"id": "abc123", "label": req["label"], "active": True})
+                            resp = {"ok": True, **tok}
+                        elif act == "revoke_token":
+                            resp = {"ok": True, "revoked": True, "token_id": req["token_id"]}
+                        elif act == "revoke_all":
+                            state["tokens"].clear()
+                            resp = {"ok": True, "available": True, "service_active": state["active"], "revoked": {"connection_tokens": 1}}
+                        else:
+                            resp = {"ok": False, "error": "unknown"}
+                        self.wfile.write((json.dumps(resp) + "\n").encode("utf-8"))
+                        self.wfile.flush()
+
+                with socketserver.UnixStreamServer(str(sock_file), _MockHandler) as srv:
+                    t = threading.Thread(target=srv.serve_forever, daemon=True)
+                    t.start()
+                    try:
+                        api.MCP_CTL_SOCKET = sock_file
+                        self.assertTrue(api.get_mcp_status()["service_active"])
+                        self.assertFalse(api.stop_mcp()["service_active"])
+                        self.assertTrue(api.start_mcp()["service_active"])
+                        created = api.create_mcp_token({"label": "Dev CLI", "ttl_hours": 24})
+                        self.assertEqual(created["token"], "hbr_mcp_mock")
+                        self.assertTrue(api.revoke_mcp_token("abc123")["revoked"])
+                        self.assertTrue(api.revoke_all_mcp_tokens()["ok"])
+                    finally:
+                        srv.shutdown()
 
 
 if __name__ == "__main__":
