@@ -1,0 +1,14 @@
+# Cloudflare Tunnel ingress snippet for Harrbor MCP.
+# Add this route in Cloudflare Zero Trust > Networks > Tunnels > harrbor-vps > Public Hostname:
+#   Subdomain: mcp
+#   Domain:    harrbor.com
+#   Type:      HTTP
+#   URL:       127.0.0.1:8090
+#
+# Do NOT put Cloudflare Access or bot challenges in front of mcp.harrbor.com,
+# because claude.ai connects directly from Anthropic's servers using OAuth 2.1.
+
+ingress:
+  - hostname: mcp.harrbor.com
+    service: http://127.0.0.1:8090
+  - service: http_status:404
