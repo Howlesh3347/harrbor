@@ -150,7 +150,7 @@ void main() {
 
     tester.view.physicalSize = const Size(1440, 900);
     await tester.pumpWidget(_app(HarrborButton(label: 'Tap', onPressed: () {})));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(tester.getSize(_buttonBox()).height, 36);
   });
 

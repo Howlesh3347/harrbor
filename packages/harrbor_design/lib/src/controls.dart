@@ -422,14 +422,19 @@ class _SegmentButton extends StatelessWidget {
                   Icon(icon, size: metrics.iconSize, color: color),
                   const SizedBox(width: 6),
                 ],
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: metrics.fontSize,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    height: 1.1,
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: metrics.fontSize,
+                      // Same weight selected or not, so the width never jumps.
+                      fontWeight: FontWeight.w600,
+                      height: 1.1,
+                    ),
                   ),
                 ),
               ],
