@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha1;
+import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
 
 /// Size-limited local cache of recently opened files, so they open again
@@ -101,7 +102,9 @@ Future<String?> saveToDownloads(File file, String name) async {
     downloads = Directory('${Platform.environment['HOME']}/Downloads');
   }
   try {
-    if (!downloads.existsSync()) return null;
+    if (!downloads.existsSync()) {
+      return Platform.isAndroid ? _saveWithSystemDialog(file, name) : null;
+    }
     var target = File('${downloads.path}${Platform.pathSeparator}$name');
     var n = 2;
     while (target.existsSync()) {
@@ -113,6 +116,17 @@ Future<String?> saveToDownloads(File file, String name) async {
     }
     await file.copy(target.path);
     return target.path;
+  } catch (_) {
+    // Android without direct access to Download/ (older scoped storage):
+    // let the user pick where to save through the system dialog.
+    if (Platform.isAndroid) return _saveWithSystemDialog(file, name);
+    return null;
+  }
+}
+
+Future<String?> _saveWithSystemDialog(File file, String name) async {
+  try {
+    return await FilePicker.saveFile(fileName: name, bytes: await file.readAsBytes());
   } catch (_) {
     return null;
   }
