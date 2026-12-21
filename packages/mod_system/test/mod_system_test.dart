@@ -34,7 +34,7 @@ void main() {
 
     expect(find.text('Live Usage'), findsOneWidget);
     expect(find.textContaining('System overview'), findsOneWidget);
-    expect(find.text('No KVM required'), findsOneWidget);
+    expect(find.text('No KVM required'), findsNothing);
     expect(find.text('CPU'), findsOneWidget);
     expect(find.text('Google Drive'), findsOneWidget);
     expect(find.text('System logs'), findsOneWidget);

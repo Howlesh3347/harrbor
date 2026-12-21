@@ -257,32 +257,26 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
     final client = widget.connection.client;
     if (client == null || _root.isReadOnly) return;
     final ctrl = TextEditingController();
-    final name = await showDialog<String>(
+    final create = await showHarrborDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('New folder'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Folder name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(ctrl.text.trim()),
-            child: const Text('Create'),
-          ),
-        ],
+      title: 'New folder',
+      content: HarrborField(
+        controller: ctrl,
+        label: 'Name',
+        autofocus: true,
       ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Create',
+          result: true,
+          variant: HarrborButtonVariant.primary,
+        ),
+      ],
     );
+    final name = ctrl.text.trim();
     ctrl.dispose();
-    if (name == null || name.isEmpty) return;
+    if (create != true || name.isEmpty) return;
     await client.createFolder('$_currentPath/$name');
     await _refreshIfConnected();
   }
@@ -385,7 +379,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                   onPressed: () => _navigateTo(_breadcrumbs[i]),
                   child: Text(
                     i == 0
-                        ? _breadcrumbs[i]
+                        ? _root.label
                         : _breadcrumbs[i].split('/').last,
                     style: TextStyle(
                       color: i == _breadcrumbs.length - 1
@@ -416,23 +410,22 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 onChanged: (value) => setState(() => _query = value),
               ),
             ),
-            SegmentedButton<bool>(
+            HarrborSegmented<bool>(
               key: const ValueKey('files_view_toggle'),
-              segments: const [
-                ButtonSegment(
+              options: const [
+                HarrborOption(
                   value: false,
-                  icon: Icon(Icons.view_list_outlined, size: 18),
-                  label: Text('List'),
+                  icon: Icons.view_list_outlined,
+                  label: 'List',
                 ),
-                ButtonSegment(
+                HarrborOption(
                   value: true,
-                  icon: Icon(Icons.grid_view_outlined, size: 18),
-                  label: Text('Grid'),
+                  icon: Icons.grid_view_outlined,
+                  label: 'Grid',
                 ),
               ],
-              selected: {_gridMode},
-              onSelectionChanged: (set) =>
-                  setState(() => _gridMode = set.first),
+              value: _gridMode,
+              onChanged: (v) => setState(() => _gridMode = v),
             ),
             HarrborStatusBadge(
               label: statusBadgeLabel,
@@ -444,16 +437,16 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 tone: HarrborBadgeTone.warning,
               ),
             if (widget.connection.isConnected && !_root.isReadOnly)
-              OutlinedButton.icon(
+              HarrborButton(
+                label: 'New folder',
+                icon: Icons.create_new_folder_outlined,
                 onPressed: _loading ? null : _promptNewFolder,
-                icon: const Icon(Icons.create_new_folder_outlined, size: 17),
-                label: const Text('New folder'),
               ),
             if (widget.connection.isConnected)
-              IconButton(
-                tooltip: 'Refresh folder',
+              HarrborIconButton(
+                icon: Icons.refresh_rounded,
+                label: 'Refresh',
                 onPressed: _loading ? null : _refreshIfConnected,
-                icon: const Icon(Icons.refresh, size: 19),
               ),
           ],
         );
@@ -466,9 +459,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                         icon: Icons.cloud_off_outlined,
                         title: 'Could not load folder',
                         message: _errorMessage!,
-                        action: OutlinedButton(
+                        action: HarrborButton(
+                          label: 'Try again',
                           onPressed: _refreshIfConnected,
-                          child: const Text('Retry'),
                         ),
                       )
                     : HarrborEmptyState(
@@ -699,14 +692,14 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                       const HarrborSectionHeader(title: 'Drive roots'),
                       HarrborSidebarNavItem(
                         icon: Icons.folder_special_outlined,
-                        label: '/Personal-Harrbor',
+                        label: DriveRootScope.personal.label,
                         selected: _root == DriveRootScope.personal,
                         onTap: () => _selectRoot(DriveRootScope.personal),
                       ),
                       const SizedBox(height: 4),
                       HarrborSidebarNavItem(
                         icon: Icons.visibility_outlined,
-                        label: '/Work-Nextcloud',
+                        label: DriveRootScope.workReadOnly.label,
                         selected: _root == DriveRootScope.workReadOnly,
                         onTap: () => _selectRoot(DriveRootScope.workReadOnly),
                       ),
@@ -770,21 +763,13 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
               padding: EdgeInsets.fromLTRB(t.spaceMd, t.spaceSm, t.spaceMd, 0),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      label: const Text('/Personal-Harrbor'),
-                      selected: _root == DriveRootScope.personal,
-                      onSelected: (_) => _selectRoot(DriveRootScope.personal),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('/Work-Nextcloud'),
-                      selected: _root == DriveRootScope.workReadOnly,
-                      onSelected: (_) =>
-                          _selectRoot(DriveRootScope.workReadOnly),
-                    ),
+                child: HarrborSegmented<DriveRootScope>(
+                  options: [
+                    for (final root in DriveRootScope.values)
+                      HarrborOption(value: root, label: root.label),
                   ],
+                  value: _root,
+                  onChanged: _selectRoot,
                 ),
               ),
             ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'components.dart';
 import 'surfaces.dart';
+import 'controls.dart';
 import 'tokens.dart';
 
 /// Log severity level for [HarrborLogConsole].
@@ -187,14 +188,14 @@ class _HarrborLogConsoleState extends State<HarrborLogConsole> {
     return HarrborWindowFrame(
       title: widget.title,
       subtitle: '${visible.length} of ${widget.entries.length} entries shown',
-      trailing: OutlinedButton.icon(
+      trailing: HarrborButton(
         key: const ValueKey('copy_logs_button'),
+        label: 'Copy',
+        icon: Icons.copy_rounded,
         onPressed: () {
           final text = visible.map((e) => e.toPlainLine()).join('\n');
           widget.onCopyLog(text);
         },
-        icon: const Icon(Icons.copy, size: 15),
-        label: const Text('Copy log'),
       ),
       bodyPadding: EdgeInsets.all(t.spaceMd),
       child: Column(
@@ -205,29 +206,21 @@ class _HarrborLogConsoleState extends State<HarrborLogConsole> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              ChoiceChip(
-                label: const Text('All'),
-                selected: _filter == null,
-                onSelected: (_) => setState(() => _filter = null),
+              HarrborSegmented<HarrborLogSeverity?>(
+                options: [
+                  const HarrborOption(value: null, label: 'All'),
+                  for (final sev in HarrborLogSeverity.values)
+                    HarrborOption(value: sev, label: sev.label),
+                ],
+                value: _filter,
+                onChanged: (v) => setState(() => _filter = v),
               ),
-              for (final sev in HarrborLogSeverity.values)
-                ChoiceChip(
-                  label: Text(sev.label),
-                  selected: _filter == sev,
-                  onSelected: (_) => setState(() => _filter = sev),
-                ),
               SizedBox(
                 width: 210,
-                child: TextField(
+                child: HarrborField(
                   key: const ValueKey('log_search_field'),
+                  hint: 'Filter logs',
                   onChanged: (v) => setState(() => _query = v),
-                  style: TextStyle(color: t.textPrimary, fontSize: 12),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    hintText: 'Filter logs',
-                    prefixIcon: Icon(Icons.search, size: 16),
-                    border: OutlineInputBorder(),
-                  ),
                 ),
               ),
             ],

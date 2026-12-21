@@ -342,28 +342,21 @@ class _BackupsSheetState extends State<BackupsSheet> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              FilledButton.icon(
+                              HarrborButton(
                                 key: const ValueKey('backup_run_now_btn'),
-                                onPressed: (!isConnected ||
-                                        _triggering ||
-                                        pendingRun)
+                                label: pendingRun ? 'Queued' : 'Back up now',
+                                icon: Icons.backup_outlined,
+                                variant: HarrborButtonVariant.primary,
+                                busy: _triggering,
+                                onPressed: (!isConnected || pendingRun)
                                     ? null
                                     : _triggerBackupNow,
-                                icon: const Icon(Icons.backup_outlined, size: 17),
-                                label: Text(
-                                  pendingRun
-                                      ? 'Queued'
-                                      : (_triggering
-                                          ? 'Queuing...'
-                                          : 'Back up now'),
-                                ),
                               ),
-                              OutlinedButton.icon(
-                                onPressed: (!isConnected || _loading)
-                                    ? null
-                                    : _loadStatus,
-                                icon: const Icon(Icons.refresh, size: 17),
-                                label: Text(_loading ? 'Refreshing...' : 'Refresh'),
+                              HarrborButton(
+                                label: 'Refresh',
+                                icon: Icons.refresh_rounded,
+                                busy: _loading,
+                                onPressed: isConnected ? _loadStatus : null,
                               ),
                             ],
                           ),
@@ -394,41 +387,30 @@ class _BackupsSheetState extends State<BackupsSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextField(
+                          HarrborField(
                             key: const ValueKey('backup_target_name_field'),
                             controller: _targetNameController,
-                            decoration: const InputDecoration(
-                              labelText: 'Target display name',
-                              hintText: 'e.g. Hetzner Storage Box, Home NAS',
-                              isDense: true,
-                              border: OutlineInputBorder(),
+                            label: 'Name',
+                            hint: 'Hetzner Storage Box',
+                          ),
+                          const SizedBox(height: 12),
+                          HarrborSettingsRow(
+                            title: 'Storage type',
+                            trailing: HarrborSelect<String>(
+                              key: const ValueKey('backup_provider_dropdown'),
+                              semanticLabel: 'Storage type',
+                              value: _providerType,
+                              options: [
+                                for (final (id, label) in _providers)
+                                  HarrborOption(value: id, label: label),
+                              ],
+                              onChanged: (v) => setState(() => _providerType = v),
                             ),
                           ),
                           const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
-                            key: const ValueKey('backup_provider_dropdown'),
-                            initialValue: _providerType,
-                            decoration: const InputDecoration(
-                              labelText: 'Storage provider',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              for (final (id, label) in _providers)
-                                DropdownMenuItem(value: id, child: Text(label)),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setState(() => _providerType = v);
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
+                          HarrborField(
                             controller: _scheduleController,
-                            decoration: const InputDecoration(
-                              labelText: 'Schedule label',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
+                            label: 'Schedule',
                           ),
                           const SizedBox(height: 14),
                           Wrap(
@@ -454,18 +436,18 @@ class _BackupsSheetState extends State<BackupsSheet> {
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            'Repository credentials and encryption passphrase stay strictly in /opt/harrbor/backups/.env on your server — never stored in the app.',
+                            'Storage passwords and the backup encryption key stay on your server. They are never stored in the app.',
                             style: TextStyle(color: t.textMuted, fontSize: 11.5),
                           ),
                           const SizedBox(height: 12),
                           Align(
                             alignment: Alignment.centerLeft,
-                            child: FilledButton(
+                            child: HarrborButton(
                               key: const ValueKey('backup_save_options_btn'),
-                              onPressed: (!isConnected || _saving)
-                                  ? null
-                                  : _savePolicy,
-                              child: Text(_saving ? 'Saving...' : 'Save options'),
+                              label: 'Save',
+                              variant: HarrborButtonVariant.primary,
+                              busy: _saving,
+                              onPressed: isConnected ? _savePolicy : null,
                             ),
                           ),
                         ],
@@ -506,11 +488,12 @@ class _BackupsSheetState extends State<BackupsSheet> {
                           title: '${snap['short_id'] ?? 'snapshot'}',
                           subtitle:
                               '${_formatDate('${snap['time'] ?? ''}')} · ${snap['hostname'] ?? 'server'}',
-                          trailing: OutlinedButton.icon(
+                          trailing: HarrborButton(
+                            label: 'Copy restore command',
+                            icon: Icons.restore_rounded,
+                            compact: true,
                             onPressed: () =>
                                 _copyRestoreCommand('${snap['short_id'] ?? 'latest'}'),
-                            icon: const Icon(Icons.restore, size: 16),
-                            label: const Text('Restore command'),
                           ),
                         ),
                   ],

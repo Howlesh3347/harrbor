@@ -9,8 +9,8 @@ enum DriveRootScope {
       };
 
   String get label => switch (this) {
-        DriveRootScope.personal => 'Personal',
-        DriveRootScope.workReadOnly => 'Work (Read-only)',
+        DriveRootScope.personal => 'My files',
+        DriveRootScope.workReadOnly => 'Work (read-only)',
       };
 
   bool get isReadOnly => this == DriveRootScope.workReadOnly;

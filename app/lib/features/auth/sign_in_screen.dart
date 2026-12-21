@@ -344,33 +344,30 @@ class _SignInScreenState extends State<SignInScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         if (_mode == _SignInMode.twoFactor)
-                          TextButton(
+                          HarrborButton(
+                            label: 'Back',
+                            variant: HarrborButtonVariant.ghost,
                             onPressed: _busy
                                 ? null
                                 : () => setState(() {
                                       _mode = _SignInMode.password;
                                       _error = null;
                                     }),
-                            child: const Text('Back'),
                           )
                         else
-                          TextButton(
+                          HarrborButton(
+                            label: _showServerField ? 'Hide server' : 'Server address',
+                            variant: HarrborButtonVariant.ghost,
                             onPressed: () => setState(
                               () => _showServerField = !_showServerField,
                             ),
-                            child: Text(
-                              _showServerField ? 'Hide server' : 'Server URL',
-                              style: TextStyle(color: t.textLabel, fontSize: 12),
-                            ),
                           ),
                         const SizedBox(width: 12),
-                        TextButton(
+                        HarrborButton(
                           key: const ValueKey('continue_offline_btn'),
+                          label: 'Continue offline',
+                          variant: HarrborButtonVariant.ghost,
                           onPressed: widget.onContinueOffline,
-                          child: Text(
-                            'Continue offline',
-                            style: TextStyle(color: t.textLabel, fontSize: 12),
-                          ),
                         ),
                       ],
                     ),

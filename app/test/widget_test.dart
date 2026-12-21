@@ -36,7 +36,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('half_dial_mod_files')));
     await tester.pumpAndSettle();
-    expect(find.text('/Personal-Harrbor'), findsWidgets);
+    expect(find.text('My files'), findsWidgets);
 
     // Return from Files module window via OpenModulesBar Home button.
     await tester.tap(find.byTooltip('Home'));

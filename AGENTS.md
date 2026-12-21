@@ -28,7 +28,7 @@ This guide defines the architecture rules, conventions, and verification workflo
   - Desktop (`>= 900px`): side navigation rail, multi-column grids/cards.
   - Mobile (`< 600px`): bottom navigation bar, single-column stacked cards, Back exits viewers directly.
 
-- Build every control from the shared set in `harrbor_design` (`HarrborButton`, `HarrborIconButton`, `HarrborSegmented`, `HarrborSelect`, `HarrborField`, `showHarrborDialog`, `showHarrborToast`). Do not use Material `AlertDialog`, `SnackBar`, `DropdownButton`, `SegmentedButton`, or outlined/notched `InputDecoration` in screens.
+- Build every control from the shared set in `harrbor_design` (`HarrborButton`, `HarrborIconButton`, `HarrborChip`, `HarrborSegmented`, `HarrborSelect`, `HarrborField`, `showHarrborDialog`, `showHarrborToast`). Do not use Material `AlertDialog`, `SnackBar`, `DropdownButton`, `SegmentedButton`, or outlined/notched `InputDecoration` in screens.
 
 ### Third-Party Packages ("build the base, install the rest")
 

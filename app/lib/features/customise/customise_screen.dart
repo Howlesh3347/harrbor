@@ -231,22 +231,21 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                     letterSpacing: -0.4,
                   ),
                 ),
-                SegmentedButton<DeviceKind>(
-                  segments: const [
-                    ButtonSegment(
+                HarrborSegmented<DeviceKind>(
+                  options: const [
+                    HarrborOption(
                       value: DeviceKind.desktop,
-                      label: Text('Desktop'),
-                      icon: Icon(Icons.desktop_windows_outlined, size: 16),
+                      label: 'Desktop',
+                      icon: Icons.desktop_windows_outlined,
                     ),
-                    ButtonSegment(
+                    HarrborOption(
                       value: DeviceKind.android,
-                      label: Text('Phone'),
-                      icon: Icon(Icons.phone_android_outlined, size: 16),
+                      label: 'Phone',
+                      icon: Icons.phone_android_outlined,
                     ),
                   ],
-                  selected: {_canvasDevice},
-                  onSelectionChanged: (s) =>
-                      setState(() => _canvasDevice = s.first),
+                  value: _canvasDevice,
+                  onChanged: (v) => setState(() => _canvasDevice = v),
                 ),
               ],
             ),
@@ -255,30 +254,33 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                OutlinedButton.icon(
+                HarrborIconButton(
                   key: const ValueKey('customise_undo'),
+                  icon: Icons.undo_rounded,
+                  label: 'Undo',
+                  variant: HarrborButtonVariant.secondary,
                   onPressed: _undoStack.isEmpty ? null : _undo,
-                  icon: const Icon(Icons.undo, size: 16),
-                  label: const Text('Undo'),
                 ),
-                OutlinedButton.icon(
+                HarrborIconButton(
                   key: const ValueKey('customise_redo'),
+                  icon: Icons.redo_rounded,
+                  label: 'Redo',
+                  variant: HarrborButtonVariant.secondary,
                   onPressed: _redoStack.isEmpty ? null : _redo,
-                  icon: const Icon(Icons.redo, size: 16),
-                  label: const Text('Redo'),
                 ),
-                OutlinedButton.icon(
+                HarrborButton(
+                  label: 'Glass',
+                  icon: Icons.tune_rounded,
                   onPressed: () => setState(() {
                     _selection = _CanvasSelection.dock;
                     _showGlassPopover = !_showGlassPopover;
                   }),
-                  icon: const Icon(Icons.tune, size: 16),
-                  label: const Text('Glass'),
                 ),
-                FilledButton(
+                HarrborButton(
                   key: const ValueKey('customise_done'),
+                  label: 'Done',
+                  variant: HarrborButtonVariant.primary,
                   onPressed: widget.onClose,
-                  child: const Text('Done'),
                 ),
               ],
             ),
@@ -745,17 +747,16 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
           spacing: 6,
           runSpacing: 6,
           children: [
-            for (final (sel, label) in const [
-              (_CanvasSelection.general, 'Themes'),
-              (_CanvasSelection.wallpaper, 'Wallpaper'),
-              (_CanvasSelection.greeting, 'Greeting'),
-              (_CanvasSelection.dock, 'Dock & Dial'),
-            ])
-              ChoiceChip(
-                label: Text(label, style: const TextStyle(fontSize: 12)),
-                selected: _selection == sel,
-                onSelected: (_) => setState(() => _selection = sel),
-              ),
+            HarrborSegmented<_CanvasSelection>(
+              options: const [
+                HarrborOption(value: _CanvasSelection.general, label: 'Look'),
+                HarrborOption(value: _CanvasSelection.wallpaper, label: 'Wallpaper'),
+                HarrborOption(value: _CanvasSelection.greeting, label: 'Greeting'),
+                HarrborOption(value: _CanvasSelection.dock, label: 'Dial'),
+              ],
+              value: _selection,
+              onChanged: (v) => setState(() => _selection = v),
+            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -771,31 +772,31 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                 ('frosted', 'Frosted'),
                 ('midnight', 'Midnight'),
               ])
-                OutlinedButton(
+                HarrborButton(
+                  label: label,
                   onPressed: () => _applyThemePreset(id),
-                  child: Text(label),
                 ),
             ],
           ),
           const SizedBox(height: 18),
           _inspectorHeading('HOME STYLE', t),
-          SegmentedButton<HubLauncherLayout>(
-            segments: const [
-              ButtonSegment(value: HubLauncherLayout.dial, label: Text('Dock')),
-              ButtonSegment(value: HubLauncherLayout.grid, label: Text('Menu')),
+          HarrborSegmented<HubLauncherLayout>(
+            options: const [
+              HarrborOption(value: HubLauncherLayout.dial, label: 'Dock'),
+              HarrborOption(value: HubLauncherLayout.grid, label: 'Menu'),
             ],
-            selected: {layout},
-            onSelectionChanged: (s) => _setDeviceValue<String>(
+            value: layout,
+            onChanged: (v) => _setDeviceValue<String>(
               HarrborSettingKeys.hubLauncherLayout,
-              s.first.name,
+              v.name,
             ),
           ),
           const SizedBox(height: 18),
           _inspectorHeading('OPENING ANIMATION', t),
-          OutlinedButton.icon(
+          HarrborButton(
+            label: 'Play opening animation',
+            icon: Icons.play_arrow_rounded,
             onPressed: widget.onPreviewBoot,
-            icon: const Icon(Icons.play_arrow, size: 17),
-            label: const Text('Play opening animation'),
           ),
         ],
         if (_selection == _CanvasSelection.wallpaper) ...[
@@ -840,89 +841,74 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
             ),
           const SizedBox(height: 16),
           _inspectorHeading('ROTATION', t),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final (mins, label) in const [
-                (0, 'Off'),
-                (15, '15m'),
-                (30, '30m'),
-                (60, '60m'),
-              ])
-                ChoiceChip(
-                  label: Text(label),
-                  selected: wp.rotationMinutes == mins,
-                  onSelected: (_) => _setSharedValue<int>(
-                    HarrborSettingKeys.wallpaperRotationMinutes,
-                    mins,
-                  ),
-                ),
+          HarrborSegmented<int>(
+            options: const [
+              HarrborOption(value: 0, label: 'Off'),
+              HarrborOption(value: 15, label: '15 min'),
+              HarrborOption(value: 30, label: '30 min'),
+              HarrborOption(value: 60, label: '1 hour'),
             ],
+            value: wp.rotationMinutes,
+            onChanged: (v) => _setSharedValue<int>(
+              HarrborSettingKeys.wallpaperRotationMinutes,
+              v,
+            ),
           ),
         ],
         if (_selection == _CanvasSelection.greeting) ...[
           _inspectorHeading('HEIGHT ON SCREEN', t),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final (stop, label) in const [
-                (0.10, 'Top'),
-                (0.16, 'Default'),
-                (0.34, 'Middle'),
-              ])
-                ChoiceChip(
-                  label: Text(label),
-                  selected: (greetingOffset - stop).abs() < 0.02,
-                  onSelected: (_) => _setDeviceValue<double>(
-                    HarrborSettingKeys.hubGreetingOffset,
-                    stop,
-                  ),
-                ),
+          HarrborSegmented<double>(
+            options: const [
+              HarrborOption(value: 0.10, label: 'Top'),
+              HarrborOption(value: 0.16, label: 'Default'),
+              HarrborOption(value: 0.34, label: 'Middle'),
             ],
+            value: [0.10, 0.16, 0.34].firstWhere(
+              (stop) => (greetingOffset - stop).abs() < 0.02,
+              orElse: () => -1.0,
+            ),
+            onChanged: (v) => _setDeviceValue<double>(
+              HarrborSettingKeys.hubGreetingOffset,
+              v,
+            ),
           ),
           const SizedBox(height: 16),
           _inspectorHeading('LOGO MARK', t),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
+          HarrborSelect<String>(
+            semanticLabel: 'Logo mark',
+            value: brandMark,
+            options: [
               for (final (id, label) in HarrborBrandMark.options)
-                ChoiceChip(
-                  label: Text(label, style: const TextStyle(fontSize: 11.5)),
-                  selected: brandMark == id,
-                  onSelected: (_) => _setDeviceValue<String>(
-                    HarrborSettingKeys.hubBrandMark,
-                    id,
-                  ),
-                ),
+                HarrborOption(value: id, label: label),
             ],
+            onChanged: (v) => _setDeviceValue<String>(
+              HarrborSettingKeys.hubBrandMark,
+              v,
+            ),
           ),
         ],
         if (_selection == _CanvasSelection.dock) ...[
-          _inspectorHeading('DOCK BUTTON SIZE', t),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final (scale, label) in const [
-                (0.85, '100%'),
-                (0.95, '110%'),
-                (1.0, '120%'),
-                (1.12, '130%'),
-              ])
-                ChoiceChip(
-                  label: Text(label),
-                  selected: (dockScale - scale).abs() < 0.03,
-                  onSelected: (_) => _setDeviceValue<double>(
-                    HarrborSettingKeys.hubDockScale,
-                    scale,
-                  ),
-                ),
+          _inspectorHeading('DOCK BUTTON', t),
+          HarrborSegmented<double>(
+            options: const [
+              HarrborOption(value: 0.85, label: 'S'),
+              HarrborOption(value: 0.95, label: 'M'),
+              HarrborOption(value: 1.0, label: 'L'),
+              HarrborOption(value: 1.12, label: 'XL'),
             ],
+            value: [0.85, 0.95, 1.0, 1.12].firstWhere(
+              (scale) => (dockScale - scale).abs() < 0.03,
+              orElse: () => -1.0,
+            ),
+            onChanged: (v) => _setDeviceValue<double>(
+              HarrborSettingKeys.hubDockScale,
+              v,
+            ),
           ),
           const SizedBox(height: 18),
-          _inspectorHeading('SHOWN / NOT SHOWN TRAY', t),
+          _inspectorHeading('SHOWN IN THE DIAL', t),
           Text(
-            'Tap any item to hide or restore it on the ${_canvasDevice.label} dial.',
+            'Tap to show or hide on the ${_canvasDevice.label.toLowerCase()} dial.',
             style: TextStyle(color: t.textMuted, fontSize: 11.5),
           ),
           const SizedBox(height: 10),
@@ -932,18 +918,18 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
             children: [
               for (final m in widget.runtime.registry.modules)
                 if (!m.isCoreProtected)
-                  FilterChip(
-                    avatar: Icon(m.icon, size: 15),
-                    label: Text(m.displayName),
+                  HarrborChip(
+                    icon: m.icon,
+                    label: m.displayName,
                     selected: !hidden.contains(m.id),
-                    onSelected: (_) => _toggleHidden(m.id),
+                    onChanged: (_) => _toggleHidden(m.id),
                   ),
               for (final app in widget.runtime.installedApps.apps)
-                FilterChip(
-                  avatar: Icon(iconForAppKey(app.iconKey), size: 15),
-                  label: Text(app.name),
+                HarrborChip(
+                  icon: iconForAppKey(app.iconKey),
+                  label: app.name,
                   selected: !hidden.contains('app:${app.id}'),
-                  onSelected: (_) => _toggleHidden('app:${app.id}'),
+                  onChanged: (_) => _toggleHidden('app:${app.id}'),
                 ),
             ],
           ),

@@ -242,15 +242,11 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
+              HarrborField(
                 key: const ValueKey('portfolio_deposit_field'),
                 controller: _depositController,
+                label: 'Monthly deposit (PKR)',
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Monthly deposit (PKR)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
                 onChanged: (value) {
                   final parsed =
                       double.tryParse(value.replaceAll(',', '').trim());
@@ -310,9 +306,10 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
           title: 'Target vs. actual allocation',
           subtitle:
               'Flags sleeves drifting beyond ±${(_config.driftBand * 100).round()}%.',
-          trailing: TextButton(
+          trailing: HarrborButton(
+            label: _rulesExpanded ? 'Hide rules' : 'Edit rules',
+            compact: true,
             onPressed: () => setState(() => _rulesExpanded = !_rulesExpanded),
-            child: Text(_rulesExpanded ? 'Hide rules' : 'Edit rules'),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -453,14 +450,10 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextField(
+                  HarrborField(
                     controller: _dividendController,
+                    label: 'Dividend amount (PKR)',
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Dividend amount (PKR)',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
                     onChanged: (v) {
                       final parsed =
                           double.tryParse(v.replaceAll(',', '').trim());

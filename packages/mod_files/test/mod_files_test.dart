@@ -41,7 +41,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Architecture-Notes.md'), findsOneWidget);
 
-    await tester.tap(find.text('/Work-Nextcloud'));
+    await tester.tap(find.text('Work (read-only)').first);
     await tester.pumpAndSettle();
     expect(find.text('Read-only'), findsWidgets);
     expect(find.text('Projects'), findsOneWidget);
@@ -69,6 +69,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('/Personal-Harrbor'), findsWidgets);
+    expect(find.text('My files'), findsWidgets);
   });
 }

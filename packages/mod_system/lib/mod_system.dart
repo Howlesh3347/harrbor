@@ -183,15 +183,19 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
       await client.triggerBackupNow();
       await _refreshIfConnected();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Backup queued. It will start within a minute.'),
-        ),
+      showHarrborToast(
+        context,
+        title: 'Backup queued',
+        message: 'It starts within a minute.',
+        icon: Icons.backup_outlined,
       );
     } catch (err) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not queue backup: $err')),
+      showHarrborToast(
+        context,
+        title: 'Could not queue backup',
+        message: '$err',
+        icon: Icons.error_outline,
       );
     } finally {
       if (mounted) setState(() => _triggeringBackup = false);
@@ -239,10 +243,6 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               spacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                HarrborStatusBadge(
-                  label: stats.kvmRequired ? 'KVM required' : 'No KVM required',
-                  tone: HarrborBadgeTone.healthy,
-                ),
                 HarrborStatusBadge(
                   label: stats.dataModeLabel,
                   tone: stats.dataModeLabel == 'Live'
@@ -317,8 +317,10 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
           onCopyLog: (text) async {
             await Clipboard.setData(ClipboardData(text: text));
             if (!context.mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Logs copied to clipboard.')),
+            showHarrborToast(
+              context,
+              title: 'Logs copied',
+              icon: Icons.copy_rounded,
             );
           },
         ),
@@ -395,17 +397,10 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                           ? 'No snapshots recorded yet.'
                           : '${snapshots.length} stored${latestSnap.isNotEmpty ? ' · Latest $latestSnap' : ''}',
                       trailing: widget.connection.isConnected
-                          ? OutlinedButton(
-                              onPressed: (_triggeringBackup || backupPending)
-                                  ? null
-                                  : _triggerBackup,
-                              child: Text(
-                                backupPending
-                                    ? 'Queued'
-                                    : (_triggeringBackup
-                                        ? 'Queuing...'
-                                        : 'Back up now'),
-                              ),
+                          ? HarrborButton(
+                              label: backupPending ? 'Queued' : 'Back up now',
+                              busy: _triggeringBackup,
+                              onPressed: backupPending ? null : _triggerBackup,
                             )
                           : null,
                     ),

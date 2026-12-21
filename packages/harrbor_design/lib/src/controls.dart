@@ -874,3 +874,69 @@ bool showHarrborToast(
   );
   return true;
 }
+
+/// Toggleable pill for multi-select sets (for example, which apps show in the
+/// dial). Selected: brighter fill and white text. Not selected: faint fill.
+class HarrborChip extends StatelessWidget {
+  const HarrborChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onChanged,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool>? onChanged;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    final m = HarrborControlMetrics.of(context);
+    final fg = selected ? t.textPrimary : t.textMuted;
+    return Semantics(
+      button: true,
+      toggled: selected,
+      label: label,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: onChanged == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onChanged == null ? null : () => onChanged!(!selected),
+          child: AnimatedContainer(
+            duration: t.motionFast,
+            height: m.compactHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: ShapeDecoration(
+              color: selected ? const Color(0x2EFFFFFF) : t.tabBarFill,
+              shape: const StadiumBorder(),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: m.iconSize - 1, color: fg),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: m.fontSize - 0.5,
+                    fontWeight: FontWeight.w500,
+                    decoration: selected ? null : TextDecoration.lineThrough,
+                    decorationColor: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
