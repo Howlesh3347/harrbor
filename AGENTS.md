@@ -54,7 +54,7 @@ Every screen and shared control has golden tests at phone (390×844), tablet (82
 
 ### Adding a Module
 1. Create `packages/mod_<name>/` with `pubspec.yaml`, `analysis_options.yaml`, and `lib/mod_<name>.dart`.
-2. Depend on `flutter`, `harrbor_core`, `harrbor_design`, and any third-party packages allowed under **Third-Party Packages** below.
+2. Depend on `flutter`, `harrbor_core`, `harrbor_design`, and any third-party packages allowed under **Third-Party Packages** in section 2.
 3. Implement `HarrborModule` with:
    - stable `id` (e.g., `mod_notes`)
    - concise `displayName` and `description`

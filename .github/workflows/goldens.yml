@@ -38,7 +38,7 @@ jobs:
         run: |
           git config user.name "harrbor-goldens"
           git config user.email "harrbor-goldens@users.noreply.github.com"
-          git add -A packages/*/test/goldens app/test/goldens
+          git add -A $(ls -d packages/*/test/goldens app/test/goldens 2>/dev/null)
           if git diff --cached --quiet; then
             echo "Goldens unchanged."
           else

@@ -50,6 +50,10 @@ class HarrborApp extends StatelessWidget {
           title: 'Harrbor',
           debugShowCheckedModeBanner: false,
           theme: HarrborTheme.dark(tokens),
+          builder: (context, child) => HarrborToastScope(
+            controller: runtime.notifications,
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: AnimatedTheme(
             data: HarrborTheme.dark(tokens),
             duration: const Duration(milliseconds: 600),
@@ -282,24 +286,19 @@ class _HarrborShellState extends State<HarrborShell>
         app.windowsTarget.trim().isNotEmpty) {
       final approvalKey = '${app.id}::${app.windowsTarget.trim()}';
       if (!_approvedLaunchers.contains(approvalKey)) {
-        final ok = await showDialog<bool>(
+        final ok = await showHarrborDialog<bool>(
           context: context,
-          builder: (dlgContext) => AlertDialog(
-            title: Text('Run ${app.name}?'),
-            content: Text(
+          title: 'Run ${app.name}?',
+          message:
               'This synced launcher wants to run on this PC:\n\n${app.windowsTarget.trim()}\n\nApprove only if you trust this program.',
+          actions: const [
+            HarrborDialogAction(label: 'Cancel', result: false),
+            HarrborDialogAction(
+              label: 'Run and remember',
+              result: true,
+              variant: HarrborButtonVariant.primary,
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dlgContext).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dlgContext).pop(true),
-                child: const Text('Run & remember'),
-              ),
-            ],
-          ),
+          ],
         );
         if (ok != true || !mounted) return;
         await _saveApprovedLauncher(approvalKey);
