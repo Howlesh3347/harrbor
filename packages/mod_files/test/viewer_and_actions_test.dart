@@ -73,8 +73,19 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    final cell = tester.widget<RichText>(find.text('1', findRichText: true).first);
-    final color = _firstColor(cell.text);
+    final cellFinder = find.text('1', findRichText: true).first;
+    final cell = tester.widget(cellFinder);
+    Color? color;
+    if (cell is RichText) {
+      color = _firstColor(cell.text);
+    } else {
+      // Selectable Markdown renders cells as SelectableText.rich.
+      final selectable = tester.widget<SelectableText>(
+        find.ancestor(of: cellFinder, matching: find.byType(SelectableText)).first,
+      );
+      final span = selectable.textSpan;
+      color = (span == null ? null : _firstColor(span)) ?? selectable.style?.color;
+    }
     expect(color, isNotNull);
     expect(color!.computeLuminance(), greaterThan(0.25),
         reason: 'table text must be light on the dark viewer background');

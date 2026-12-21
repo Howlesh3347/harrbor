@@ -614,14 +614,18 @@ class _TextViewState extends State<_TextView> {
     } else if (widget.kind == FileViewerKind.csv) {
       body = _CsvTable(text: _original!, tab: widget.path.toLowerCase().endsWith('.tsv'));
     } else {
+      // Full width so the text sits where it does in edit mode.
       body = SingleChildScrollView(
-        child: SelectableText(
-          _original!,
-          style: TextStyle(
-            color: t.textPrimary,
-            fontFamily: 'monospace',
-            fontSize: 13.5,
-            height: 1.5,
+        child: SizedBox(
+          width: double.infinity,
+          child: SelectableText(
+            _original!,
+            style: TextStyle(
+              color: t.textPrimary,
+              fontFamily: 'monospace',
+              fontSize: 13.5,
+              height: 1.5,
+            ),
           ),
         ),
       );
