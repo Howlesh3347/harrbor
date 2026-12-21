@@ -941,17 +941,15 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     child: !_canWrite
                         ? explorerBody
                         : DropTarget(
-                            onEnter: (_) => setState(() => _dragOver = true),
-                            onLeave: () => setState(() => _dragOver = false),
-                            onDrop: (details) async {
+                            onDragEntered: (_) => setState(() => _dragOver = true),
+                            onDragExited: (_) => setState(() => _dragOver = false),
+                            onDragDone: (details) {
                               setState(() => _dragOver = false);
-                              final files = <File>[];
-                              for (final item in details.items) {
-                                final path = item.localPath;
-                                if (path != null && FileSystemEntity.isFileSync(path)) {
-                                  files.add(File(path));
-                                }
-                              }
+                              final files = <File>[
+                                for (final item in details.files)
+                                  if (FileSystemEntity.isFileSync(item.path))
+                                    File(item.path),
+                              ];
                               if (files.isNotEmpty) {
                                 _actions?.uploadLocal(_currentPath, files);
                               }
