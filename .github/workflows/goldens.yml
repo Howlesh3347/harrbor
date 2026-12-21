@@ -28,11 +28,14 @@ jobs:
           cache: true
 
       - name: Regenerate goldens
+        id: regen
         run: |
+          status=0
           for pkg in packages/harrbor_design app; do
             echo "=== $pkg ==="
-            (cd "$pkg" && flutter pub get && flutter test --update-goldens)
+            (cd "$pkg" && flutter pub get && flutter test --update-goldens) || status=1
           done
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Commit goldens
         run: |
@@ -45,3 +48,9 @@ jobs:
             git commit -m "Update golden screenshots"
             git push
           fi
+
+      - name: Fail if any golden test failed
+        if: steps.regen.outputs.status != '0'
+        run: |
+          echo "Some golden tests failed; the images that did render were committed for review."
+          exit 1

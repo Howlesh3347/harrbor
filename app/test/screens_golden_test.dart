@@ -40,6 +40,16 @@ Future<void> _openFromDial(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls the innermost list until a lazily built row exists, then into view.
+Future<void> _revealLazy(WidgetTester tester, Finder target) async {
+  for (var i = 0; i < 30 && target.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _expectGolden(String screen, HarrborGoldenSize size) {
   return expectLater(
     find.byType(MaterialApp).first,
@@ -84,7 +94,7 @@ void main() {
         await tester.tap(find.text('Look').first);
         await tester.pumpAndSettle();
         final open = find.byKey(const ValueKey('open_customise_canvas'));
-        await tester.ensureVisible(open);
+        await _revealLazy(tester, open);
         await tester.tap(open);
         await tester.pumpAndSettle();
         await _expectGolden('customise', size);
