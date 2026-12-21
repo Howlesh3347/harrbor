@@ -1,5 +1,6 @@
 export 'src/boot_overlay.dart';
 export 'src/compare_slider.dart';
+export 'src/controls.dart';
 export 'src/components.dart';
 export 'src/floating_dock.dart';
 export 'src/glass.dart';

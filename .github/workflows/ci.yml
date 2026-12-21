@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  # Pinned so golden screenshots render identically on every run.
+  FLUTTER_VERSION: '3.50.3'
+
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
@@ -17,6 +21,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Analyze & test packages
@@ -33,6 +38,31 @@ jobs:
           flutter analyze
           flutter test
 
+      - name: Upload golden differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: |
+            packages/*/test/failures/
+            app/test/failures/
+          if-no-files-found: ignore
+
+  server-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run harrbor-api tests
+        working-directory: server/harrbor-api
+        run: |
+          pip install -r requirements.txt httpx
+          python -m unittest discover -s tests -p 'test_*.py' -v
+
   build-android:
     needs: lint-and-test
     runs-on: ubuntu-latest
@@ -47,6 +77,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Build Android APK
@@ -69,6 +100,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Build Windows Release

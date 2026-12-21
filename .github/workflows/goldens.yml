@@ -1,0 +1,47 @@
+name: Update goldens
+
+# Regenerates golden screenshots on the pinned Flutter version and commits them
+# back to the same branch. Runs only when the pushed commit message contains
+# [update-goldens], so a changed screenshot is always a deliberate decision.
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+
+jobs:
+  update:
+    if: contains(github.event.head_commit.message, '[update-goldens]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Regenerate goldens
+        run: |
+          for pkg in packages/harrbor_design app; do
+            echo "=== $pkg ==="
+            (cd "$pkg" && flutter pub get && flutter test --update-goldens)
+          done
+
+      - name: Commit goldens
+        run: |
+          git config user.name "harrbor-goldens"
+          git config user.email "harrbor-goldens@users.noreply.github.com"
+          git add -A packages/*/test/goldens app/test/goldens
+          if git diff --cached --quiet; then
+            echo "Goldens unchanged."
+          else
+            git commit -m "Update golden screenshots"
+            git push
+          fi

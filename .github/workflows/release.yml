@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+env:
+  # Pinned so golden screenshots render identically on every run.
+  FLUTTER_VERSION: '3.50.3'
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -20,6 +24,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Analyze & test all packages and app
@@ -43,6 +48,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Configure release signing
@@ -87,6 +93,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Build Windows Release

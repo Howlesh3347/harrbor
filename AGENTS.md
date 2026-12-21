@@ -28,6 +28,23 @@ This guide defines the architecture rules, conventions, and verification workflo
   - Desktop (`>= 900px`): side navigation rail, multi-column grids/cards.
   - Mobile (`< 600px`): bottom navigation bar, single-column stacked cards, Back exits viewers directly.
 
+- Build every control from the shared set in `harrbor_design` (`HarrborButton`, `HarrborIconButton`, `HarrborSegmented`, `HarrborSelect`, `HarrborField`, `showHarrborDialog`, `showHarrborToast`). Do not use Material `AlertDialog`, `SnackBar`, `DropdownButton`, `SegmentedButton`, or outlined/notched `InputDecoration` in screens.
+
+### Third-Party Packages ("build the base, install the rest")
+
+Use a maintained package instead of hand-writing hard problems (video/audio playback, PDF rendering, secure storage, OS notifications, file pickers). A package may be added when it:
+
+1. Supports both Windows and Android.
+2. Has a release in the last 12 months and an active issue tracker.
+3. Has a permissive or LGPL licence compatible with distributing Harrbor builds.
+4. Is pinned with a caret version in the package's `pubspec.yaml` and listed in `docs/technical/DEPENDENCIES.md` with why it is used.
+
+Keep Layer 0 (`harrbor_core`, `harrbor_design`) free of heavy media dependencies; put them in the module that needs them.
+
+### Golden Screenshot Tests
+
+Every screen and shared control has golden tests at phone (390×844), tablet (820×1180) and desktop (1440×900) using `package:harrbor_design/testing.dart`. A layout overflow or a shifted control fails CI. To accept an intended visual change, push a commit whose message contains `[update-goldens]`; the **Update goldens** workflow regenerates the images on the pinned Flutter version and commits them to the branch. Review the changed images in the pull request before merging.
+
 ## 3. Copy & Tone Standard
 
 - Keep every visible string concise, neutral, and factual.
@@ -37,7 +54,7 @@ This guide defines the architecture rules, conventions, and verification workflo
 
 ### Adding a Module
 1. Create `packages/mod_<name>/` with `pubspec.yaml`, `analysis_options.yaml`, and `lib/mod_<name>.dart`.
-2. Depend only on `flutter`, `harrbor_core`, and `harrbor_design`.
+2. Depend on `flutter`, `harrbor_core`, `harrbor_design`, and any third-party packages allowed under **Third-Party Packages** below.
 3. Implement `HarrborModule` with:
    - stable `id` (e.g., `mod_notes`)
    - concise `displayName` and `description`
