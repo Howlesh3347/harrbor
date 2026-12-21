@@ -10,9 +10,11 @@ import 'src/file_actions.dart';
 import 'src/file_cache.dart';
 import 'src/file_viewer.dart';
 import 'src/models.dart';
+import 'src/trash_view.dart';
 
 export 'src/file_cache.dart' show FileCache;
 export 'src/models.dart';
+export 'src/trash_view.dart' show TrashList, showTrash;
 
 /// Swappable file explorer module layered on top of Layer 0 [StorageProvider].
 class FilesModule extends HarrborModule {
@@ -448,6 +450,13 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
     }
   }
 
+  Future<void> _openTrash() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    await showTrash(context, client: client);
+    if (mounted) await _refreshIfConnected();
+  }
+
   Future<void> _searchEverywhere() async {
     final client = widget.connection.client;
     final q = _query.trim();
@@ -725,6 +734,13 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 label: 'New folder',
                 icon: Icons.create_new_folder_outlined,
                 onPressed: _loading ? null : _promptNewFolder,
+              ),
+            if (widget.connection.isConnected && !_root.isReadOnly)
+              HarrborIconButton(
+                key: const ValueKey('files_open_trash'),
+                icon: Icons.delete_outline_rounded,
+                label: 'Trash',
+                onPressed: _openTrash,
               ),
             if (widget.connection.isConnected)
               HarrborIconButton(
