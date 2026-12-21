@@ -1,0 +1,19 @@
+[Unit]
+Description=Harrbor MCP Local Control Daemon (Unix Socket)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/harrbor/harrbor-mcp
+EnvironmentFile=/opt/harrbor/harrbor-mcp/.env
+ExecStart=/opt/harrbor/harrbor-mcp/.venv/bin/python /opt/harrbor/harrbor-mcp/ctl_daemon.py
+Restart=on-failure
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

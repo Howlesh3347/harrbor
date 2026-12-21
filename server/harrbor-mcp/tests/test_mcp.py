@@ -405,3 +405,167 @@ def test_file_transfer_one_time_and_expiry(tmp_path: Path) -> None:
         time.sleep(2.1)
         rx = client.get(f"/transfer/{exp_tok}")
         assert rx.status_code == 403
+
+
+def test_connection_tokens_and_ctl_daemon(tmp_path: Path) -> None:
+    import socket
+    import threading
+    from ctl_daemon import start_ctl_server
+
+    mcp, provider, audit = _make_server(tmp_path)
+    totp_secret = pyotp.random_base32()
+    provider.set_credentials("StrongTestPassword!1", totp_secret)
+    app = mcp.streamable_http_app(
+        streamable_http_path="/mcp",
+        transport_security=mcp._harrbor_transport_security,  # type: ignore[attr-defined]
+    )
+
+    with TestClient(app) as client:
+        tok1 = provider.create_connection_token(label="CLI Laptop", ttl_hours=24)
+        tok2 = provider.create_connection_token(label="Inspector", ttl_hours=48)
+        assert tok1["token"].startswith("hbr_mcp_")
+        assert tok2["token"].startswith("hbr_mcp_")
+
+        listed = provider.list_connection_tokens()
+        assert len(listed) == 2
+        for item in listed:
+            assert "token" not in item
+            assert "token_hash" not in item
+            assert item["active"] is True
+
+        # tok1 authenticates directly against /mcp
+        headers1 = {
+            "Authorization": f"Bearer {tok1['token']}",
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+        }
+        init_res = client.post(
+            "/mcp",
+            headers=headers1,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pat-test", "version": "1.0"},
+                },
+            },
+        )
+        assert init_res.status_code == 200, init_res.text
+        sid = init_res.headers.get("mcp-session-id")
+        if sid:
+            headers1["mcp-session-id"] = sid
+        call_res = client.post(
+            "/mcp",
+            headers=headers1,
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "run", "arguments": {"command": "uname -a"}},
+            },
+        )
+        assert call_res.status_code == 200, call_res.text
+
+        # Revoking tok1 blocks tok1 while leaving tok2 valid
+        assert provider.revoke_connection_token(tok1["id"]) is True
+        rev_res = client.post("/mcp", headers=headers1, json={})
+        assert rev_res.status_code == 401
+
+        headers2 = {
+            "Authorization": f"Bearer {tok2['token']}",
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+        }
+        ok2 = client.post(
+            "/mcp",
+            headers=headers2,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pat-test-2", "version": "1.0"},
+                },
+            },
+        )
+        assert ok2.status_code == 200, ok2.text
+
+        # Invalid TTL rejected
+        with pytest.raises(ValueError):
+            provider.create_connection_token(label="bad", ttl_hours=0)
+        with pytest.raises(ValueError):
+            provider.create_connection_token(label="bad", ttl_hours=721)
+
+        # Test ctl_daemon Unix-socket RPC with fake service controller
+        class _FakeSvc:
+            def __init__(self) -> None:
+                self.active = True
+
+            def status(self):
+                return {
+                    "service_active": self.active,
+                    "service_state": "active" if self.active else "inactive",
+                    "sub_state": "running" if self.active else "dead",
+                    "started_at": "Mon 2026-12-21 15:00:00 UTC" if self.active else "",
+                    "pid": 1234 if self.active else 0,
+                }
+
+            def start(self):
+                self.active = True
+
+            def stop(self):
+                self.active = False
+
+        sock_path = tmp_path / "ctl" / "mcp-ctl.sock"
+        fake_svc = _FakeSvc()
+        srv = start_ctl_server(sock_path, provider, audit, service_controller=fake_svc)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+
+        def _rpc(payload: dict) -> dict:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(5.0)
+                s.connect(str(sock_path))
+                s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+                data = b""
+                while not data.endswith(b"\n"):
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+                return json.loads(data.decode("utf-8"))
+
+        try:
+            st = _rpc({"action": "status"})
+            assert st["ok"] is True and st["service_active"] is True
+            assert st["active_connection_tokens"] == 1
+
+            stopped = _rpc({"action": "stop"})
+            assert stopped["ok"] is True and stopped["service_active"] is False
+
+            started = _rpc({"action": "start"})
+            assert started["ok"] is True and started["service_active"] is True
+
+            created = _rpc({"action": "create_token", "label": "ViaCtl", "ttl_hours": 12})
+            assert created["ok"] is True and created["token"].startswith("hbr_mcp_")
+
+            rev_one = _rpc({"action": "revoke_token", "token_id": created["id"]})
+            assert rev_one["ok"] is True and rev_one["revoked"] is True
+
+            rev_all = _rpc({"action": "revoke_all"})
+            assert rev_all["ok"] is True and rev_all["active_connection_tokens"] == 0
+
+            bad_action = _rpc({"action": "exec_shell"})
+            assert bad_action["ok"] is False
+
+            # Audit log must never contain the raw token
+            audit_raw = audit.log_path.read_text(encoding="utf-8")
+            assert created["token"] not in audit_raw
+        finally:
+            srv.shutdown()
+            srv.server_close()

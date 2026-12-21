@@ -171,6 +171,14 @@ class HarrborOAuthProvider(
                         expires_at REAL NOT NULL,
                         used INTEGER NOT NULL DEFAULT 0
                     );
+                    CREATE TABLE IF NOT EXISTS connection_tokens (
+                        id TEXT PRIMARY KEY,
+                        token_hash TEXT NOT NULL UNIQUE,
+                        label TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        expires_at INTEGER NOT NULL,
+                        revoked INTEGER NOT NULL DEFAULT 0
+                    );
                     """
                 )
                 conn.commit()
@@ -556,6 +564,105 @@ class HarrborOAuthProvider(
             finally:
                 conn.close()
 
+    def create_connection_token(
+        self,
+        label: str = "Connection token",
+        ttl_hours: int = 24,
+    ) -> dict[str, Any]:
+        if isinstance(ttl_hours, bool) or not isinstance(ttl_hours, int):
+            raise ValueError("ttl_hours must be an integer between 1 and 720.")
+        if ttl_hours < 1 or ttl_hours > 720:
+            raise ValueError("ttl_hours must be between 1 and 720.")
+        clean_label = str(label or "").strip()[:60] or "Connection token"
+        raw = f"hbr_mcp_{secrets.token_urlsafe(32)}"
+        token_id = secrets.token_hex(6)
+        tok_hash = _hash_token(raw)
+        now = int(time.time())
+        expires_at = now + ttl_hours * 3600
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO access_tokens (token_hash, client_id, scopes_json, resource, expires_at, revoked)
+                    VALUES (?, ?, ?, ?, ?, 0)
+                    """,
+                    (
+                        tok_hash,
+                        f"pat:{token_id}",
+                        json.dumps(DEFAULT_SCOPES),
+                        f"{self.public_url}/mcp",
+                        expires_at,
+                    ),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO connection_tokens (id, token_hash, label, created_at, expires_at, revoked)
+                    VALUES (?, ?, ?, ?, ?, 0)
+                    """,
+                    (token_id, tok_hash, clean_label, now, expires_at),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return {
+            "id": token_id,
+            "label": clean_label,
+            "token": raw,
+            "created_at": now,
+            "expires_at": expires_at,
+            "ttl_hours": ttl_hours,
+        }
+
+    def list_connection_tokens(self) -> list[dict[str, Any]]:
+        now = int(time.time())
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT id, label, created_at, expires_at, revoked
+                    FROM connection_tokens
+                    ORDER BY created_at DESC
+                    LIMIT 50
+                    """
+                ).fetchall()
+            finally:
+                conn.close()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            revoked = bool(row["revoked"])
+            expires_at = int(row["expires_at"])
+            result.append(
+                {
+                    "id": str(row["id"]),
+                    "label": str(row["label"]),
+                    "created_at": int(row["created_at"]),
+                    "expires_at": expires_at,
+                    "revoked": revoked,
+                    "active": (not revoked) and expires_at >= now,
+                }
+            )
+        return result
+
+    def revoke_connection_token(self, token_id: str) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT token_hash FROM connection_tokens WHERE id = ?",
+                    (token_id,),
+                ).fetchone()
+                if row is None:
+                    return False
+                tok_hash = row["token_hash"]
+                conn.execute("UPDATE connection_tokens SET revoked = 1 WHERE id = ?", (token_id,))
+                conn.execute("UPDATE access_tokens SET revoked = 1 WHERE token_hash = ?", (tok_hash,))
+                conn.commit()
+                return True
+            finally:
+                conn.close()
+
     def revoke_all_tokens(self) -> dict[str, int]:
         with self._lock:
             conn = self._connect()
@@ -565,6 +672,7 @@ class HarrborOAuthProvider(
                 c3 = conn.execute("UPDATE auth_codes SET used = 1 WHERE used = 0").rowcount
                 c4 = conn.execute("DELETE FROM pending_auth").rowcount
                 c5 = conn.execute("UPDATE transfer_tokens SET used = 1 WHERE used = 0").rowcount
+                c6 = conn.execute("UPDATE connection_tokens SET revoked = 1 WHERE revoked = 0").rowcount
                 conn.commit()
                 return {
                     "access_tokens": c1,
@@ -572,6 +680,7 @@ class HarrborOAuthProvider(
                     "auth_codes": c3,
                     "pending_auth": c4,
                     "transfer_tokens": c5,
+                    "connection_tokens": c6,
                 }
             finally:
                 conn.close()
@@ -591,11 +700,16 @@ class HarrborOAuthProvider(
                     "SELECT COUNT(*) FROM refresh_tokens WHERE revoked = 0 AND expires_at >= ?",
                     (now,),
                 ).fetchone()[0]
+                active_ct = conn.execute(
+                    "SELECT COUNT(*) FROM connection_tokens WHERE revoked = 0 AND expires_at >= ?",
+                    (now,),
+                ).fetchone()[0]
                 return {
                     "auth_configured": configured,
                     "registered_clients": clients,
                     "active_access_tokens": active_at,
                     "active_refresh_tokens": active_rt,
+                    "active_connection_tokens": active_ct,
                 }
             finally:
                 conn.close()

@@ -1,4 +1,4 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.7.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.8.0).
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
@@ -19,6 +19,7 @@ import os
 import platform
 import secrets
 import shutil
+import socket
 import sqlite3
 import struct
 import threading
@@ -37,12 +38,14 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
 
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.8.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
 BACKUP_STATUS_FILE = DB_FILE.parent / "backup_status.json"
 BACKUP_POLICY_FILE = DB_FILE.parent / "backup_policy.json"
 BACKUP_TRIGGER_FILE = DB_FILE.parent / "backup_trigger.json"
 BACKUP_PROVIDER_TYPES = ("sftp", "s3", "b2", "local", "rest")
+MCP_CTL_SOCKET = Path(os.environ.get("HARRBOR_MCP_CTL_SOCKET", "/mcp-ctl/mcp-ctl.sock"))
+MCP_PUBLIC_URL = os.environ.get("HARRBOR_MCP_PUBLIC_URL", "https://mcp.harrbor.com/mcp")
 LEGACY_SETTINGS_FILE = Path(
     os.environ.get("HARRBOR_SETTINGS_FILE", "/data/settings.json")
 )
@@ -1933,3 +1936,113 @@ def trigger_backup_run() -> dict[str, Any]:
     tmp.replace(BACKUP_TRIGGER_FILE)
     _log_event("backups", "INFO", "Manual backup requested.")
     return {"ok": True, "queued": True, "requested_at": requested_at}
+
+
+# --- Scoped Remote Access (harrbor-mcp) Control Bridge ---
+
+
+def _mcp_ctl_call(payload: dict[str, Any], *, timeout: float = 10.0) -> dict[str, Any]:
+    if not hasattr(socket, "AF_UNIX"):
+        raise HTTPException(status_code=503, detail="MCP control bridge is unavailable on host.")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect(str(MCP_CTL_SOCKET))
+            sock.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+            chunks: list[bytes] = []
+            total = 0
+            while total < 1024 * 1024:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if b"\n" in chunk:
+                    break
+        raw = b"".join(chunks).split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
+        if not raw:
+            raise HTTPException(status_code=502, detail="Empty response from MCP control bridge.")
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=502, detail="Invalid response from MCP control bridge.")
+        if data.get("ok") is False:
+            raise HTTPException(status_code=400, detail=str(data.get("error", "MCP control error.")))
+        return data
+    except (FileNotFoundError, ConnectionRefusedError, OSError):
+        raise HTTPException(status_code=503, detail="MCP control bridge is unavailable on host.")
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=502, detail="Malformed response from MCP control bridge.")
+
+
+@app.get("/api/v1/mcp/status", dependencies=[Depends(require_auth)])
+def get_mcp_status() -> dict[str, Any]:
+    try:
+        return _mcp_ctl_call({"action": "status"})
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        return {
+            "ok": True,
+            "available": False,
+            "service_active": False,
+            "service_state": "unavailable",
+            "sub_state": "unknown",
+            "started_at": "",
+            "pid": 0,
+            "connector_url": MCP_PUBLIC_URL,
+            "auth_configured": False,
+            "registered_clients": 0,
+            "active_access_tokens": 0,
+            "active_refresh_tokens": 0,
+            "active_connection_tokens": 0,
+            "connection_tokens": [],
+            "recent_audit": [],
+        }
+
+
+@app.post("/api/v1/mcp/start", dependencies=[Depends(require_auth)])
+def start_mcp() -> dict[str, Any]:
+    data = _mcp_ctl_call({"action": "start"}, timeout=20.0)
+    _log_event("mcp", "INFO", "Started harrbor-mcp service.")
+    return data
+
+
+@app.post("/api/v1/mcp/stop", dependencies=[Depends(require_auth)])
+def stop_mcp() -> dict[str, Any]:
+    data = _mcp_ctl_call({"action": "stop"}, timeout=20.0)
+    _log_event("mcp", "WARN", "Stopped harrbor-mcp service (kill switch).")
+    return data
+
+
+@app.post("/api/v1/mcp/revoke-all", dependencies=[Depends(require_auth)])
+def revoke_all_mcp_tokens() -> dict[str, Any]:
+    data = _mcp_ctl_call({"action": "revoke_all"})
+    _log_event("mcp", "WARN", "Revoked all MCP tokens.")
+    return data
+
+
+@app.post("/api/v1/mcp/tokens", dependencies=[Depends(require_auth)])
+def create_mcp_token(payload: dict[str, Any]) -> dict[str, Any]:
+    label = str(payload.get("label") or "Connection token").strip()[:60] or "Connection token"
+    raw_ttl = payload.get("ttl_hours", 24)
+    if isinstance(raw_ttl, bool):
+        raise HTTPException(status_code=400, detail="ttl_hours must be an integer between 1 and 720")
+    try:
+        ttl_hours = int(raw_ttl)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="ttl_hours must be an integer between 1 and 720")
+    if ttl_hours < 1 or ttl_hours > 720:
+        raise HTTPException(status_code=400, detail="ttl_hours must be between 1 and 720")
+    data = _mcp_ctl_call({"action": "create_token", "label": label, "ttl_hours": ttl_hours})
+    _log_event("mcp", "INFO", f"Generated MCP connection token '{label}' ({ttl_hours}h).")
+    return data
+
+
+@app.delete("/api/v1/mcp/tokens/{token_id}", dependencies=[Depends(require_auth)])
+def revoke_mcp_token(token_id: str) -> dict[str, Any]:
+    cleaned = token_id.strip()
+    if not cleaned or len(cleaned) > 32 or not all(ch.isalnum() or ch in "_-" for ch in cleaned):
+        raise HTTPException(status_code=400, detail="Invalid token_id")
+    data = _mcp_ctl_call({"action": "revoke_token", "token_id": cleaned})
+    _log_event("mcp", "INFO", f"Revoked MCP connection token {cleaned}.")
+    return data

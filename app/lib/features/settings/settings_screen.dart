@@ -7,6 +7,7 @@ import '../../bootstrap.dart';
 import '../../services/app_launcher.dart';
 import '../hub/hub_screen.dart';
 import 'backups_sheet.dart';
+import 'mcp_control_sheet.dart';
 
 enum _SettingsTab {
   all('All'),
@@ -102,6 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Map<String, dynamic>? _telemetry;
   Map<String, dynamic>? _quota;
   Map<String, dynamic>? _backupStatus;
+  Map<String, dynamic>? _mcpStatus;
   bool? _totpEnabled;
   bool? _passwordSet;
 
@@ -167,11 +169,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final tel = await client.fetchTelemetry();
       final q = await client.fetchDriveQuota();
       final b = await client.fetchBackupStatus().catchError((_) => <String, dynamic>{});
+      final m = await client.fetchMcpStatus().catchError((_) => <String, dynamic>{});
       if (!mounted) return;
       setState(() {
         _telemetry = tel;
         _quota = q;
         if (b.isNotEmpty) _backupStatus = b;
+        if (m.isNotEmpty) _mcpStatus = m;
       });
     } catch (_) {
       // Quietly keep cached/placeholder values.
@@ -771,7 +775,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: Icons.search_off_outlined,
           title: 'No settings match "${_query.trim()}"',
           message:
-              'Try another keyword like wallpaper, rotation, 2FA, backups, or updates.',
+              'Try another keyword like wallpaper, rotation, 2FA, backups, MCP, or updates.',
           action: OutlinedButton(
             key: const ValueKey('clear_settings_search'),
             onPressed: () {
@@ -1627,16 +1631,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  void _openMcpControlSheet() {
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close remote access',
+      barrierColor: Colors.transparent,
+      pageBuilder: (dialogContext, animation, secondaryAnimation) => Material(
+        type: MaterialType.transparency,
+        child: HarrborSheetScaffold(
+          onClose: () => Navigator.of(dialogContext).pop(),
+          child: McpControlSheet(
+            runtime: widget.runtime,
+            onClose: () => Navigator.of(dialogContext).pop(),
+          ),
+        ),
+      ),
+    ).then((_) {
+      if (mounted) _loadLiveMeters();
+    });
+  }
+
   Widget? _buildSystemSection(HarrborThemeTokens t, ModuleRegistry registry) {
     final updater = widget.runtime.updater;
     final b = _backupStatus;
+    final m = _mcpStatus;
     final backupSubtitle = b == null
         ? 'Encrypted server snapshots (SFTP, S3, B2, Local, REST).'
         : '${b['target_name'] ?? 'Backup target'} · ${'${b['provider_type'] ?? 'sftp'}'.toUpperCase()} · ${b['last_status'] == 'ok' ? 'Healthy' : (b['pending_run'] == true ? 'Queued' : '${b['last_status'] ?? 'Ready'}')}';
+    final mcpSubtitle = m == null
+        ? 'Remote server control, connection tokens, and audit log.'
+        : (m['available'] != true
+            ? 'Control bridge unavailable on host.'
+            : '${m['service_active'] == true ? 'Running' : 'Stopped'} · ${(m['active_access_tokens'] as num?)?.toInt() ?? 0} active tokens');
 
     final showBackups = _matches('backup backups restore snapshot restic hetzner s3 b2');
+    final showMcp = _matches('mcp remote access control claude token bearer kill switch audit oauth');
     final showUpdates = _matches('update updates app version release install check');
-    if (!showBackups && !showUpdates) return null;
+    if (!showBackups && !showMcp && !showUpdates) return null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1660,6 +1692,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     trailing: OutlinedButton(
                       key: const ValueKey('open_backups_sheet'),
                       onPressed: _openBackupsSheet,
+                      child: const Text('Open'),
+                    ),
+                  ),
+                if (showMcp)
+                  _SettingsRow(
+                    icon: Icons.hub_outlined,
+                    highlightedIcon: m?['service_active'] == true,
+                    title: 'Remote Access (MCP)',
+                    subtitle: mcpSubtitle,
+                    trailing: OutlinedButton(
+                      key: const ValueKey('open_mcp_control_sheet'),
+                      onPressed: _openMcpControlSheet,
                       child: const Text('Open'),
                     ),
                   ),

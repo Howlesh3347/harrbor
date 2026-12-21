@@ -89,12 +89,29 @@ def cmd_status() -> int:
     return 0
 
 
+def cmd_create_token(label: str, hours: int) -> int:
+    from datetime import datetime, timezone
+
+    provider = _get_provider()
+    res = provider.create_connection_token(label=label, ttl_hours=hours)
+    exp = datetime.fromtimestamp(res["expires_at"], tz=timezone.utc).isoformat()
+    print(f"id: {res['id']}")
+    print(f"label: {res['label']}")
+    print(f"expires_at: {exp}")
+    print(f"token: {res['token']}")
+    print(f"header: Authorization: Bearer {res['token']}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Harrbor MCP management CLI")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("setup-auth", help="Interactively set password and scan TOTP QR")
     sub.add_parser("revoke-all", help="Revoke all access tokens, refresh tokens, codes, and transfer URLs")
     sub.add_parser("status", help="Show auth configuration and active token counts")
+    ct = sub.add_parser("create-token", help="Generate a direct Bearer connection token for /mcp")
+    ct.add_argument("--label", default="CLI token", help="Human-readable label (max 60 chars)")
+    ct.add_argument("--hours", type=int, default=24, help="Token lifetime in hours (1..720)")
     args = parser.parse_args()
     if args.command == "setup-auth":
         return cmd_setup_auth()
@@ -102,6 +119,8 @@ def main() -> int:
         return cmd_revoke_all()
     if args.command == "status":
         return cmd_status()
+    if args.command == "create-token":
+        return cmd_create_token(label=args.label, hours=args.hours)
     return 2
 
 

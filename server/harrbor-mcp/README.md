@@ -24,7 +24,13 @@ sudo systemctl start harrbor-mcp
 
 # Inspect auth & token counts:
 /opt/harrbor/harrbor-mcp/.venv/bin/python /opt/harrbor/harrbor-mcp/cli.py status
+
+# Generate a direct Bearer connection token (for CLI / custom MCP clients):
+/opt/harrbor/harrbor-mcp/.venv/bin/python /opt/harrbor/harrbor-mcp/cli.py create-token --label "CLI" --hours 24
 ```
+
+## In-App Control Daemon (`harrbor-mcp-ctl`)
+`harrbor-mcp-ctl.service` runs separately as user `ubuntu` and listens on `/opt/harrbor/harrbor-mcp/ctl/mcp-ctl.sock` (mounted into `harrbor-api` at `/mcp-ctl`). It accepts only 6 allowlisted actions (`status`, `start`, `stop`, `revoke_all`, `create_token`, `revoke_token`) so Harrbor Settings → System → **Remote Access (MCP)** can monitor status/audit logs, generate/revoke connection tokens, and trigger the kill switch even while `harrbor-mcp` is stopped.
 
 ## First-Time Interactive Setup (Run on `harrbor-oci`)
 
