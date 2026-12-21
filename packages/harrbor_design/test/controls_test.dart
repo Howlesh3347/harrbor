@@ -250,4 +250,18 @@ void main() {
     await tester.tap(find.text('Copy'));
     expect(shown, isFalse);
   });
+
+  testWidgets('toasts with an Undo action stay up longer than plain ones',
+      (tester) async {
+    final controller = HarrborNotificationController();
+    addTearDown(controller.dispose);
+    controller.show(title: 'Saved', message: '');
+    controller.show(title: 'Moved to Trash', message: '', actionLabel: 'Undo', onAction: () {});
+
+    await tester.pump(const Duration(seconds: 7));
+    expect(controller.toasts.map((t) => t.title), ['Moved to Trash']);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(controller.toasts, isEmpty);
+  });
 }

@@ -749,8 +749,10 @@ class HarrborNotificationController extends ChangeNotifier {
     IconData icon = Icons.notifications_outlined,
     String? actionLabel,
     VoidCallback? onAction,
-    Duration autoDismiss = const Duration(seconds: 6),
+    Duration? autoDismiss,
   }) {
+    // Toasts with an action (such as Undo) stay up longer so there is time to use it.
+    autoDismiss ??= Duration(seconds: actionLabel == null ? 6 : 10);
     final id = 'toast_${++_seq}';
     _toasts.insert(
       0,

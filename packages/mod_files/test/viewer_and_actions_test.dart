@@ -114,10 +114,9 @@ void main() {
       onRemoved: (items) => removed.addAll(items.map((e) => e.name)),
     );
     final done = actions.delete([_entry('readme.txt')]);
+    expect(removed, ['readme.txt'], reason: 'hidden before the server answers');
     await tester.pump();
     await done.timeout(const Duration(seconds: 1));
-
-    expect(removed, ['readme.txt'], reason: 'removed without waiting for refresh');
     refreshGate.complete();
   });
 }

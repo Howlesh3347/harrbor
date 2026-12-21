@@ -77,13 +77,15 @@ class FileActions {
 
   Future<void> delete(List<DriveEntry> items) async {
     if (items.isEmpty) return;
+    // Hide right away; moving files on Drive can take a couple of seconds.
+    // The refresh below brings them back if the server refused.
+    onRemoved?.call(items);
     await _guard('Could not delete', () async {
       final res = await client.deleteFiles([for (final e in items) e.fullPath]);
       final ids = [
         for (final t in (res['trashed'] as List? ?? const []))
           '${(t as Map)['id']}',
       ];
-      onRemoved?.call(items);
       _toast(
         'Moved to Trash',
         message: _describe(items),
@@ -94,8 +96,8 @@ class FileActions {
           await refresh();
         })),
       );
-      unawaited(refresh());
     });
+    unawaited(refresh());
   }
 
   Future<void> transfer(List<DriveEntry> items, {required bool copy}) async {
