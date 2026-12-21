@@ -325,6 +325,30 @@ class FilesApiTests(unittest.TestCase):
         r = self.client.get("/api/v1/files/preview", params={"path": "/Personal-Harrbor/report.docx"})
         self.assertEqual(r.status_code, 501)
 
+    def test_office_preview_converts_once_and_caches(self) -> None:
+        import httpx
+        from unittest import mock
+
+        os.environ["HARRBOR_GOTENBERG_URL"] = "http://gotenberg.test:3000"
+        try:
+            api, root = _load_app(self.tmp / "with-gotenberg")
+        finally:
+            os.environ.pop("HARRBOR_GOTENBERG_URL", None)
+        (root / "Personal-Harrbor" / "report.docx").write_bytes(b"PK fake docx")
+        calls = []
+
+        def fake_post(url, files=None, timeout=None):
+            calls.append(url)
+            return httpx.Response(200, content=b"%PDF-1.7 converted", request=httpx.Request("POST", url))
+
+        with TestClient(api.app) as client, mock.patch.object(httpx, "post", fake_post):
+            for _ in range(2):
+                r = client.get("/api/v1/files/preview", params={"path": "/Personal-Harrbor/report.docx"})
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.headers["content-type"], "application/pdf")
+                self.assertEqual(r.content, b"%PDF-1.7 converted")
+        self.assertEqual(calls, ["http://gotenberg.test:3000/forms/libreoffice/convert"])
+
     # --- stat ------------------------------------------------------------
 
     def test_stat_reports_viewer_kind(self) -> None:
