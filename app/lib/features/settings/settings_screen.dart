@@ -217,65 +217,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final uri = '${enroll['otpauth_uri'] ?? ''}';
         if (!mounted) return;
         final codeCtrl = TextEditingController();
-        final confirmed = await showDialog<bool>(
+        final confirmed = await showHarrborDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Enable 2FA'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Add this secret key to your authenticator app (Google Authenticator, Aegis, Bitwarden), then enter the 6-digit code.',
-                    style: TextStyle(fontSize: 12.5),
+          title: 'Turn on two-factor sign-in',
+          message:
+              'Add this key to your authenticator app (Google Authenticator, Aegis, Bitwarden), then enter the 6-digit code it shows.',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SelectableText(
+                secret,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: HarrborButton(
+                  label: 'Copy setup link',
+                  icon: Icons.copy_rounded,
+                  variant: HarrborButtonVariant.ghost,
+                  compact: true,
+                  onPressed: () => Clipboard.setData(
+                    ClipboardData(text: uri.isNotEmpty ? uri : secret),
                   ),
-                  const SizedBox(height: 12),
-                  SelectableText(
-                    secret,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: uri.isNotEmpty ? uri : secret));
-                      },
-                      icon: const Icon(Icons.copy, size: 15),
-                      label: const Text('Copy setup URI'),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: codeCtrl,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    decoration: const InputDecoration(
-                      labelText: '6-digit verification code',
-                      counterText: '',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              HarrborField(
+                controller: codeCtrl,
+                label: '6-digit code',
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(6),
                 ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Enable'),
+                autofocus: true,
               ),
             ],
           ),
+          actions: const [
+            HarrborDialogAction(label: 'Cancel', result: false),
+            HarrborDialogAction(
+              label: 'Turn on',
+              result: true,
+              variant: HarrborButtonVariant.primary,
+            ),
+          ],
         );
         if (confirmed == true) {
           final enableRes = await client.enableTwoFactor(codeCtrl.text.trim());
@@ -292,56 +284,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.security_outlined,
           );
           if (recovery.isNotEmpty) {
-            await showDialog<void>(
+            await showHarrborDialog<void>(
               context: context,
-              builder: (recContext) => AlertDialog(
-                title: const Text('Save your recovery codes'),
-                content: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 380),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text(
-                        'Each code works once if you lose your authenticator app. Store them in your password manager.',
-                        style: TextStyle(fontSize: 12.5),
+              barrierDismissible: false,
+              title: 'Save your recovery codes',
+              message:
+                  'Each code signs you in once if you lose your authenticator app. Store them in your password manager.',
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: HarrborTheme.tokensOf(context).groupFill,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: SelectableText(
+                      recovery.join('\n'),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 14,
+                        height: 1.5,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0x14FFFFFF),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: SelectableText(
-                          recovery.join('\n'),
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 14,
-                            height: 1.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                actions: [
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: HarrborButton(
+                      label: 'Copy codes',
+                      icon: Icons.copy_rounded,
+                      variant: HarrborButtonVariant.ghost,
+                      compact: true,
+                      onPressed: () => Clipboard.setData(
                         ClipboardData(text: recovery.join('\n')),
-                      );
-                    },
-                    icon: const Icon(Icons.copy, size: 15),
-                    label: const Text('Copy recovery codes'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.of(recContext).pop(),
-                    child: const Text('Done'),
+                      ),
+                    ),
                   ),
                 ],
               ),
+              actions: const [
+                HarrborDialogAction(
+                  label: 'Done',
+                  result: null,
+                  variant: HarrborButtonVariant.primary,
+                ),
+              ],
             );
           }
         }
@@ -358,29 +348,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     // Disable 2FA (requires password confirmation).
     final pwCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showHarrborDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Disable 2FA'),
-        content: TextField(
-          controller: pwCtrl,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'Confirm your password',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Disable'),
-          ),
-        ],
+      title: 'Turn off two-factor sign-in',
+      message: 'Enter your password to confirm.',
+      content: HarrborField(
+        controller: pwCtrl,
+        label: 'Password',
+        obscure: true,
+        autofocus: true,
       ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Turn off',
+          result: true,
+          variant: HarrborButtonVariant.destructive,
+        ),
+      ],
     );
     if (confirmed == true) {
       try {
@@ -409,47 +394,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       var sessions = await client.fetchSessions();
       if (!mounted) return;
-      await showDialog<void>(
+      await showHarrborDialog<void>(
         context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setDlg) => AlertDialog(
-            title: const Text('Signed-in devices'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 360),
-              child: sessions.isEmpty
-                  ? const Text('No active device sessions.')
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: sessions.length,
-                      itemBuilder: (context, index) {
-                        final s = sessions[index];
-                        final id = '${s['id'] ?? ''}';
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('${s['device_name'] ?? 'Harrbor'}'),
-                          subtitle: Text(
-                            'Last active: ${'${s['last_used_at'] ?? ''}'.split('T').first}',
-                          ),
-                          trailing: TextButton(
-                            onPressed: () async {
-                              await client.revokeSession(id);
-                              sessions = await client.fetchSessions();
-                              setDlg(() {});
-                            },
-                            child: const Text('Revoke'),
-                          ),
-                        );
+        title: 'Signed-in devices',
+        content: StatefulBuilder(
+          builder: (context, setDlg) {
+            final t = HarrborTheme.tokensOf(context);
+            if (sessions.isEmpty) {
+              return Text(
+                'No other devices are signed in.',
+                style: TextStyle(color: t.textSecondary, fontSize: 14),
+              );
+            }
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: sessions.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 4),
+                itemBuilder: (context, index) {
+                  final s = sessions[index];
+                  final id = '${s['id'] ?? ''}';
+                  return HarrborSettingsRow(
+                    title: '${s['device_name'] ?? 'Harrbor'}',
+                    subtitle:
+                        'Last active ${'${s['last_used_at'] ?? ''}'.split('T').first}',
+                    trailing: HarrborButton(
+                      label: 'Sign out',
+                      compact: true,
+                      variant: HarrborButtonVariant.destructive,
+                      onPressed: () async {
+                        await client.revokeSession(id);
+                        sessions = await client.fetchSessions();
+                        setDlg(() {});
                       },
                     ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
+                  );
+                },
               ),
-            ],
-          ),
+            );
+          },
         ),
+        actions: const [
+          HarrborDialogAction(label: 'Close', result: null),
+        ],
       );
     } catch (err) {
       widget.runtime.notifications.show(
@@ -482,26 +470,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmUninstall(HarrborModule module) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showHarrborDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Remove ${module.displayName}?'),
-        content: Text(
-          module.id == 'mod_files'
-              ? 'Harrbor will fall back to ${widget.runtime.storage.name} so file access stays available.'
-              : 'You can re-register this module later without affecting the core hub.',
+      title: 'Remove ${module.displayName}?',
+      message: module.id == 'mod_files'
+          ? 'Harrbor will use ${widget.runtime.storage.name} for files instead.'
+          : 'You can add it back later in Settings.',
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Remove',
+          result: true,
+          variant: HarrborButtonVariant.destructive,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+      ],
     );
     if (confirmed == true) {
       widget.runtime.registry.uninstall(module.id);
@@ -580,89 +562,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
     var iconKey = existing?.iconKey ?? 'apps';
     var showInDial = existing?.showInDial ?? true;
 
-    final saved = await showDialog<bool>(
+    final saved = await showHarrborDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add app launcher' : 'Edit ${existing.name}'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'App name',
-                      hintText: 'e.g. Aves Gallery, Obsidian',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Short description (optional)',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: winCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Windows command or .exe path',
-                      hintText: 'e.g. C:\\Program Files\\App\\App.exe',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: andCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Android package name',
-                      hintText: 'e.g. deckers.thibault.aves',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: iconKey,
-                    decoration: const InputDecoration(labelText: 'Icon'),
-                    items: const [
-                      DropdownMenuItem(value: 'apps', child: Text('App grid')),
-                      DropdownMenuItem(value: 'cloud', child: Text('Cloud')),
-                      DropdownMenuItem(value: 'layers', child: Text('Layers / Docs')),
-                      DropdownMenuItem(value: 'image', child: Text('Upscaler / AI')),
-                      DropdownMenuItem(value: 'photo', child: Text('Gallery')),
-                      DropdownMenuItem(value: 'folder', child: Text('Folder')),
-                      DropdownMenuItem(value: 'terminal', child: Text('Terminal')),
-                      DropdownMenuItem(value: 'code', child: Text('Code')),
-                      DropdownMenuItem(value: 'chart', child: Text('Chart')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => iconKey = v);
-                    },
-                  ),
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Show on App Dial'),
-                    value: showInDial,
-                    onChanged: (v) => setDialogState(() => showInDial = v),
-                  ),
-                ],
+      title: existing == null ? 'Add app' : 'Edit ${existing.name}',
+      content: StatefulBuilder(
+        builder: (context, setDialogState) => SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HarrborField(
+                controller: nameCtrl,
+                label: 'Name',
+                hint: 'Aves Gallery',
+                autofocus: existing == null,
               ),
-            ),
+              const SizedBox(height: 12),
+              HarrborField(
+                controller: descCtrl,
+                label: 'Description (optional)',
+              ),
+              const SizedBox(height: 12),
+              HarrborField(
+                controller: winCtrl,
+                label: 'Windows program',
+                hint: r'C:\Program Files\App\App.exe',
+              ),
+              const SizedBox(height: 12),
+              HarrborField(
+                controller: andCtrl,
+                label: 'Android app ID',
+                hint: 'deckers.thibault.aves',
+              ),
+              const SizedBox(height: 12),
+              HarrborSettingsRow(
+                title: 'Icon',
+                trailing: HarrborSelect<String>(
+                  semanticLabel: 'Icon',
+                  value: iconKey,
+                  options: const [
+                    HarrborOption(value: 'apps', label: 'App grid'),
+                    HarrborOption(value: 'cloud', label: 'Cloud'),
+                    HarrborOption(value: 'layers', label: 'Documents'),
+                    HarrborOption(value: 'image', label: 'Upscaler'),
+                    HarrborOption(value: 'photo', label: 'Gallery'),
+                    HarrborOption(value: 'folder', label: 'Folder'),
+                    HarrborOption(value: 'terminal', label: 'Terminal'),
+                    HarrborOption(value: 'code', label: 'Code'),
+                    HarrborOption(value: 'chart', label: 'Chart'),
+                  ],
+                  onChanged: (v) => setDialogState(() => iconKey = v),
+                ),
+              ),
+              HarrborSettingsRow(
+                title: 'Show in the dial',
+                trailing: Switch(
+                  value: showInDial,
+                  onChanged: (v) => setDialogState(() => showInDial = v),
+                ),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Save'),
-            ),
-          ],
         ),
       ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Save',
+          result: true,
+          variant: HarrborButtonVariant.primary,
+        ),
+      ],
     );
 
     if (saved == true && nameCtrl.text.trim().isNotEmpty) {
@@ -689,28 +659,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _showInstallApkDialog() async {
     final pathCtrl = TextEditingController();
-    final go = await showDialog<bool>(
+    final go = await showHarrborDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Install APK'),
-        content: TextField(
-          controller: pathCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Local APK file path',
-            hintText: '/storage/emulated/0/Download/app.apk',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Install'),
-          ),
-        ],
+      title: 'Install APK',
+      content: HarrborField(
+        controller: pathCtrl,
+        label: 'APK file on this phone',
+        hint: '/storage/emulated/0/Download/app.apk',
+        autofocus: true,
       ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Install',
+          result: true,
+          variant: HarrborButtonVariant.primary,
+        ),
+      ],
     );
     if (go == true) {
       final res = await installLocalApk(pathCtrl.text);
@@ -772,13 +737,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: 'No settings match "${_query.trim()}"',
           message:
               'Try another keyword like wallpaper, rotation, 2FA, backups, or updates.',
-          action: OutlinedButton(
+          action: HarrborButton(
             key: const ValueKey('clear_settings_search'),
+            label: 'Clear search',
             onPressed: () {
               _searchController.clear();
               setState(() => _query = '');
             },
-            child: const Text('Clear'),
           ),
         ),
       );
@@ -1032,14 +997,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           runSpacing: 8,
           children: [
             if (widget.runtime.connection.isConnected)
-              OutlinedButton(
-                onPressed: _signOut,
-                child: const Text('Sign out'),
-              )
+              HarrborButton(label: 'Sign out', onPressed: _signOut)
             else if (widget.onOpenSignIn != null)
-              FilledButton(
+              HarrborButton(
+                label: 'Sign in',
+                variant: HarrborButtonVariant.primary,
                 onPressed: widget.onOpenSignIn,
-                child: const Text('Sign in'),
               ),
           ],
         ),
@@ -1178,10 +1141,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           highlightedIcon: true,
           title: 'Customise home screen',
           subtitle: 'Drag the greeting, edit the dial, adjust glass and themes.',
-          trailing: FilledButton(
+          trailing: HarrborButton(
             key: const ValueKey('open_customise_canvas'),
+            label: 'Open',
+            variant: HarrborButtonVariant.primary,
             onPressed: widget.onOpenCustomise,
-            child: const Text('Open'),
           ),
         ),
       if (_matches('wallpapers wallpaper background photo drive sync next look'))
@@ -1194,14 +1158,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           trailing: Wrap(
             spacing: 8,
             children: [
-              OutlinedButton(
-                onPressed: wp.isSyncing ? null : () => wp.syncFromServer(),
-                child: Text(wp.isSyncing ? 'Syncing...' : 'Sync'),
+              HarrborButton(
+                label: wp.isSyncing ? 'Syncing' : 'Sync',
+                busy: wp.isSyncing,
+                onPressed: () => wp.syncFromServer(),
               ),
               if (wp.items.any((e) => e.localFile != null))
-                OutlinedButton(
+                HarrborButton(
+                  label: 'Next',
                   onPressed: wp.nextWallpaper,
-                  child: const Text('Next'),
                 ),
             ],
           ),
@@ -1255,26 +1220,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: Icons.schedule_outlined,
           title: 'Wallpaper rotation',
           subtitle: 'Same picture on Desktop and Android.',
-          trailing: DropdownButton<int>(
+          trailing: HarrborSelect<int>(
+            semanticLabel: 'Wallpaper rotation',
             value: [0, 15, 30, 60].contains(wp.rotationMinutes)
                 ? wp.rotationMinutes
                 : 30,
-            underline: const SizedBox.shrink(),
-            dropdownColor: const Color(0xF014161A),
-            items: const [
-              DropdownMenuItem(value: 0, child: Text('Off')),
-              DropdownMenuItem(value: 15, child: Text('15 min')),
-              DropdownMenuItem(value: 30, child: Text('30 min')),
-              DropdownMenuItem(value: 60, child: Text('60 min')),
+            options: const [
+              HarrborOption(value: 0, label: 'Off'),
+              HarrborOption(value: 15, label: '15 min'),
+              HarrborOption(value: 30, label: '30 min'),
+              HarrborOption(value: 60, label: '1 hour'),
             ],
             onChanged: (v) {
-              if (v != null) {
-                settings.setShared<int>(
-                  HarrborSettingKeys.wallpaperRotationMinutes,
-                  v,
-                );
-                wp.enableAutoRotation();
-              }
+              settings.setShared<int>(
+                HarrborSettingKeys.wallpaperRotationMinutes,
+                v,
+              );
+              wp.enableAutoRotation();
             },
           ),
         ),
@@ -1283,23 +1245,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: Icons.collections_outlined,
           title: 'Wallpaper collection',
           subtitle: 'Choose which folder rotates.',
-          trailing: DropdownButton<String>(
+          trailing: HarrborSelect<String>(
+            semanticLabel: 'Wallpaper collection',
             value: wp.activeGroup,
-            underline: const SizedBox.shrink(),
-            dropdownColor: const Color(0xF014161A),
-            items: const [
-              DropdownMenuItem(value: 'yours', child: Text('Yours')),
-              DropdownMenuItem(value: 'umbrel', child: Text('Umbrel')),
-              DropdownMenuItem(value: 'all', child: Text('All')),
+            options: const [
+              HarrborOption(value: 'yours', label: 'Yours'),
+              HarrborOption(value: 'umbrel', label: 'Umbrel'),
+              HarrborOption(value: 'all', label: 'All'),
             ],
             onChanged: (v) {
-              if (v != null) {
-                settings.setShared<String>(
-                  HarrborSettingKeys.wallpaperGroup,
-                  v,
-                );
-                wp.enableAutoRotation();
-              }
+              settings.setShared<String>(
+                HarrborSettingKeys.wallpaperGroup,
+                v,
+              );
+              wp.enableAutoRotation();
             },
           ),
         ),
@@ -1308,33 +1267,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: Icons.donut_large_outlined,
           title: 'Home style',
           subtitle: 'Dock button + half dial, or classic icon grid.',
-          trailing: SegmentedButton<HubLauncherLayout>(
-            segments: const [
-              ButtonSegment(
-                value: HubLauncherLayout.dial,
-                label: Text('Dock'),
-              ),
-              ButtonSegment(
-                value: HubLauncherLayout.grid,
-                label: Text('Menu'),
-              ),
+          trailing: HarrborSegmented<HubLauncherLayout>(
+            options: const [
+              HarrborOption(value: HubLauncherLayout.dial, label: 'Dock'),
+              HarrborOption(value: HubLauncherLayout.grid, label: 'Menu'),
             ],
-            selected: {widget.layout},
-            onSelectionChanged: (s) => widget.onLayoutChanged(s.first),
+            value: widget.layout,
+            onChanged: widget.onLayoutChanged,
           ),
         ),
       if (_matches('window glass blur solid frosted transparency look'))
         _SettingsRow(
           icon: Icons.blur_on_outlined,
           title: 'Window glass',
-          subtitle: 'Solid saves battery; Blur softly blurs the wallpaper.',
-          trailing: SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'solid', label: Text('Solid')),
-              ButtonSegment(value: 'frosted', label: Text('Blur')),
+          subtitle: 'Solid saves battery. Blur softens the wallpaper behind windows.',
+          trailing: HarrborSegmented<String>(
+            options: const [
+              HarrborOption(value: 'solid', label: 'Solid'),
+              HarrborOption(value: 'frosted', label: 'Blur'),
             ],
-            selected: {widget.glassStyle == 'solid' ? 'solid' : 'frosted'},
-            onSelectionChanged: (s) => widget.onGlassStyleChanged(s.first),
+            value: widget.glassStyle == 'solid' ? 'solid' : 'frosted',
+            onChanged: widget.onGlassStyleChanged,
           ),
         ),
       if (_matches('logo mark brand icon umbrella anchor look'))
@@ -1342,20 +1295,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: Icons.auto_awesome_outlined,
           title: 'Logo mark',
           subtitle: 'Shown above the greeting and in the opening animation.',
-          trailing: DropdownButton<String>(
+          trailing: HarrborSelect<String>(
+            semanticLabel: 'Logo mark',
             value: HarrborBrandMark.options
                     .any((o) => o.$1 == widget.brandMarkId)
                 ? widget.brandMarkId
                 : 'umbrella',
-            underline: const SizedBox.shrink(),
-            dropdownColor: const Color(0xF014161A),
-            items: [
+            options: [
               for (final opt in HarrborBrandMark.options)
-                DropdownMenuItem(value: opt.$1, child: Text(opt.$2)),
+                HarrborOption(value: opt.$1, label: opt.$2),
             ],
-            onChanged: (v) {
-              if (v != null) widget.onBrandMarkChanged(v);
-            },
+            onChanged: widget.onBrandMarkChanged,
           ),
         ),
       if (_matches('display name greeting profile user look'))
@@ -1364,16 +1314,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: 'Display name',
           subtitle: 'Shown in the home screen greeting.',
           trailing: SizedBox(
-            width: 150,
-            child: TextField(
+            width: 170,
+            child: HarrborField(
               key: const ValueKey('display_name_field'),
               controller: _nameController,
+              hint: 'Your name',
               onSubmitted: widget.onDisplayNameChanged,
-              style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
             ),
           ),
         ),
@@ -1385,9 +1331,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              OutlinedButton(
+              HarrborButton(
+                label: 'Play',
+                icon: Icons.play_arrow_rounded,
                 onPressed: widget.onPreviewBootAnimation,
-                child: const Text('Play'),
               ),
               const SizedBox(width: 8),
               Switch(
@@ -1483,18 +1430,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             Expanded(child: _sectionTitle('DESKTOP & ANDROID APPS', t)),
             if (widget.previewDevice == DeviceKind.android) ...[
-              OutlinedButton.icon(
+              HarrborButton(
+                label: 'Install APK',
+                icon: Icons.android_outlined,
                 onPressed: _showInstallApkDialog,
-                icon: const Icon(Icons.android_outlined, size: 16),
-                label: const Text('Install APK'),
               ),
               const SizedBox(width: 8),
             ],
-            FilledButton.icon(
+            HarrborButton(
               key: const ValueKey('add_custom_app'),
+              label: 'Add app',
+              icon: Icons.add_rounded,
+              variant: HarrborButtonVariant.primary,
               onPressed: () => _showAppEditor(),
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('Add app'),
             ),
           ],
         ),
@@ -1517,9 +1465,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     spacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      OutlinedButton(
+                      HarrborButton(
+                        label: 'Open',
+                        compact: true,
                         onPressed: () => widget.onLaunchApp(app),
-                        child: const Text('Open'),
                       ),
                       IconButton(
                         tooltip: 'Edit ${app.name}',
@@ -1565,20 +1514,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             spacing: 8,
             children: [
               if (isConnected)
-                OutlinedButton(
-                  onPressed: _showSessionsDialog,
-                  child: const Text('Devices'),
-                ),
+                HarrborButton(label: 'Devices', onPressed: _showSessionsDialog),
               if (isConnected)
-                OutlinedButton(
-                  onPressed: _signOut,
-                  child: const Text('Sign out'),
-                ),
+                HarrborButton(label: 'Sign out', onPressed: _signOut),
               if (widget.onOpenSignIn != null && !isConnected)
-                FilledButton(
+                HarrborButton(
                   key: const ValueKey('open_signin_screen'),
+                  label: 'Sign in',
+                  variant: HarrborButtonVariant.primary,
                   onPressed: widget.onOpenSignIn,
-                  child: const Text('Sign in'),
                 ),
             ],
           ),
@@ -1657,10 +1601,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     highlightedIcon: b?['last_status'] == 'ok',
                     title: 'Backups',
                     subtitle: backupSubtitle,
-                    trailing: OutlinedButton(
+                    trailing: HarrborButton(
                       key: const ValueKey('open_backups_sheet'),
+                      label: 'Open',
                       onPressed: _openBackupsSheet,
-                      child: const Text('Open'),
                     ),
                   ),
                 if (showUpdates)
@@ -1674,25 +1618,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     trailing: Wrap(
                       spacing: 8,
                       children: [
-                        OutlinedButton(
+                        HarrborButton(
                           key: const ValueKey('check_app_updates'),
+                          label: updater.status == HarrborUpdateStatus.checking
+                              ? 'Checking'
+                              : 'Check for updates',
+                          busy: updater.status == HarrborUpdateStatus.checking,
                           onPressed:
                               busy ? null : () => updater.checkForUpdates(),
-                          child: Text(
-                            updater.status == HarrborUpdateStatus.checking
-                                ? 'Checking...'
-                                : 'Check for updates',
-                          ),
                         ),
                         if (updater.hasUpdate)
-                          FilledButton(
+                          HarrborButton(
                             key: const ValueKey('install_app_update'),
+                            label:
+                                'Install v${updater.availableRelease!.version}',
+                            variant: HarrborButtonVariant.primary,
                             onPressed: busy
                                 ? null
                                 : () => updater.installAvailableUpdate(),
-                            child: Text(
-                              'Install v${updater.availableRelease!.version}',
-                            ),
                           ),
                       ],
                     ),
@@ -1803,48 +1746,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      TextField(
+                      HarrborField(
                         key: const ValueKey('sync_server_url_field'),
                         controller: _serverUrlController,
-                        decoration: const InputDecoration(
-                          labelText: 'Server URL',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
+                        label: 'Server address',
+                        hint: 'https://',
+                        keyboardType: TextInputType.url,
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
+                      const SizedBox(height: 12),
+                      HarrborField(
                         key: const ValueKey('sync_api_token_field'),
                         controller: _apiTokenController,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Bearer token (session only)',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
+                        label: 'Access token (this device only)',
+                        obscure: true,
                       ),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          OutlinedButton.icon(
+                          HarrborButton(
                             key: const ValueKey('test_server_connection'),
-                            onPressed:
-                                _testingServer ? null : _testServerConnection,
-                            icon: const Icon(Icons.wifi_tethering, size: 17),
-                            label: Text(
-                              _testingServer ? 'Testing...' : 'Test connection',
-                            ),
+                            label: _testingServer ? 'Testing' : 'Test connection',
+                            icon: Icons.wifi_tethering,
+                            busy: _testingServer,
+                            onPressed: _testServerConnection,
                           ),
-                          FilledButton.icon(
+                          HarrborButton(
                             key: const ValueKey('push_server_settings'),
-                            onPressed:
-                                _syncingServer ? null : _pushPreferencesToServer,
-                            icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-                            label: Text(
-                              _syncingServer ? 'Syncing...' : 'Sync now',
-                            ),
+                            label: _syncingServer ? 'Syncing' : 'Sync now',
+                            icon: Icons.cloud_upload_outlined,
+                            variant: HarrborButtonVariant.primary,
+                            busy: _syncingServer,
+                            onPressed: _pushPreferencesToServer,
                           ),
                         ],
                       ),
@@ -1868,12 +1802,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: widget.applyAsDeviceOverride
                       ? 'Saving changes for ${device.label} only.'
                       : 'Saving changes shared across devices.',
-                  trailing: FilterChip(
-                    label: Text(
-                      widget.applyAsDeviceOverride ? device.label : 'Shared',
-                    ),
-                    selected: widget.applyAsDeviceOverride,
-                    onSelected: widget.onApplyScopeChanged,
+                  trailing: HarrborSegmented<bool>(
+                    options: [
+                      const HarrborOption(value: false, label: 'All devices'),
+                      HarrborOption(value: true, label: 'This ${device.label.toLowerCase()}'),
+                    ],
+                    value: widget.applyAsDeviceOverride,
+                    onChanged: widget.onApplyScopeChanged,
                   ),
                 ),
               if (showDiagnostics)
@@ -1883,12 +1818,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: _healthReports.isEmpty
                       ? 'Verify every installed module self-check.'
                       : '${_healthReports.values.where((r) => r.status == ModuleHealthStatus.healthy).length}/${_healthReports.length} healthy.',
-                  trailing: OutlinedButton(
+                  trailing: HarrborButton(
                     key: const ValueKey('run_health_checks'),
-                    onPressed: _checkingHealth ? null : _runHealthChecks,
-                    child: Text(
-                      _checkingHealth ? 'Checking...' : 'Run health checks',
-                    ),
+                    label: _checkingHealth ? 'Checking' : 'Run checks',
+                    busy: _checkingHealth,
+                    onPressed: _runHealthChecks,
                   ),
                 ),
               if (showFallback)
@@ -1906,9 +1840,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.copy_outlined,
                   title: 'Preferences snapshot',
                   subtitle: 'Export shared and device-override settings as JSON.',
-                  trailing: OutlinedButton(
+                  trailing: HarrborButton(
+                    label: 'Copy',
+                    icon: Icons.copy_rounded,
                     onPressed: _copySnapshot,
-                    child: const Text('Copy JSON'),
                   ),
                 ),
             ],

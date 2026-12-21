@@ -209,6 +209,7 @@ class _HarrborButtonState extends State<HarrborButton> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 120),
               height: height,
+              width: widget.expand ? double.infinity : null,
               constraints: BoxConstraints(minWidth: height),
               padding: EdgeInsets.symmetric(horizontal: m.horizontalPadding),
               decoration: ShapeDecoration(
@@ -219,7 +220,8 @@ class _HarrborButtonState extends State<HarrborButton> {
                       : BorderSide.none,
                 ),
               ),
-              alignment: Alignment.center,
+              // No alignment here: an aligned container grows to fill loose
+              // constraints, which stretched buttons across whole rows.
               child: content,
             ),
           ),
@@ -355,7 +357,10 @@ class HarrborSegmented<T> extends StatelessWidget {
                     ),
                   ),
                 ),
-              Row(
+              SizedBox(
+                height: m.height - inset * 2,
+                child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final option in options)
                     Expanded(
@@ -370,6 +375,7 @@ class HarrborSegmented<T> extends StatelessWidget {
                       ),
                     ),
                 ],
+              ),
               ),
             ],
           ),
@@ -415,6 +421,7 @@ class _SegmentButton extends StatelessWidget {
               horizontal: metrics.horizontalPadding - 2,
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [

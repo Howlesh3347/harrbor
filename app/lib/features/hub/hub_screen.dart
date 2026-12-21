@@ -50,6 +50,7 @@ class HubScreen extends StatelessWidget {
     this.dockOpacity = 0.90,
     this.onOpenCustomise,
     this.onNextWallpaper,
+    this.foregroundVisible = true,
   });
 
   final List<HarrborModule> modules;
@@ -76,6 +77,10 @@ class HubScreen extends StatelessWidget {
   final VoidCallback? onOpenCustomise;
   final VoidCallback? onNextWallpaper;
 
+  /// False while a window or sheet covers the home screen: the greeting, dial
+  /// and dock fade out so they never show through translucent windows.
+  final bool foregroundVisible;
+
   String _timePrefix(DateTime now) {
     final hour = now.hour;
     if (hour < 12) return 'Good morning,';
@@ -91,7 +96,12 @@ class HubScreen extends StatelessWidget {
     return HarrborWallpaperBackdrop(
       wallpaperId: wallpaperId,
       photoFile: photoFile,
-      child: LayoutBuilder(
+      child: IgnorePointer(
+        ignoring: !foregroundVisible,
+        child: AnimatedOpacity(
+          opacity: foregroundVisible ? 1 : 0,
+          duration: t.motionFast,
+          child: LayoutBuilder(
         builder: (context, constraints) {
           final isDesktop =
               constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
@@ -368,6 +378,8 @@ class HubScreen extends StatelessWidget {
           ),
           );
         },
+      ),
+        ),
       ),
     );
   }

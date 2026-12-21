@@ -482,6 +482,7 @@ class _HarrborShellState extends State<HarrborShell>
                     onRetryConnection: _openSignIn,
                     onOpenCustomise: _openCustomise,
                     onNextWallpaper: widget.runtime.wallpapers.nextWallpaper,
+                    foregroundVisible: _overlay == _OverlayMode.none,
                   ),
 
                   // Windowed modules layered cleanly over the wallpaper.
