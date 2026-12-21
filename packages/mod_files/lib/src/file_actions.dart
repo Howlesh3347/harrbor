@@ -221,7 +221,7 @@ Future<String?> pickFolder(
   required String title,
   required String startPath,
 }) {
-  return showHarrborDialog<String>(
+  return showHarrborDialog<String?>(
     context: context,
     title: title,
     content: _FolderPicker(client: client, startPath: startPath),

@@ -589,8 +589,16 @@ class _TextViewState extends State<_TextView> {
       body = Markdown(
         data: _original!,
         selectable: true,
-        styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+        // Built directly: the Markdown package uses Flutter's own ThemeData,
+        // which differs from material_ui's.
+        styleSheet: MarkdownStyleSheet(
           p: TextStyle(color: t.textSecondary, fontSize: 15, height: 1.55),
+          h1: TextStyle(color: t.textTitle, fontSize: 28, fontWeight: FontWeight.w700),
+          h2: TextStyle(color: t.textTitle, fontSize: 22, fontWeight: FontWeight.w700),
+          h3: TextStyle(color: t.textPrimary, fontSize: 18, fontWeight: FontWeight.w600),
+          a: TextStyle(color: t.brandLightest),
+          listBullet: TextStyle(color: t.textSecondary, fontSize: 15),
+          blockquote: TextStyle(color: t.textMuted, fontSize: 15),
           code: TextStyle(
             fontFamily: 'monospace',
             fontSize: 13,
