@@ -148,3 +148,40 @@ class SampleDriveRepository implements DriveRepository {
   @override
   double get totalTb => 5.0;
 }
+
+/// Which built-in viewer opens a file. Mirrors `viewer_kind` on the server.
+enum FileViewerKind { image, video, audio, pdf, office, text, markdown, csv, archive, other }
+
+const _imageExts = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'tif', 'tiff'};
+const _videoExts = {'mp4', 'mkv', 'webm', 'mov', 'avi', 'm4v'};
+const _audioExts = {'mp3', 'm4a', 'flac', 'wav', 'ogg', 'opus', 'aac'};
+const _officeExts = {'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf'};
+const _textExts = {
+  'txt', 'json', 'yaml', 'yml', 'xml', 'log', 'ini', 'toml', 'py', 'dart', 'js',
+  'ts', 'html', 'css', 'sh', 'ps1', 'bat', 'sql', 'kt', 'java', 'c', 'cpp', 'h',
+  'go', 'rs',
+};
+const _archiveExts = {'zip', '7z', 'rar', 'tar', 'gz', 'tgz'};
+
+FileViewerKind viewerKindFor(String name) {
+  final dot = name.lastIndexOf('.');
+  final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+  if (_imageExts.contains(ext)) return FileViewerKind.image;
+  if (_videoExts.contains(ext)) return FileViewerKind.video;
+  if (_audioExts.contains(ext)) return FileViewerKind.audio;
+  if (ext == 'pdf') return FileViewerKind.pdf;
+  if (_officeExts.contains(ext)) return FileViewerKind.office;
+  if (ext == 'md' || ext == 'markdown') return FileViewerKind.markdown;
+  if (ext == 'csv' || ext == 'tsv') return FileViewerKind.csv;
+  if (_textExts.contains(ext)) return FileViewerKind.text;
+  if (_archiveExts.contains(ext)) return FileViewerKind.archive;
+  return FileViewerKind.other;
+}
+
+/// Images, video frames and PDFs have server thumbnails.
+bool hasThumbnail(String name) {
+  final kind = viewerKindFor(name);
+  return kind == FileViewerKind.image ||
+      kind == FileViewerKind.video ||
+      kind == FileViewerKind.pdf;
+}

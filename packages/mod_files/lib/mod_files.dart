@@ -1,12 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'src/file_actions.dart';
+import 'src/file_cache.dart';
+import 'src/file_viewer.dart';
 import 'src/models.dart';
 
+export 'src/file_cache.dart' show FileCache;
 export 'src/models.dart';
 
 /// Swappable file explorer module layered on top of Layer 0 [StorageProvider].
@@ -85,13 +90,39 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   double? _liveTotalTb;
   bool _loading = false;
 
+  final FileCache _cache = FileCache();
+  final UploadQueue _uploads = UploadQueue();
+  bool _selectMode = false;
+  final Set<String> _selectedPaths = {};
+  List<DriveEntry>? _searchResults;
+  bool _searching = false;
+  bool _dragOver = false;
+
+  FileActions? get _actions {
+    final client = widget.connection.client;
+    if (client == null) return null;
+    return FileActions(
+      context: context,
+      client: client,
+      refresh: _refreshIfConnected,
+      uploads: _uploads,
+    );
+  }
+
+  bool get _canWrite => widget.connection.isConnected && !_root.isReadOnly;
+
   @override
   void initState() {
     super.initState();
     _searchController = TextEditingController();
     _loadDiskCache();
     widget.connection.addListener(_refreshIfConnected);
+    _uploads.addListener(_onUploadsChanged);
     _refreshIfConnected();
+  }
+
+  void _onUploadsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _loadDiskCache() {
@@ -163,6 +194,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   @override
   void dispose() {
     widget.connection.removeListener(_refreshIfConnected);
+    _uploads.removeListener(_onUploadsChanged);
+    _uploads.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -232,6 +265,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
 
   void _selectRoot(DriveRootScope root) {
     setState(() {
+      _searchResults = null;
+      _selectedPaths.clear();
+      _selectMode = false;
       _root = root;
       _currentPath = root.path;
       _selected = null;
@@ -245,6 +281,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
 
   void _navigateTo(String path) {
     setState(() {
+      _searchResults = null;
+      _selectedPaths.clear();
       _currentPath = path;
       _selected = null;
       _liveEntries = null;
@@ -323,8 +361,29 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       };
 
   void _handleTapEntry(DriveEntry entry, bool isDesktop) {
+    if (_selectMode) {
+      setState(() {
+        if (!_selectedPaths.remove(entry.fullPath)) {
+          _selectedPaths.add(entry.fullPath);
+        }
+      });
+      return;
+    }
     if (entry.isFolder) {
       _navigateTo(entry.fullPath);
+      return;
+    }
+    final client = widget.connection.client;
+    if (client != null) {
+      final list = _searchResults ?? _visibleEntries;
+      openFileViewer(
+        context,
+        client: client,
+        entries: list,
+        index: list.indexOf(entry),
+        cache: _cache,
+        onChanged: (_) => _refreshIfConnected(),
+      );
       return;
     }
     setState(() => _selected = entry);
@@ -342,10 +401,211 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
     }
   }
 
+  List<DriveEntry> get _selectedEntries => [
+        for (final e in (_searchResults ?? _visibleEntries))
+          if (_selectedPaths.contains(e.fullPath)) e,
+      ];
+
+  Future<void> _showEntryMenu(DriveEntry entry, Offset position) async {
+    final actions = _actions;
+    if (actions == null) return;
+    final writable = !entry.readOnly;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(position.dx, position.dy, position.dx, position.dy),
+      color: const Color(0xF2141418),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      items: [
+        const PopupMenuItem(value: 'open', child: Text('Open')),
+        if (writable) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+        if (writable) const PopupMenuItem(value: 'move', child: Text('Move to…')),
+        const PopupMenuItem(value: 'copy', child: Text('Copy to…')),
+        const PopupMenuItem(value: 'select', child: Text('Select')),
+        if (writable)
+          const PopupMenuItem(
+            value: 'delete',
+            child: Text('Move to Trash', style: TextStyle(color: Color(0xFFFF8A80))),
+          ),
+      ],
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'open':
+        _handleTapEntry(entry, true);
+      case 'rename':
+        await actions.rename(entry);
+      case 'move':
+        await actions.transfer([entry], copy: false);
+      case 'copy':
+        await actions.transfer([entry], copy: true);
+      case 'select':
+        setState(() {
+          _selectMode = true;
+          _selectedPaths.add(entry.fullPath);
+        });
+      case 'delete':
+        await actions.delete([entry]);
+    }
+  }
+
+  Future<void> _searchEverywhere() async {
+    final client = widget.connection.client;
+    final q = _query.trim();
+    if (client == null || q.isEmpty) return;
+    setState(() => _searching = true);
+    try {
+      final res = await client.searchFiles(q);
+      final results = [
+        for (final r in (res['results'] as List? ?? const []))
+          DriveEntry(
+            id: '${(r as Map)['path']}',
+            name: '${r['name']}',
+            parentPath: '${r['parent']}',
+            kind: r['is_dir'] == true
+                ? DriveEntryKind.folder
+                : _parseKind('${r['kind'] == 'pdf' || r['kind'] == 'text' || r['kind'] == 'office' ? 'document' : r['kind']}'),
+            sizeLabel: r['is_dir'] == true ? '' : formatBytes((r['size_bytes'] as num?)?.toInt() ?? 0),
+            modifiedLabel: '',
+            readOnly: r['read_only'] == true,
+          ),
+      ];
+      if (mounted) setState(() => _searchResults = results);
+    } catch (err) {
+      if (mounted) {
+        showHarrborToast(context, title: 'Search failed', message: '$err', icon: Icons.error_outline);
+      }
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Widget _withEntryGestures(DriveEntry entry, Widget child) {
+    if (!widget.connection.isConnected) return child;
+    return GestureDetector(
+      onSecondaryTapDown: (d) => _showEntryMenu(entry, d.globalPosition),
+      onLongPressStart: (d) => _showEntryMenu(entry, d.globalPosition),
+      child: child,
+    );
+  }
+
+  Widget _buildSelectionBar(HarrborThemeTokens t) {
+    final actions = _actions;
+    final selected = _selectedEntries;
+    final writable = selected.isNotEmpty && selected.every((e) => !e.readOnly);
+    return Wrap(
+      spacing: t.spaceSm,
+      runSpacing: t.spaceSm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          '${selected.length} selected',
+          style: TextStyle(color: t.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        if (writable)
+          HarrborButton(
+            label: 'Move to…',
+            icon: Icons.drive_file_move_outline,
+            onPressed: actions == null ? null : () => actions.transfer(selected, copy: false),
+          ),
+        HarrborButton(
+          label: 'Copy to…',
+          icon: Icons.copy_rounded,
+          onPressed: actions == null || selected.isEmpty ? null : () => actions.transfer(selected, copy: true),
+        ),
+        if (writable)
+          HarrborButton(
+            label: 'Move to Trash',
+            icon: Icons.delete_outline_rounded,
+            variant: HarrborButtonVariant.destructive,
+            onPressed: actions == null
+                ? null
+                : () async {
+                    await actions.delete(selected);
+                    if (mounted) setState(_selectedPaths.clear);
+                  },
+          ),
+        HarrborButton(
+          label: 'Done',
+          variant: HarrborButtonVariant.ghost,
+          onPressed: () => setState(() {
+            _selectMode = false;
+            _selectedPaths.clear();
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUploadStrip(HarrborThemeTokens t) {
+    final active = _uploads.active;
+    if (active.isEmpty) return const SizedBox.shrink();
+    final current = active.first;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_upload_outlined, size: 16, color: t.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  active.length == 1
+                      ? 'Uploading ${current.name}'
+                      : 'Uploading ${current.name} and ${active.length - 1} more',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: t.textSecondary, fontSize: 12),
+                ),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: current.total == 0 ? null : current.progress,
+                    minHeight: 4,
+                    color: t.brandLightest,
+                    backgroundColor: t.groupFill,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _thumbOrIcon(DriveEntry entry, HarrborThemeTokens t) {
+    final client = widget.connection.client;
+    final fallback = Container(
+      width: 68,
+      height: 58,
+      decoration: BoxDecoration(
+        color: t.buttonFill,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Icon(_iconFor(entry.kind), size: 28, color: t.textSecondary),
+    );
+    if (client == null || !hasThumbnail(entry.name)) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.network(
+        client.fileThumbUri(entry.fullPath, size: 256).toString(),
+        headers: client.authHeaders,
+        width: 120,
+        height: 84,
+        cacheWidth: 240,
+        fit: BoxFit.cover,
+        errorBuilder: (context, _, __) => fallback,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final entries = _visibleEntries;
+    final entries = _searchResults ?? _visibleEntries;
     final usedTb = _liveUsedTb ?? widget.repository.usedTb;
     final totalTb = _liveTotalTb ?? widget.repository.totalTb;
     final isLive = _liveEntries != null;
@@ -436,6 +696,30 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 label: 'Read-only',
                 tone: HarrborBadgeTone.warning,
               ),
+            if (widget.connection.isConnected && _query.trim().isNotEmpty)
+              HarrborButton(
+                key: const ValueKey('files_search_all'),
+                label: _searchResults == null ? 'Search all files' : 'Show this folder',
+                icon: Icons.manage_search_rounded,
+                busy: _searching,
+                onPressed: _searchResults == null
+                    ? _searchEverywhere
+                    : () => setState(() => _searchResults = null),
+              ),
+            if (_canWrite)
+              HarrborButton(
+                key: const ValueKey('files_upload'),
+                label: 'Upload',
+                icon: Icons.upload_rounded,
+                variant: HarrborButtonVariant.primary,
+                onPressed: () => _actions?.pickAndUpload(_currentPath),
+              ),
+            if (widget.connection.isConnected && !_selectMode)
+              HarrborButton(
+                label: 'Select',
+                icon: Icons.checklist_rounded,
+                onPressed: () => setState(() => _selectMode = true),
+              ),
             if (widget.connection.isConnected && !_root.isReadOnly)
               HarrborButton(
                 label: 'New folder',
@@ -486,8 +770,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                         itemCount: entries.length,
                         itemBuilder: (context, index) {
                           final entry = entries[index];
-                          final isSelected = _selected?.id == entry.id;
-                          return InkWell(
+                          final isSelected = _selected?.id == entry.id ||
+                              _selectedPaths.contains(entry.fullPath);
+                          return _withEntryGestures(entry, InkWell(
                             borderRadius: BorderRadius.circular(18),
                             onTap: () => _handleTapEntry(entry, isDesktop),
                             child: Container(
@@ -515,22 +800,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                       glyph: _folderGlyph(entry.name),
                                     )
                                   else
-                                    Container(
-                                      width: 68,
-                                      height: 58,
-                                      decoration: BoxDecoration(
-                                        color: const Color(0x14FFFFFF),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: const Color(0x1FFFFFFF),
-                                        ),
-                                      ),
-                                      child: Icon(
-                                        _iconFor(entry.kind),
-                                        size: 28,
-                                        color: Colors.white,
-                                      ),
-                                    ),
+                                    _thumbOrIcon(entry, t),
                                   const SizedBox(height: 10),
                                   Text(
                                     entry.name,
@@ -558,7 +828,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                 ],
                               ),
                             ),
-                          );
+                          ));
                         },
                       ),
                       Positioned(
@@ -586,7 +856,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     ),
                     itemBuilder: (context, index) {
                       final entry = entries[index];
-                      return HarrborSettingsRow(
+                      final picked = _selectedPaths.contains(entry.fullPath);
+                      return _withEntryGestures(entry, HarrborSettingsRow(
                         leading: entry.isFolder
                             ? SizedBox(
                                 width: 32,
@@ -601,7 +872,11 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                               )
                             : HarrborIconTile(icon: _iconFor(entry.kind)),
                         title: entry.name,
-                        subtitle: entry.isFolder
+                        subtitle: _searchResults != null
+                            ? entry.parentPath
+                                .replaceFirst(DriveRootScope.personal.path, DriveRootScope.personal.label)
+                                .replaceFirst(DriveRootScope.workReadOnly.path, DriveRootScope.workReadOnly.label)
+                            : entry.isFolder
                             ? (entry.modifiedLabel.isNotEmpty
                                 ? 'Folder · Modified ${entry.modifiedLabel}'
                                 : 'Folder')
@@ -612,13 +887,19 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                 tone: HarrborBadgeTone.warning,
                               )
                             : null,
-                        trailing: Icon(
-                          Icons.chevron_right,
-                          size: 18,
-                          color: t.textMuted,
-                        ),
+                        trailing: _selectMode
+                            ? Icon(
+                                picked
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                size: 20,
+                                color: picked ? t.brandLightest : t.textMuted,
+                              )
+                            : (entry.isFolder
+                                ? Icon(Icons.chevron_right, size: 18, color: t.textMuted)
+                                : null),
                         onTap: () => _handleTapEntry(entry, isDesktop),
-                      );
+                      ));
                     },
                   ));
 
@@ -639,7 +920,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                   children: [
                     breadcrumbRow,
                     const SizedBox(height: 8),
-                    toolbar,
+                    if (_selectMode) _buildSelectionBar(t) else toolbar,
+                    _buildUploadStrip(t),
                   ],
                 ),
               ),
@@ -656,7 +938,51 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(t.radiusWindow),
-                    child: explorerBody,
+                    child: !_canWrite
+                        ? explorerBody
+                        : DropTarget(
+                            onEnter: (_) => setState(() => _dragOver = true),
+                            onLeave: () => setState(() => _dragOver = false),
+                            onDrop: (details) async {
+                              setState(() => _dragOver = false);
+                              final files = <File>[];
+                              for (final item in details.items) {
+                                final path = item.localPath;
+                                if (path != null && FileSystemEntity.isFileSync(path)) {
+                                  files.add(File(path));
+                                }
+                              }
+                              if (files.isNotEmpty) {
+                                _actions?.uploadLocal(_currentPath, files);
+                              }
+                            },
+                            child: Stack(
+                              children: [
+                                Positioned.fill(child: explorerBody),
+                                if (_dragOver)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: t.accent.withAlpha(40),
+                                          border: Border.all(color: t.brandLightest, width: 2),
+                                          borderRadius: BorderRadius.circular(t.radiusWindow),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          'Drop to upload',
+                                          style: TextStyle(
+                                            color: t.textPrimary,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                   ),
                 ),
               ),
