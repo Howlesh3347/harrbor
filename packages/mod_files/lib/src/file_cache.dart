@@ -103,7 +103,7 @@ Future<String?> saveToDownloads(File file, String name) async {
   }
   try {
     if (!downloads.existsSync()) {
-      return Platform.isAndroid ? _saveWithSystemDialog(file, name) : null;
+      return Platform.isAndroid ? await _saveWithSystemDialog(file, name) : null;
     }
     var target = File('${downloads.path}${Platform.pathSeparator}$name');
     var n = 2;
@@ -126,7 +126,8 @@ Future<String?> saveToDownloads(File file, String name) async {
 
 Future<String?> _saveWithSystemDialog(File file, String name) async {
   try {
-    return await FilePicker.saveFile(fileName: name, bytes: await file.readAsBytes());
+    final uri = await FilePicker.saveFile(fileName: name, bytes: await file.readAsBytes());
+    return uri?.toString();
   } catch (_) {
     return null;
   }
