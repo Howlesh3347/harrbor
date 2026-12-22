@@ -310,7 +310,8 @@ void main() {
     );
 
     expect(find.text('CPU'), findsOneWidget);
-    expect(find.text('Nominal'), findsOneWidget);
+    // A normal reading stays quiet; only trouble gets a label.
+    expect(find.text('High'), findsNothing);
 
     await tester.tap(find.text('ERROR'));
     await tester.pumpAndSettle();
@@ -350,5 +351,23 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.compare_arrows), findsOneWidget);
+  });
+
+  testWidgets('a meter near its limit says so in words, not only in colour',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: HarrborTheme.dark(),
+      home: const Scaffold(
+        body: HarrborMetricGaugeCard(
+          title: 'Disk',
+          value: '95 GB',
+          subtitle: 'of 100 GB',
+          progress: 0.95,
+          visual: HarrborMeterVisual.ring,
+        ),
+      ),
+    ));
+    expect(find.text('High'), findsOneWidget);
+    expect(find.text('95%'), findsOneWidget);
   });
 }

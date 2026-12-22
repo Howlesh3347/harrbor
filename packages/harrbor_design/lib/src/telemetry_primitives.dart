@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'components.dart';
 import 'surfaces.dart';
+import 'components.dart';
 import 'controls.dart';
 import 'log_panel.dart';
 import 'tokens.dart';
@@ -163,6 +163,13 @@ class HarrborMetricGaugeCard extends StatelessWidget {
               const SizedBox(width: 7),
             ],
             Expanded(child: label),
+            if (showThresholdStatus && amount >= warningThreshold)
+              HarrborStatusBadge(
+                label: amount >= errorThreshold ? 'High' : 'Elevated',
+                tone: amount >= errorThreshold
+                    ? HarrborBadgeTone.error
+                    : HarrborBadgeTone.warning,
+              ),
           ],
         ),
         const SizedBox(height: 6),

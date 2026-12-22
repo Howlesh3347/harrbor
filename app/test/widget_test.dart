@@ -108,6 +108,7 @@ void main() {
 
     final checkBtn = find.byKey(const ValueKey('run_health_checks'));
     await tester.ensureVisible(checkBtn);
+    await tester.pumpAndSettle();
     await tester.tap(checkBtn);
     await tester.pumpAndSettle();
     expect(find.textContaining('healthy.'), findsOneWidget);

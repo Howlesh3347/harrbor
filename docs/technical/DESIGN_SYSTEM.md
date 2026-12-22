@@ -17,9 +17,14 @@ Exposed via `Theme.of(context).extension<HarrborThemeTokens>()` and provided by 
 ## Reusable Primitives
 
 ### Surfaces & Layout
-- `HarrborSurface(variant: standard | elevated | subtle | framedAccent)`
+- `HarrborCard(variant: standard | inset | accent)`: the base of every card
 - `HarrborGlassSurface` (frosted blur + `liteMode` solid fallback)
-- `HarrborWindowFrame` (standard framed panel with title, subtitle, leading, trailing, divider)
+- `HarrborSectionCard`: a card with title, subtitle, trailing controls and divider
+- `HarrborWindow` / `HarrborWindowHeader`: the one window every menu and module opens in
+- `HarrborLogConsole` / `HarrborLogPanel`: every log
+- `HarrborMetricGaugeCard`: every meter (bar, ring or trend)
+
+The category table in `AGENTS.md` section 2 is the rule for all of these.
 - `HarrborSettingsRow`, `HarrborStatusBadge`, `HarrborEmptyState`
 
 ### Hub Shell
