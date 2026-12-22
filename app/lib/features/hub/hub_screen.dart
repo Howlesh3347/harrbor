@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_icons.dart';
 
-export 'app_icons.dart' show iconForAppKey;
+export 'app_icons.dart';
 
 /// What was right-clicked or held on the home screen.
 class HubTarget {
