@@ -1,6 +1,9 @@
 # Runs a real update on Windows: an "installed" Harrbor is open while the new
 # build is told to replace it, exactly as the in-app updater does.
-param([Parameter(Mandatory)][string]$Release)
+param(
+  [Parameter(Mandatory)][string]$Release,
+  [Parameter(Mandatory)][string]$Zip   # the file people download
+)
 $ErrorActionPreference = 'Stop'
 
 $root = Join-Path $env:RUNNER_TEMP 'harrbor-update-e2e'
@@ -9,7 +12,15 @@ $target = Join-Path $root 'installed copy'   # a space, like real folders have
 $staging = Join-Path $root 'staging'
 New-Item $target, $staging, (Join-Path $root 'logs') -ItemType Directory | Out-Null
 Copy-Item (Join-Path $Release '*') $target -Recurse
-Copy-Item (Join-Path $Release '*') $staging -Recurse
+$zipPath = (Resolve-Path $Zip).Path
+Push-Location (Join-Path $PSScriptRoot '../app')
+dart run tool/unpack.dart $zipPath $staging
+$unpacked = $LASTEXITCODE
+Pop-Location
+if ($unpacked -ne 0) { throw 'The release zip could not be unpacked' }
+$built = @(Get-ChildItem $Release -Recurse -File).Count
+$got = @(Get-ChildItem $staging -Recurse -File).Count
+if ($got -ne $built) { throw "The zip unpacked to $got files, the build has $built" }
 Set-Content (Join-Path $target 'data\marker.txt') 'old'
 Set-Content (Join-Path $staging 'data\marker.txt') 'new'
 

@@ -128,7 +128,7 @@ jobs:
       - name: Update a running Harrbor for real
         shell: pwsh
         timeout-minutes: 5
-        run: ./tests/windows_update_e2e.ps1 -Release app/build/windows/x64/runner/Release
+        run: ./tests/windows_update_e2e.ps1 -Release app/build/windows/x64/runner/Release -Zip harrbor-windows-x64.zip
 
       - uses: actions/upload-artifact@v4
         with:
