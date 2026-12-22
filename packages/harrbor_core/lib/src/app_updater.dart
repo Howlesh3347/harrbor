@@ -184,6 +184,20 @@ class HarrborUpdateController extends ChangeNotifier {
   String? _statusMessage;
   String? _errorMessage;
   DateTime? _lastCheckedAt;
+  final List<String> _log = [];
+
+  /// What the last install did, line by line, with any error in full.
+  List<String> get log => List.unmodifiable(_log);
+
+  static const int _maxLogLines = 400;
+
+  void _addToLog(String text) {
+    final at = DateTime.now().toIso8601String().substring(11, 19);
+    final lines = const LineSplitter().convert(text.trim());
+    for (var i = 0; i < lines.length && _log.length < _maxLogLines; i++) {
+      _log.add(i == 0 ? '$at  ${lines[i]}' : lines[i]);
+    }
+  }
 
   HarrborUpdateStatus get status => _status;
   HarrborAppRelease? get availableRelease => _availableRelease;
@@ -278,10 +292,22 @@ class HarrborUpdateController extends ChangeNotifier {
     }
   }
 
+  /// Offers [release] without asking GitHub, for tests.
+  void offerForTest(HarrborAppRelease release) {
+    _availableRelease = release;
+    _status = HarrborUpdateStatus.available;
+    _statusMessage = 'Version ${release.version} is available.';
+    notifyListeners();
+  }
+
   /// Downloads and launches installation of [availableRelease] using [installer].
-  Future<void> installAvailableUpdate() async {
+  ///
+  /// [using] replaces [installer], for tests.
+  Future<void> installAvailableUpdate({
+    HarrborUpdateInstallCallback? using,
+  }) async {
     final release = _availableRelease;
-    final installFn = installer;
+    final installFn = using ?? installer;
     if (release == null || installFn == null) return;
     if (_status == HarrborUpdateStatus.downloading ||
         _status == HarrborUpdateStatus.installing) {
@@ -291,13 +317,24 @@ class HarrborUpdateController extends ChangeNotifier {
     _status = HarrborUpdateStatus.downloading;
     _progress = null;
     _errorMessage = null;
-    _statusMessage = 'Downloading v${release.version}...';
+    _statusMessage = 'Getting v${release.version} ready...';
+    _log.clear();
+    _addToLog('Updating from v$currentVersion to v${release.version}');
     notifyListeners();
 
+    // A download reports many times a second; the log gets each stage once.
+    String withoutPercent(String stage) =>
+        stage.replaceAll(RegExp(r'\s*\(?\d+%\)?'), '');
+    var lastStage = '';
     try {
       final result = await installFn(release, (progress, stage) {
         _progress = progress;
         _statusMessage = stage;
+        final plain = withoutPercent(stage);
+        if (plain != lastStage) {
+          lastStage = plain;
+          _addToLog(plain);
+        }
         if (stage.toLowerCase().contains('install')) {
           _status = HarrborUpdateStatus.installing;
         } else {
@@ -307,6 +344,7 @@ class HarrborUpdateController extends ChangeNotifier {
       });
 
       _progress = null;
+      _addToLog(result.message);
       if (result.ok) {
         _status = HarrborUpdateStatus.readyToInstall;
         _statusMessage = result.message;
@@ -324,7 +362,9 @@ class HarrborUpdateController extends ChangeNotifier {
     } catch (err) {
       _progress = null;
       _status = HarrborUpdateStatus.error;
-      _errorMessage = 'Update failed: $err';
+      _errorMessage = 'The update could not be installed. '
+          'Try again, or see what happened below.';
+      _addToLog('Failed: $err');
       _statusMessage = null;
       notifyListeners();
     }

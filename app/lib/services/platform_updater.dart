@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -7,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 
+import '../version.dart';
 import 'update_apply.dart';
 
 const MethodChannel _androidUpdaterChannel =
@@ -40,6 +42,7 @@ Future<void> _appendUpdateLog(String message) async {
 /// Reads how the last update went (once), and clears what it left behind.
 /// Returns null when no update ran since the last start.
 Future<UpdateOutcome?> takeLastUpdateOutcome() async {
+  if (Platform.isAndroid) unawaited(_discardInstalledPackage());
   if (!Platform.isWindows) return null;
   final file = _updateResultFile();
   UpdateOutcome? outcome;
@@ -51,11 +54,15 @@ Future<UpdateOutcome?> takeLastUpdateOutcome() async {
       await file.delete();
     }
   } catch (_) {}
-  // The installer step may still be closing, so give it a moment.
+  // The installer step may still be closing, so give it a moment. The
+  // downloaded package stays: if the update did not finish, trying again uses
+  // it. [keepOnlyPackage] removes it once a newer one is wanted.
   Future<void>.delayed(const Duration(seconds: 8), () async {
     final installDir = File(Platform.resolvedExecutable).parent.path;
+    final workDir = '${_harrborBaseDataDir()}\\update';
+    if (outcome?.ok ?? false) await keepOnlyPackage(workDir, null);
     for (final dir in [
-      Directory('${_harrborBaseDataDir()}\\update'),
+      Directory('$workDir\\staging'),
       Directory('$installDir\\$kRollbackFolder'),
     ]) {
       try {
@@ -64,6 +71,23 @@ Future<UpdateOutcome?> takeLastUpdateOutcome() async {
     }
   });
   return outcome;
+}
+
+/// Frees the space of the package this version was installed from.
+Future<void> _discardInstalledPackage() async {
+  try {
+    final dir =
+        await _androidUpdaterChannel.invokeMethod<String>('getUpdateDir');
+    if (dir == null || dir.isEmpty) return;
+    await for (final entry in Directory(dir).list()) {
+      final name = entry.uri.pathSegments.last;
+      if (entry is File && name.contains('v$kHarrborAppVersion-android')) {
+        await entry.delete();
+      }
+    }
+  } catch (_) {
+    // Android clears this folder itself when space runs low.
+  }
 }
 
 /// Checks a download against the SHA256SUMS.txt published with the release.
@@ -77,29 +101,111 @@ bool matchesChecksum(String sums, String fileName, String actualSha256) {
   return false;
 }
 
-Future<void> _verifyDownload(
-  HarrborAppRelease release,
-  String assetUrl,
-  File file,
-  String workDir,
-) async {
-  final sumsUrl = release.checksumsUrl;
-  if (sumsUrl == null) return;
-  final sums = await HarrborUpdateController.downloadFile(
-    url: sumsUrl,
-    destinationPath: '$workDir${Platform.pathSeparator}SHA256SUMS.txt',
-  );
-  final path = file.path;
-  final digest = await Isolate.run(
-    () async => (await sha256.bind(File(path).openRead()).first).toString(),
-  );
-  final name = Uri.decodeComponent(Uri.parse(assetUrl).pathSegments.last);
-  if (!matchesChecksum(await sums.readAsString(), name, digest)) {
-    await file.delete();
-    throw const FormatException(
-      'the download does not match its published checksum, so it was discarded',
+// Background work lives in functions of its own. A closure written inside the
+// install function would also carry that function's callbacks, and with them the
+// whole window, which cannot be sent to another isolate.
+Future<String> _sha256Of(String path) => Isolate.run(
+      () async => (await sha256.bind(File(path).openRead()).first).toString(),
     );
+
+Future<void> _unpack(String zipPath, String targetDir) =>
+    Isolate.run(() => extractFileToDisk(zipPath, targetDir));
+
+/// Deletes downloaded packages in [dir] except [fileName].
+Future<void> keepOnlyPackage(String dir, String? fileName) async {
+  final folder = Directory(dir);
+  if (!await folder.exists()) return;
+  await for (final entry in folder.list()) {
+    if (entry is! File) continue;
+    final name = entry.uri.pathSegments.last;
+    final package = name.endsWith('.zip') ||
+        name.endsWith('.apk') ||
+        name.endsWith('.part');
+    if (!package || name == fileName) continue;
+    try {
+      await entry.delete();
+    } on FileSystemException {
+      // Still in use; removed next time.
+    }
   }
+}
+
+/// Returns the package for [release], downloading it only when a good copy is
+/// not already in [dir].
+///
+/// A kept copy counts as good when it matches the checksum published with the
+/// release. Without a checksum it is downloaded again.
+Future<File> fetchPackage(
+  HarrborAppRelease release, {
+  required String url,
+  required String dir,
+  required void Function(double? progress, String stage) onProgress,
+}) async {
+  await Directory(dir).create(recursive: true);
+  final name = Uri.decodeComponent(Uri.parse(url).pathSegments.last);
+  final file = File('$dir${Platform.pathSeparator}$name');
+  await keepOnlyPackage(dir, name);
+
+  String? sums;
+  final sumsUrl = release.checksumsUrl;
+  if (sumsUrl != null) {
+    final sumsFile = await HarrborUpdateController.downloadFile(
+      url: sumsUrl,
+      destinationPath: '$dir${Platform.pathSeparator}SHA256SUMS.txt',
+    );
+    sums = await sumsFile.readAsString();
+  }
+
+  if (sums != null && await file.exists()) {
+    onProgress(null, 'Checking the copy already downloaded...');
+    if (matchesChecksum(sums, name, await _sha256Of(file.path))) {
+      onProgress(null, 'Already downloaded, using that copy');
+      return file;
+    }
+  }
+
+  onProgress(0, 'Downloading v${release.version}');
+  await HarrborUpdateController.downloadFile(
+    url: url,
+    destinationPath: file.path,
+    onProgress: (p) => onProgress(
+      p,
+      'Downloading v${release.version}'
+      '${p == null ? '' : ' ${(p * 100).round()}%'}',
+    ),
+  );
+  if (sums != null) {
+    onProgress(null, 'Checking the download...');
+    if (!matchesChecksum(sums, name, await _sha256Of(file.path))) {
+      await file.delete();
+      throw const FormatException(
+        'the download does not match its published checksum, so it was discarded',
+      );
+    }
+  }
+  return file;
+}
+
+/// Gets [release] and unpacks it into the returned folder, ready to install.
+Future<Directory> stageWindowsUpdate(
+  HarrborAppRelease release, {
+  required String url,
+  required String workDir,
+  required void Function(double? progress, String stage) onProgress,
+}) async {
+  final zip = await fetchPackage(
+    release,
+    url: url,
+    dir: workDir,
+    onProgress: onProgress,
+  );
+  // Unpacked inside the app: starting tar, cmd or PowerShell would each open a
+  // console window.
+  onProgress(null, 'Unpacking v${release.version}...');
+  final staging = Directory('$workDir${Platform.pathSeparator}staging');
+  if (await staging.exists()) await staging.delete(recursive: true);
+  await _unpack(zip.path, staging.path);
+  return staging;
 }
 
 /// Downloads and launches an in-place update on Windows or Android.
@@ -108,7 +214,12 @@ Future<HarrborUpdateInstallResult> installHarrborUpdate(
   void Function(double? progress, String stage) onProgress,
 ) async {
   if (Platform.isWindows) {
-    return _installWindowsUpdate(release, onProgress);
+    try {
+      return await _installWindowsUpdate(release, onProgress);
+    } catch (err) {
+      await _appendUpdateLog('Failed: $err');
+      rethrow;
+    }
   }
   if (Platform.isAndroid) {
     return _installAndroidUpdate(release, onProgress);
@@ -141,8 +252,6 @@ Future<HarrborUpdateInstallResult> _installWindowsUpdate(
   }
 
   final workDir = '${_harrborBaseDataDir()}\\update';
-  final stagingDir = '$workDir\\staging';
-  final zipPath = '$workDir\\harrbor-windows-x64.zip';
   final installDir = File(executablePath).parent.path;
 
   // Find out now, not after closing, whether this folder can be changed.
@@ -158,27 +267,14 @@ Future<HarrborUpdateInstallResult> _installWindowsUpdate(
     );
   }
 
-  final work = Directory(workDir);
-  if (await work.exists()) await work.delete(recursive: true);
-  await work.create(recursive: true);
   await _appendUpdateLog('Starting update to v${release.version} in $installDir');
-
-  onProgress(0.0, 'Downloading v${release.version}...');
-  final zip = await HarrborUpdateController.downloadFile(
+  final staging = await stageWindowsUpdate(
+    release,
     url: url,
-    destinationPath: zipPath,
-    onProgress: (p) {
-      final pct = p == null ? '' : ' ${(p * 100).round()}%';
-      onProgress(p, 'Downloading v${release.version}$pct');
-    },
+    workDir: workDir,
+    onProgress: onProgress,
   );
-  onProgress(null, 'Checking the download...');
-  await _verifyDownload(release, url, zip, workDir);
-
-  // Unpacked inside the app: starting tar, cmd or PowerShell would each open a
-  // console window.
-  onProgress(null, 'Unpacking v${release.version}...');
-  await Isolate.run(() => extractFileToDisk(zipPath, stagingDir));
+  final stagingDir = staging.path;
   final stagedExe = File('$stagingDir\\Harrbor.exe');
   if (!await stagedExe.exists()) {
     await _appendUpdateLog('Harrbor.exe missing after unpacking.');
@@ -232,19 +328,13 @@ Future<HarrborUpdateInstallResult> _installAndroidUpdate(
     );
   }
 
-  final apkPath = '$updateDir/harrbor-update.apk';
-  onProgress(0.0, 'Downloading v${release.version} for Android...');
-  await HarrborUpdateController.downloadFile(
+  final apk = await fetchPackage(
+    release,
     url: url,
-    destinationPath: apkPath,
-    onProgress: (p) {
-      final pct = p == null ? '' : ' (${(p * 100).round()}%)';
-      onProgress(p, 'Downloading v${release.version}$pct...');
-    },
+    dir: updateDir,
+    onProgress: onProgress,
   );
-
-  onProgress(null, 'Checking the download...');
-  await _verifyDownload(release, url, File(apkPath), updateDir);
+  final apkPath = apk.path;
 
   onProgress(null, 'Opening Android installer...');
   final outcome = await _androidUpdaterChannel.invokeMethod<String>(
@@ -257,7 +347,7 @@ Future<HarrborUpdateInstallResult> _installAndroidUpdate(
       ok: false,
       requiresRetry: true,
       message:
-          'Allow "Install unknown apps" for Harrbor in Android Settings, then tap Download & install again.',
+          'Allow "Install unknown apps" for Harrbor in Android Settings, then press Update again. The download is kept.',
     );
   }
   return HarrborUpdateInstallResult(

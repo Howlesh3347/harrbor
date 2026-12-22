@@ -85,6 +85,44 @@ class HarrborWallpaperItem {
   }
 }
 
+/// Pictures you grouped under a name of your own.
+@immutable
+class WallpaperCollection {
+  const WallpaperCollection({
+    required this.id,
+    required this.name,
+    this.items = const [],
+  });
+
+  final String id;
+  final String name;
+
+  /// Ids of the wallpapers in it.
+  final List<String> items;
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'items': items};
+
+  static List<WallpaperCollection> listFrom(String json) {
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is! List) return const [];
+      return [
+        for (final c in decoded.whereType<Map>())
+          if (c['id'] is String && (c['id'] as String).isNotEmpty)
+            WallpaperCollection(
+              id: c['id'] as String,
+              name: '${c['name'] ?? 'Collection'}',
+              items: c['items'] is List
+                  ? [for (final i in c['items'] as List) '$i']
+                  : const [],
+            ),
+      ];
+    } on FormatException {
+      return const [];
+    }
+  }
+}
+
 /// Keeps your wallpapers on this device and decides which one shows.
 ///
 /// The choice depends only on the full list and the clock, never on how many
@@ -133,10 +171,18 @@ class WallpaperManager extends ChangeNotifier {
   T _setting<T>(String key, T fallback) =>
       settings.resolve<T>(key, device: deviceKind, fallback: fallback);
 
-  String get activeGroup => _setting(
-        HarrborSettingKeys.wallpaperGroup,
-        HarrborSettingKeys.defaultWallpaperGroup,
-      );
+  List<WallpaperCollection> get collections => WallpaperCollection.listFrom(
+      _setting(HarrborSettingKeys.wallpaperCollections, '[]'));
+
+  /// The collection in use, or null for all pictures.
+  WallpaperCollection? get activeCollection {
+    final id = _setting(HarrborSettingKeys.wallpaperCollection, '');
+    if (id.isEmpty) return null;
+    for (final c in collections) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
 
   int get rotationMinutes => _setting(
         HarrborSettingKeys.wallpaperRotationMinutes,
@@ -145,11 +191,12 @@ class WallpaperManager extends ChangeNotifier {
 
   String get _chosenId => _setting(HarrborSettingKeys.wallpaperCurrent, '');
 
-  /// Pictures in the chosen collection, downloaded or not.
-  List<HarrborWallpaperItem> get collection {
-    final group = activeGroup;
-    if (group == 'all') return _items;
-    final some = _items.where((i) => i.group == group).toList(growable: false);
+  /// Pictures that take turns, downloaded or not. A collection with nothing
+  /// ticked yet uses all of them, so the screen is never empty.
+  List<HarrborWallpaperItem> get inRotation {
+    final ids = activeCollection?.items.toSet();
+    if (ids == null) return _items;
+    final some = _items.where((i) => ids.contains(i.id)).toList(growable: false);
     return some.isEmpty ? _items : some;
   }
 
@@ -167,7 +214,7 @@ class WallpaperManager extends ChangeNotifier {
 
   /// The wallpaper that should be showing, downloaded or not.
   HarrborWallpaperItem? get _wanted {
-    final list = collection;
+    final list = inRotation;
     if (list.isEmpty) return null;
     HarrborWallpaperItem? byId(String id) {
       for (final item in _items) {
@@ -193,7 +240,7 @@ class WallpaperManager extends ChangeNotifier {
     if (wanted?.localFile != null) {
       next = wanted;
     } else if (next == null) {
-      for (final item in [...collection, ..._items]) {
+      for (final item in [...inRotation, ..._items]) {
         if (item.localFile != null) {
           next = item;
           break;
@@ -214,7 +261,8 @@ class WallpaperManager extends ChangeNotifier {
   }
 
   String _relevantSettings() =>
-      '$activeGroup|$rotationMinutes|$_chosenId|${_setting(HarrborSettingKeys.wallpaperFrames, '')}';
+      '${_setting(HarrborSettingKeys.wallpaperCollection, '')}|'
+      '${_setting(HarrborSettingKeys.wallpaperCollections, '')}|$rotationMinutes|$_chosenId|${_setting(HarrborSettingKeys.wallpaperFrames, '')}';
 
   void _onSettingsChanged() {
     final now = _relevantSettings();
@@ -225,7 +273,7 @@ class WallpaperManager extends ChangeNotifier {
     _startTimer();
     _settle();
     _notify();
-    if (_wanted != null && _wanted!.localFile == null) {
+    if (inRotation.any((i) => i.localFile == null)) {
       unawaited(syncFromServer());
     }
   }
@@ -299,8 +347,22 @@ class WallpaperManager extends ChangeNotifier {
     await part.rename(file.path);
   }
 
+  /// Downloads [item] now if this device does not have it, and returns it.
+  Future<HarrborWallpaperItem?> ensureLocal(HarrborWallpaperItem item) async {
+    if (item.localFile != null) return item;
+    final dir = await _resolveDir();
+    if (dir == null || connection.client == null) return null;
+    final path = _pathFor(dir, item.id);
+    if (!await _download(item.remoteUrl, path)) return null;
+    final got = item.withLocalPath(path);
+    _items = [for (final i in _items) i.id == item.id ? got : i];
+    await _saveManifest(dir);
+    _notify();
+    return got;
+  }
+
   /// Reads the list from the server, then downloads what this device needs:
-  /// the wanted picture first, then the rest of the chosen collection.
+  /// the wanted picture first, then the others that take turns.
   Future<void> syncFromServer() async {
     if (connection.client == null || _disposed) return;
     if (_syncing) {
@@ -323,7 +385,16 @@ class WallpaperManager extends ChangeNotifier {
           saved.isNotEmpty ? saved : (await File(path).exists() ? path : ''),
         ));
       }
+      final before = known.keys.toSet();
       _items = next;
+      _adoptOldGroup();
+      if (_addNewToCollection && before.isNotEmpty) {
+        _addNewToCollection = false;
+        _tick([
+          for (final i in next)
+            if (!before.contains(i.id)) i.id,
+        ], true);
+      }
       _settle();
       await _saveManifest(dir);
       _notify();
@@ -333,7 +404,7 @@ class WallpaperManager extends ChangeNotifier {
         final wanted = _wanted;
         final missing = [
           if (wanted != null) wanted,
-          ...collection,
+          ...inRotation,
         ].where((i) => i.localFile == null && !failed.contains(i.id));
         if (missing.isEmpty) break;
         final item = missing.first;
@@ -445,6 +516,85 @@ class WallpaperManager extends ChangeNotifier {
     }
   }
 
+  // --- Collections ---
+
+  /// Set after an upload: the new pictures join the collection in use.
+  bool _addNewToCollection = false;
+
+  void _saveCollections(List<WallpaperCollection> all) =>
+      settings.setShared<String>(
+        HarrborSettingKeys.wallpaperCollections,
+        jsonEncode([for (final c in all) c.toJson()]),
+      );
+
+  void _replace(WallpaperCollection next) => _saveCollections([
+        for (final c in collections) c.id == next.id ? next : c,
+      ]);
+
+  /// 0.9.0 had two fixed groups. Whichever was chosen becomes a collection you
+  /// can rename and change.
+  void _adoptOldGroup() {
+    final group = _setting(HarrborSettingKeys.oldWallpaperGroup, '');
+    if (group.isEmpty) return;
+    final members = [
+      for (final i in _items)
+        if (i.group == group) i.id,
+    ];
+    settings.batch(() {
+      if (collections.isEmpty && members.isNotEmpty) {
+        _saveCollections([
+          WallpaperCollection(
+              id: 'first', name: 'My collection', items: members),
+        ]);
+        useCollection('first');
+      }
+      settings.removeShared(HarrborSettingKeys.oldWallpaperGroup);
+    });
+  }
+
+  /// Uses the collection with [id]; an empty id uses all pictures.
+  void useCollection(String id) {
+    _held = null;
+    settings.setShared<String>(HarrborSettingKeys.wallpaperCollection, id);
+  }
+
+  /// Adds an empty collection and uses it.
+  void createCollection(String name) {
+    final id = _clock().microsecondsSinceEpoch.toRadixString(36);
+    settings.batch(() {
+      _saveCollections(
+          [...collections, WallpaperCollection(id: id, name: name)]);
+      useCollection(id);
+    });
+  }
+
+  void renameCollection(WallpaperCollection c, String name) => _replace(
+      WallpaperCollection(id: c.id, name: name, items: c.items));
+
+  /// Removes the collection only; its pictures stay.
+  void deleteCollection(WallpaperCollection c) => settings.batch(() {
+        _saveCollections([
+          for (final other in collections)
+            if (other.id != c.id) other,
+        ]);
+        useCollection('');
+      });
+
+  void _tick(Iterable<String> ids, bool on) {
+    final c = activeCollection;
+    if (c == null || ids.isEmpty) return;
+    final changed = ids.toSet();
+    _replace(WallpaperCollection(id: c.id, name: c.name, items: [
+      for (final i in c.items)
+        if (!changed.contains(i)) i,
+      if (on) ...changed,
+    ]));
+  }
+
+  /// Adds [item] to the collection in use, or takes it out.
+  void setInCollection(HarrborWallpaperItem item, bool on) =>
+      _tick([item.id], on);
+
   /// Uses one picture and stops rotating.
   void selectWallpaper(String id) {
     _held = null;
@@ -477,7 +627,7 @@ class WallpaperManager extends ChangeNotifier {
           HarrborSettingKeys.defaultWallpaperRotationMinutes);
 
   void nextWallpaper() {
-    final list = collection.where((i) => i.localFile != null).toList();
+    final list = inRotation.where((i) => i.localFile != null).toList();
     if (list.length < 2) return;
     final at = list.indexWhere((i) => i.id == _shown?.id);
     final next = list[(at + 1) % list.length];
@@ -546,12 +696,15 @@ class WallpaperManager extends ChangeNotifier {
     } finally {
       _busyUploading = false;
       _notify();
-      if (added > 0) unawaited(syncFromServer());
+      if (added > 0) {
+        _addNewToCollection = activeCollection != null;
+        unawaited(syncFromServer());
+      }
     }
     return added;
   }
 
-  /// Moves one of your pictures to Trash, where it stays for 30 days.
+  /// Moves a picture to Trash, where it stays for 30 days.
   Future<void> remove(HarrborWallpaperItem item) async {
     final client = connection.client;
     if (client == null) throw const HttpException('Sign in to remove wallpapers.');
@@ -561,6 +714,15 @@ class WallpaperManager extends ChangeNotifier {
         if (i.id != item.id) i,
     ];
     if (_shown?.id == item.id) _shown = null;
+    if (collections.any((c) => c.items.contains(item.id))) {
+      _saveCollections([
+        for (final c in collections)
+          WallpaperCollection(id: c.id, name: c.name, items: [
+            for (final i in c.items)
+              if (i != item.id) i,
+          ]),
+      ]);
+    }
     _settle();
     _notify();
     unawaited(syncFromServer());

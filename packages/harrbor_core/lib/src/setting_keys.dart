@@ -69,7 +69,14 @@ class HarrborSettingKeys {
   static const String wallpaperRotationEvery = 'look.wallpaper_rotation_every';
   static const String wallpaperFrames = 'look.wallpaper_frames';
   static const String wallpaperRotationMinutes = 'look.wallpaper_rotation_minutes';
-  static const String wallpaperGroup = 'look.wallpaper_group';
+  /// Your collections: `[{id, name, items: [wallpaper id]}]`.
+  static const String wallpaperCollections = 'look.wallpaper_collections';
+
+  /// Id of the collection in use; empty means all pictures.
+  static const String wallpaperCollection = 'look.wallpaper_collection';
+
+  /// Read once to turn the fixed groups of 0.9.0 into a collection.
+  static const String oldWallpaperGroup = 'look.wallpaper_group';
   static const String updateCheckMinutes = 'updates.check_minutes';
   static const String updateTestBuilds = 'updates.test_builds';
   static const String syncServerUrl = 'sync.server_url';
@@ -89,7 +96,6 @@ class HarrborSettingKeys {
   static const double defaultGlassBlur = 20.0;
   static const String defaultHiddenItems = '[]';
   static const int defaultWallpaperRotationMinutes = 30;
-  static const String defaultWallpaperGroup = 'yours';
   static const int defaultUpdateCheckMinutes = 360;
   static const bool defaultUpdateTestBuilds = false;
   static const String defaultSyncServerUrl = 'https://api.harrbor.com';

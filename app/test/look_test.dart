@@ -25,6 +25,28 @@ Future<HarrborRuntime> _hub(
   return runtime;
 }
 
+/// Drags the knob of [slider], as a finger has to.
+Future<void> _dragKnob(WidgetTester tester, Finder slider, Offset by) async {
+  final box = tester.getRect(slider);
+  final w = tester.widget<Slider>(slider);
+  final share = (w.value - w.min) / (w.max - w.min);
+  final knob = Offset(box.left + 8 + (box.width - 16) * share, box.center.dy);
+  await tester.dragFrom(knob, by);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openHomePage(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('dock_dial_trigger')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('half_dial__settings')));
+  await tester.pumpAndSettle();
+  final row = find.byKey(const ValueKey('open_home'));
+  await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).last);
+  await tester.pumpAndSettle();
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group('back button', () {
     testWidgets('closes submenu, window and dial before leaving the app',
@@ -85,8 +107,7 @@ void main() {
         of: find.byKey(const ValueKey('slider_hub.dock_scale')),
         matching: find.byType(Slider),
       );
-      await tester.drag(slider, const Offset(400, 0));
-      await tester.pumpAndSettle();
+      await _dragKnob(tester, slider, const Offset(400, 0));
       expect(
         tester.getSize(find.byKey(const ValueKey('dock_dial_trigger'))).width,
         greaterThan(before.width),
@@ -98,6 +119,81 @@ void main() {
       await tester.tap(find.byTooltip('Reset'));
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byKey(const ValueKey('dock_dial_trigger'))), before);
+    });
+
+    testWidgets('touching a slider while scrolling past changes nothing',
+        (tester) async {
+      final runtime = await _hub(tester);
+      await tester.longPress(find.byKey(const ValueKey('dock_dial_trigger')));
+      await tester.pumpAndSettle();
+      final slider = find.descendant(
+        of: find.byKey(const ValueKey('slider_hub.dock_x')),
+        matching: find.byType(Slider),
+      );
+      await tester.ensureVisible(slider);
+      await tester.pumpAndSettle();
+      final box = tester.getRect(slider);
+      final touch = Offset(box.left + box.width * 0.8, box.center.dy);
+      // A finger that rests a moment, then scrolls, and a plain tap.
+      final finger = await tester.startGesture(touch);
+      await tester.pump(const Duration(milliseconds: 300));
+      await finger.moveBy(const Offset(0, -40));
+      await finger.up();
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getRect(slider).centerRight - const Offset(30, 0));
+      await tester.pumpAndSettle();
+      expect(HomeLook.of(runtime.settings, DeviceKind.android)(LookSliders.dockSide), 0);
+    });
+
+    testWidgets('the Home screen page previews live and shows controls of what you hold',
+        (tester) async {
+      for (final (size, device) in const [
+        (Size(390, 844), DeviceKind.android),
+        (Size(1440, 900), DeviceKind.desktop),
+      ]) {
+        final runtime = await _hub(tester, size: size, device: device);
+        await _openHomePage(tester);
+        final preview = find.byKey(const ValueKey('home_preview'));
+        Finder inPreview(Finder f) => find.descendant(of: preview, matching: f);
+        final dock = inPreview(find.byKey(const ValueKey('dock_dial_trigger')));
+
+        await tester.longPress(dock);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('look_panel_dock')), findsOneWidget);
+        final before = tester.getRect(dock);
+        final slider = find.descendant(
+          of: find.byKey(const ValueKey('slider_hub.dock_scale')),
+          matching: find.byType(Slider),
+        );
+        await _dragKnob(tester, slider, const Offset(400, 0));
+        expect(tester.getRect(dock).width, greaterThan(before.width));
+        expect(
+          tester.getRect(preview).bottom,
+          lessThan(tester.getRect(slider).top),
+          reason: 'the preview stays in view above the sliders',
+        );
+        await tester.tap(find.byKey(const ValueKey('reset_element')));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(dock), before);
+
+        for (final part in ['logo', 'greeting', 'dial', 'wallpaper']) {
+          final chip = find.byKey(ValueKey('part_$part'));
+          await tester.ensureVisible(chip);
+          await tester.tap(chip);
+          await tester.pumpAndSettle();
+          expect(find.byKey(ValueKey('look_panel_$part')), findsOneWidget);
+        }
+        // Dock parts disappear with the Menu style; the page must follow.
+        await tester.ensureVisible(find.byKey(const ValueKey('part_dial')));
+        await tester.tap(find.byKey(const ValueKey('part_dial')));
+        await tester.pumpAndSettle();
+        LookEditor(settings: runtime.settings, device: device)
+            .write(HarrborSettingKeys.hubLauncherLayout, 'grid');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('look_panel_greeting')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('right-clicking the logo changes it everywhere', (tester) async {

@@ -25,6 +25,71 @@ class WallpaperPage extends StatelessWidget {
   final ValueChanged<HarrborWallpaperItem> onAdjust;
   final bool beside;
 
+  Future<void> _adjust(HarrborWallpaperItem item) async {
+    final ready = await runtime.wallpapers.ensureLocal(item);
+    if (ready != null) return onAdjust(ready);
+    runtime.notifications.show(
+      title: 'Could not open ${item.name}',
+      message: 'The picture is not on this device yet. Check the connection.',
+      icon: Icons.error_outline,
+    );
+  }
+
+  Future<void> _nameCollection(
+    BuildContext context, [
+    WallpaperCollection? existing,
+  ]) async {
+    final field = TextEditingController(text: existing?.name ?? '');
+    final navigator = Navigator.of(context);
+    final saved = await showHarrborDialog<bool>(
+      context: context,
+      title: existing == null ? 'New collection' : 'Rename collection',
+      content: HarrborField(
+        key: const ValueKey('collection_name'),
+        controller: field,
+        label: 'Name',
+        hint: 'Night cats',
+        autofocus: true,
+        onSubmitted: (_) => navigator.pop(true),
+      ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Save',
+          result: true,
+          variant: HarrborButtonVariant.primary,
+        ),
+      ],
+    );
+    final name = field.text.trim();
+    if (saved != true || name.isEmpty) return;
+    if (existing == null) {
+      runtime.wallpapers.createCollection(name);
+    } else {
+      runtime.wallpapers.renameCollection(existing, name);
+    }
+  }
+
+  Future<void> _deleteCollection(
+    BuildContext context,
+    WallpaperCollection c,
+  ) async {
+    final sure = await showHarrborDialog<bool>(
+      context: context,
+      title: 'Delete the collection ${c.name}?',
+      message: 'Your pictures stay.',
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Delete',
+          result: true,
+          variant: HarrborButtonVariant.destructive,
+        ),
+      ],
+    );
+    if (sure == true) runtime.wallpapers.deleteCollection(c);
+  }
+
   Future<void> _upload() async {
     final picked = await FilePicker.pickFiles(
       dialogTitle: 'Add wallpapers',
@@ -85,15 +150,19 @@ class WallpaperPage extends StatelessWidget {
       builder: (context, _) => LayoutBuilder(
         builder: (context, box) {
           final columns = box.maxWidth >= 560 ? 3 : 2;
+          final active = wp.activeCollection;
+          final ticked = active?.items.toSet();
           final tiles = <Widget>[
-            for (final item in wp.collection)
+            for (final item in wp.items)
               _GalleryTile(
                 key: ValueKey('wallpaper_${item.id}'),
                 manager: wp,
                 item: item,
                 onUse: () => wp.selectWallpaper(item.id),
-                onAdjust: item.localFile == null ? null : () => onAdjust(item),
-                onDelete: item.group == 'yours' && item.paths.isNotEmpty
+                onAdjust: () => _adjust(item),
+                ticked: ticked?.contains(item.id),
+                onTicked: (on) => wp.setInCollection(item, on),
+                onDelete: item.paths.isNotEmpty
                     ? () => _remove(context, item)
                     : null,
               ),
@@ -139,21 +208,16 @@ class WallpaperPage extends StatelessWidget {
                       ],
                     ),
                   ),
-                  HarrborSettingsRow(
-                    icon: Icons.collections_outlined,
-                    title: 'Collection',
-                    subtitle: 'Pictures to show below and to rotate through.',
-                    trailing: HarrborSegmented<String>(
-                      options: const [
-                        HarrborOption(value: 'yours', label: 'Yours'),
-                        HarrborOption(value: 'umbrel', label: 'Umbrel'),
-                        HarrborOption(value: 'all', label: 'All'),
-                      ],
-                      value: wp.activeGroup,
-                      onChanged: (v) => runtime.settings.setShared<String>(
-                        HarrborSettingKeys.wallpaperGroup,
-                        v,
-                      ),
+                  SettingsBlock(
+                    child: _CollectionPicker(
+                      manager: wp,
+                      onNew: () => _nameCollection(context),
+                      onRename: active == null
+                          ? null
+                          : () => _nameCollection(context, active),
+                      onDelete: active == null
+                          ? null
+                          : () => _deleteCollection(context, active),
                     ),
                   ),
                 ],
@@ -213,8 +277,13 @@ class _GalleryTile extends StatelessWidget {
     required this.onUse,
     required this.onAdjust,
     required this.onDelete,
+    required this.ticked,
+    required this.onTicked,
   });
 
+  /// Whether the picture is in the collection; null shows no box.
+  final bool? ticked;
+  final ValueChanged<bool> onTicked;
   final WallpaperManager manager;
   final HarrborWallpaperItem item;
   final VoidCallback onUse;
@@ -255,6 +324,16 @@ class _GalleryTile extends StatelessWidget {
                     children: [
                       ColoredBox(color: t.groupFill),
                       WallpaperThumb(manager: manager, item: item),
+                      if (ticked != null)
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: _TickBox(
+                            key: ValueKey('tick_${item.id}'),
+                            label: item.name,
+                            value: ticked!,
+                            onChanged: onTicked,
+                          ),
+                        ),
                       if (showing)
                         Positioned(
                           left: 8,
@@ -316,6 +395,151 @@ class _GalleryTile extends StatelessWidget {
 
 /// Small preview: from this device when the picture is here, otherwise the
 /// server's preview, so the gallery is complete without downloading it all.
+/// Every collection as a chip, with what you can do to the one in use.
+class _CollectionPicker extends StatelessWidget {
+  const _CollectionPicker({
+    required this.manager,
+    required this.onNew,
+    required this.onRename,
+    required this.onDelete,
+  });
+
+  final WallpaperManager manager;
+  final VoidCallback onNew;
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    final active = manager.activeCollection;
+    Widget chip(String id, String name) {
+      final on = (active?.id ?? '') == id;
+      return HarrborButton(
+        key: ValueKey('collection_$id'),
+        label: name,
+        compact: true,
+        icon: on ? Icons.check_rounded : null,
+        variant:
+            on ? HarrborButtonVariant.primary : HarrborButtonVariant.secondary,
+        onPressed: () => manager.useCollection(id),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Collection',
+          style: TextStyle(
+            color: t.textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          active == null
+              ? 'All pictures take turns. Make a collection to use only some.'
+              : active.items.isEmpty
+                  ? 'Tick the pictures below that belong to ${active.name}.'
+                  : '${active.items.length} of ${manager.items.length} pictures '
+                      'are ticked for ${active.name}.',
+          style: TextStyle(color: t.textMuted, fontSize: 12.5, height: 1.35),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            chip('', 'All pictures'),
+            for (final c in manager.collections) chip(c.id, c.name),
+            HarrborButton(
+              key: const ValueKey('collection_new'),
+              label: 'New collection',
+              icon: Icons.add_rounded,
+              compact: true,
+              variant: HarrborButtonVariant.ghost,
+              onPressed: onNew,
+            ),
+          ],
+        ),
+        if (active != null) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              HarrborButton(
+                key: const ValueKey('collection_rename'),
+                label: 'Rename',
+                icon: Icons.edit_outlined,
+                compact: true,
+                variant: HarrborButtonVariant.ghost,
+                onPressed: onRename,
+              ),
+              HarrborButton(
+                key: const ValueKey('collection_delete'),
+                label: 'Delete collection',
+                icon: Icons.delete_outline_rounded,
+                compact: true,
+                variant: HarrborButtonVariant.ghost,
+                onPressed: onDelete,
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A checkbox that stays readable on any picture.
+class _TickBox extends StatelessWidget {
+  const _TickBox({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    return Semantics(
+      checked: value,
+      label: 'In this collection: $label',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onChanged(!value),
+        child: Padding(
+          // A finger-sized target around a small box.
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 12),
+          child: Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: value ? t.accent : t.menuFill,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: value ? t.accent : t.textSecondary,
+                width: 1.5,
+              ),
+            ),
+            child: value
+                ? Icon(Icons.check_rounded, size: 18, color: t.textPrimary)
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class WallpaperThumb extends StatelessWidget {
   const WallpaperThumb({super.key, required this.manager, required this.item});
 

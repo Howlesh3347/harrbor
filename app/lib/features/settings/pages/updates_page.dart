@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,7 +34,6 @@ class UpdatesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
     final updater = runtime.updater;
     final settings = runtime.settings;
     return ListenableBuilder(
@@ -77,7 +79,9 @@ class UpdatesPage extends StatelessWidget {
                       if (updater.hasUpdate)
                         HarrborButton(
                           key: const ValueKey('install_app_update'),
-                          label: 'Update to v${updater.availableRelease!.version}',
+                          label: updater.status == HarrborUpdateStatus.error
+                              ? 'Try again'
+                              : 'Update to v${updater.availableRelease!.version}',
                           variant: HarrborButtonVariant.primary,
                           onPressed: busy
                               ? null
@@ -90,16 +94,22 @@ class UpdatesPage extends StatelessWidget {
                   SettingsBlock(
                     child: LinearProgressIndicator(value: updater.progress),
                   ),
-                if (updater.hasUpdate && notes.isNotEmpty)
+                if (updater.log.isNotEmpty)
                   SettingsBlock(
-                    child: Text(
-                      notes,
-                      style: TextStyle(
-                        color: t.textMuted,
-                        fontSize: 12.5,
-                        height: 1.45,
+                    child: _TextWindow(
+                      key: const ValueKey('update_log'),
+                      title: 'Update log',
+                      text: updater.log.join('\n'),
+                      onCopied: () => runtime.notifications.show(
+                        title: 'Update log copied',
+                        message: 'Paste it anywhere.',
+                        icon: Icons.copy_rounded,
                       ),
                     ),
+                  ),
+                if (updater.hasUpdate && notes.isNotEmpty)
+                  SettingsBlock(
+                    child: _TextWindow(title: 'What is new', text: notes),
                   ),
               ],
             ),
@@ -149,6 +159,60 @@ class UpdatesPage extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// Long text in a window of its own that scrolls after a click, so the page
+/// keeps its length.
+class _TextWindow extends StatelessWidget {
+  const _TextWindow({
+    super.key,
+    required this.title,
+    required this.text,
+    this.onCopied,
+  });
+
+  final String title;
+  final String text;
+
+  /// Shows a Copy button when set.
+  final VoidCallback? onCopied;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    final lines = const LineSplitter().convert(text);
+    final copied = onCopied;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HarrborTextAndControl(
+          text: Text(
+            title,
+            style: TextStyle(color: t.textSecondary, fontSize: 13),
+          ),
+          control: copied == null
+              ? const SizedBox.shrink()
+              : HarrborButton(
+                  label: 'Copy',
+                  compact: true,
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: text));
+                    copied();
+                  },
+                ),
+        ),
+        const SizedBox(height: 8),
+        HarrborLogPanel(
+          maxHeight: 180,
+          itemCount: lines.length,
+          itemBuilder: (_, i) => Text(
+            lines[i],
+            style: TextStyle(color: t.textMuted, fontSize: 12.5, height: 1.4),
+          ),
+        ),
+      ],
     );
   }
 }

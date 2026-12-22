@@ -1,11 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../bootstrap.dart';
 import '../hub/hub_screen.dart';
+import '../look/home_preview.dart';
 import '../look/look_editor.dart';
 import '../look/look_panel.dart';
 import '../settings/pages/themes_page.dart';
@@ -35,7 +34,6 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
 
   /// Null shows the themes.
   HubTarget? _target;
-  bool _dialOpen = false;
   final List<Map<String, Object?>> _undo = [];
   final List<Map<String, Object?>> _redo = [];
 
@@ -62,13 +60,7 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
     setState(() {});
   }
 
-  void _select(HubTarget? target) => setState(() {
-        _target = target;
-        _dialOpen = target != null &&
-            (target.element == HomeElement.dial ||
-                (target.itemId != null &&
-                    _editor.look.layout == HubLauncherLayout.dial));
-      });
+  void _select(HubTarget? target) => setState(() => _target = target);
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +86,14 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                 final wide = box.maxWidth >= 900;
                 final canvas = Padding(
                   padding: EdgeInsets.all(wide ? 24 : 12),
-                  child: _canvas(t),
+                  child: Center(
+                    child: HomePreview(
+                      runtime: widget.runtime,
+                      editor: _editor,
+                      target: _target,
+                      onSelect: _select,
+                    ),
+                  ),
                 );
                 final side = _side(t);
                 return Column(
@@ -217,80 +216,13 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
     );
   }
 
-  List<HubItem> get _items => hubItems(
-        modules: widget.runtime.registry.enabledModulesFor(_device),
-        apps: widget.runtime.installedApps.dialApps,
-        look: _editor.look,
-      );
-
-  Widget _canvas(HarrborThemeTokens t) {
-    final phone = _device == DeviceKind.android;
-    final here = MediaQuery.sizeOf(context);
-    // This device's own shape when editing it, so the preview is exact.
-    final screen = _device == widget.initialDevice &&
-            (here.width < here.height) == phone
-        ? here
-        : (phone ? const Size(390, 844) : const Size(1440, 900));
-    final wp = widget.runtime.wallpapers;
-    final radius = BorderRadius.circular(phone ? 44 : 28);
-    return Center(
-      child: FittedBox(
-        child: Container(
-          width: screen.width,
-          height: screen.height,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(borderRadius: radius),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: radius,
-            border: Border.all(
-              color: t.borderStrong,
-              width: math.max(1, screen.width / 700),
-            ),
-          ),
-          child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              size: screen,
-              padding: EdgeInsets.zero,
-              viewPadding: EdgeInsets.zero,
-              viewInsets: EdgeInsets.zero,
-            ),
-            child: HubScreen(
-              look: _editor.look,
-              items: _items,
-              photoFile: wp.activePhotoFile,
-              frame: wp.frameFor(wp.activeItem?.id, _device),
-              editing: true,
-              selected: _target,
-              isDialOpen: _dialOpen,
-              onToggleDial: () => _select(
-                HubTarget(_dialOpen ? HomeElement.dock : HomeElement.dial),
-              ),
-              onContext: (target, _) => _select(target),
-              onDragGreetingStart: () {
-                _remember();
-                _select(const HubTarget(HomeElement.greeting));
-              },
-              onDragGreeting: (share) => _editor.write(
-                LookSliders.greetingHeight.key,
-                (_editor.look(LookSliders.greetingHeight) + share).clamp(
-                  LookSliders.greetingHeight.min,
-                  LookSliders.greetingHeight.max,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _side(HarrborThemeTokens t) {
     final target = _target;
     if (target != null) {
       return LookPanel(
         editor: _editor,
         target: target,
-        items: _items,
+        items: HomePreview.itemsFor(widget.runtime, _editor),
         onClose: () => _select(null),
         onNextWallpaper: widget.runtime.wallpapers.nextWallpaper,
         onOpenWallpapers: widget.onOpenWallpapers,

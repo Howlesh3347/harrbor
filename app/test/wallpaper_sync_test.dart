@@ -45,7 +45,9 @@ void main() {
       await request.response.close();
     });
 
-    final settings = SettingsStore();
+    // 0.9.0 kept "yours" and "umbrel" apart. That choice becomes a collection.
+    final settings = SettingsStore()
+      ..setShared<String>(HarrborSettingKeys.oldWallpaperGroup, 'yours');
     final connection = HarrborConnectionController();
     // Turn 4 of a 30 minute rotation: picture 4 of 6.
     final now = DateTime.fromMillisecondsSinceEpoch(30 * 60000 * 604, isUtc: true);
@@ -78,7 +80,10 @@ void main() {
     for (var i = 0; i < 200 && (manager.isSyncing || served.length < 6); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    expect(served.length, 6, reason: 'only the chosen collection is downloaded');
+    expect(served.length, 6, reason: 'only the collection in use is downloaded');
+    expect(manager.items.length, 7, reason: 'the gallery lists every picture');
+    expect(manager.activeCollection!.items.length, 6);
+    expect(settings.exportSnapshot().toString(), isNot(contains('wallpaper_group')));
     expect(served.first, '/img/4.png', reason: 'the wanted picture comes first');
     expect(seen, ['yours/4.png'], reason: 'the picture never swaps during a sync');
 
@@ -88,6 +93,27 @@ void main() {
     manager.selectWallpaper('yours/2.png');
     expect(manager.activeItem!.id, 'yours/2.png');
     expect(manager.rotationMinutes, 0);
+
+    // A collection of your own, with any mix of pictures.
+    manager.setRotation(30);
+    manager.createCollection('Night cats');
+    expect(manager.activeCollection!.items, isEmpty);
+    expect(manager.inRotation.length, 7, reason: 'nothing ticked yet');
+    final umbrel = manager.items.firstWhere((i) => i.id == 'umbrel/1.jpg');
+    manager.setInCollection(umbrel, true);
+    manager.setInCollection(manager.items.first, true);
+    expect(manager.inRotation.map((i) => i.id), ['yours/0.png', 'umbrel/1.jpg']);
+    manager.setInCollection(umbrel, false);
+    expect(manager.inRotation.map((i) => i.id), ['yours/0.png']);
+    manager.renameCollection(manager.activeCollection!, 'Day cats');
+    expect(manager.collections.map((c) => c.name), ['My collection', 'Day cats']);
+    manager.deleteCollection(manager.activeCollection!);
+    expect(manager.activeCollection, isNull);
+    expect(manager.items.length, 7);
+    manager.selectWallpaper('yours/2.png');
+    while (manager.isSyncing) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
 
     // A restart shows the same picture before any network.
     manager.dispose();

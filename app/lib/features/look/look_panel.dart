@@ -3,11 +3,13 @@ import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../hub/hub_screen.dart';
+import '../settings/settings_page.dart';
 import 'look_controls.dart';
 import 'look_editor.dart';
 
 /// Controls for one part of the home screen. The home screen opens it beside
-/// the part you right-clicked or held; the live editor keeps it at the side.
+/// the part you right-clicked or held, the live editor keeps it at the side, and
+/// the Home screen page shows it under its preview.
 class LookPanel extends StatelessWidget {
   const LookPanel({
     super.key,
@@ -18,8 +20,11 @@ class LookPanel extends StatelessWidget {
     required this.onNextWallpaper,
     required this.onOpenWallpapers,
     required this.onSelect,
+    this.embedded = false,
   });
 
+  /// Part of a page that scrolls by itself, instead of a floating panel.
+  final bool embedded;
   final LookEditor editor;
   final HubTarget target;
   final List<HubItem> items;
@@ -59,18 +64,36 @@ class LookPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = _item;
-    return HarrborPanel(
-      key: ValueKey('look_panel_${target.element.name}'),
-      title: item?.label ?? target.element.label,
-      onClose: onClose,
-      onReset: () => item == null
-          ? editor.reset(_keys)
-          : editor.setItemStyle(item.id, const ItemStyle()),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: item == null ? _element(context) : _app(item),
+    final key = ValueKey('look_panel_${target.element.name}');
+    final title = item?.label ?? target.element.label;
+    void reset() => item == null
+        ? editor.reset(_keys)
+        : editor.setItemStyle(item.id, const ItemStyle());
+    final controls = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: item == null ? _element(context) : _app(item),
+    );
+    if (!embedded) {
+      return HarrborPanel(
+        key: key,
+        title: title,
+        onClose: onClose,
+        onReset: reset,
+        child: controls,
+      );
+    }
+    return SettingsGroup(
+      key: key,
+      title: title,
+      trailing: HarrborButton(
+        key: const ValueKey('reset_element'),
+        label: 'Reset',
+        compact: true,
+        variant: HarrborButtonVariant.ghost,
+        onPressed: reset,
       ),
+      children: [SettingsBlock(child: controls)],
     );
   }
 

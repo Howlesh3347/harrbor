@@ -3,6 +3,18 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1-beta.2] - 2026-12-22
+
+### Added
+- **Wallpaper collections:** make a collection, name it, and tick the pictures that belong to it. The fixed Yours and Umbrel groups are gone; the one in use becomes your first collection.
+- **Home screen page:** a live preview stays on top. Tap or hold a part of it and its sliders appear right below.
+
+### Fixed
+- Windows updates stopped after the download with a long technical error. They now install and reopen Harrbor.
+- An update that did not finish keeps its download, and the next try uses it after checking it.
+- Update details sit in a small log window instead of stretching the page.
+- On the phone, touching a slider while scrolling past no longer changes it. This had moved the dock button.
+
 ## [0.9.1-beta.1] - 2026-12-22
 
 First test build offered by the built-in updater. Same features as 0.9.0 below.

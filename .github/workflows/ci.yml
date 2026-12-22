@@ -123,6 +123,10 @@ jobs:
         run: |
           Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath harrbor-windows-x64.zip
 
+      - name: Download, check and unpack an update on Windows
+        working-directory: app
+        run: flutter test test/update_download_test.dart test/update_apply_test.dart
+
       - name: Update a running Harrbor for real
         shell: pwsh
         timeout-minutes: 5

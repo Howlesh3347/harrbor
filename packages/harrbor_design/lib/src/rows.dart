@@ -300,7 +300,15 @@ class HarrborSlider extends StatelessWidget {
             activeTickMarkColor: Colors.transparent,
             inactiveTickMarkColor: Colors.transparent,
             trackShape: const _FullWidthTrack(),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 22),
+            // Under a finger only the knob moves the slider. Touching the line
+            // while scrolling past would otherwise change the value.
+            allowedInteraction: switch (Theme.of(context).platform) {
+              TargetPlatform.android ||
+              TargetPlatform.iOS =>
+                SliderInteraction.slideThumb,
+              _ => SliderInteraction.tapAndSlide,
+            },
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
             showValueIndicator: ShowValueIndicator.never,
           ),
