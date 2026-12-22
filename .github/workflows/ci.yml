@@ -27,19 +27,17 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Analyze & test packages
+      # Everything is checked before failing, so one run shows every problem.
+      - name: Analyze & test packages and app
         run: |
-          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files; do
+          failed=""
+          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files app; do
             echo "=== $pkg ==="
-            (cd "$pkg" && flutter pub get && flutter analyze && flutter test)
+            (cd "$pkg" && flutter pub get) || failed="$failed $pkg"
+            (cd "$pkg" && flutter analyze) || failed="$failed $pkg:analyze"
+            (cd "$pkg" && flutter test) || failed="$failed $pkg:test"
           done
-
-      - name: Analyze & test app
-        working-directory: app
-        run: |
-          flutter pub get
-          flutter analyze
-          flutter test
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
 
       - name: Upload golden differences
         if: failure()

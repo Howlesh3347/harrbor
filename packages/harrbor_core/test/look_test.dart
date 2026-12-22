@@ -122,8 +122,7 @@ void main() {
     expect(runs, 2);
     fail = true;
     await tester.pump(const Duration(seconds: 1));
-    fail = true;
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 2));
     final soon = runs;
     await tester.pump(const Duration(seconds: 3));
     expect(runs, soon, reason: 'waits longer after a failure');
