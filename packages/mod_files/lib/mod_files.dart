@@ -677,7 +677,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 TextButton(
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: EdgeInsets.only(left: i == 0 ? 0 : 6, right: 6),
+                    minimumSize: const Size(0, 32),
                   ),
                   onPressed: () => _navigateTo(_breadcrumbs[i]),
                   child: Text(

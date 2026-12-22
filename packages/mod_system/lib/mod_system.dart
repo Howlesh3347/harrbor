@@ -301,7 +301,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                     : (stats.memoryUsedGb / stats.memoryTotalGb).clamp(0.0, 1.0),
               ),
               HarrborMetricGaugeCard(
-                title: 'VPS SSD',
+                title: 'Server disk',
                 value: '${stats.vpsDiskUsedGb.toStringAsFixed(0)} GB',
                 subtitle: 'of ${stats.vpsDiskTotalGb.toStringAsFixed(0)} GB',
                 progress: stats.vpsDiskTotalGb == 0

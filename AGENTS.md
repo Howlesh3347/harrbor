@@ -34,6 +34,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Card of rows | `HarrborGroupedCard` | its rows |
 | Meter | `HarrborMetricGaugeCard` | `HarrborMeterVisual` bar, ring or trend; `.dense` |
 | Log | `HarrborLogConsole` / `HarrborLogPanel` | height, title |
+| Search box | `HarrborSearchField` | width, hint |
 | Dialog, message, controls | `showHarrborDialog`, `showHarrborToast`, `controls.dart` | their variants |
 
 Before building something new:

@@ -37,9 +37,13 @@ Future<void> loadHarrborTestFonts() async {
   final root = _findRepoRoot();
   if (root != null) {
     final inter = File('${root.path}/app/assets/fonts/InterVariable.ttf');
-    final loader = FontLoader('Inter')
-      ..addFont(inter.readAsBytes().then((b) => ByteData.sublistView(b)));
-    await loader.load();
+    // Logs use the system's monospace font, which the test machine lacks, so
+    // Inter stands in for it to keep screenshots readable.
+    for (final family in ['Inter', 'Consolas']) {
+      final loader = FontLoader(family)
+        ..addFont(inter.readAsBytes().then((b) => ByteData.sublistView(b)));
+      await loader.load();
+    }
   }
 
   final icons = _findMaterialIconsFont();

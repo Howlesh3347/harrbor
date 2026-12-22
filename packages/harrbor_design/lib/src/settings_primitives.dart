@@ -45,52 +45,55 @@ class HarrborSearchField extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onChanged,
+    this.focusNode,
     this.hintText = 'Search',
   });
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
+  final FocusNode? focusNode;
   final String hintText;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: t.surfaceSubtle,
-        borderRadius: BorderRadius.circular(t.radiusSm),
-        border: Border.all(color: t.borderSubtle),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Row(
-        children: [
-          Icon(Icons.search, size: 18, color: t.textMuted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: TextStyle(color: t.textPrimary, fontSize: 13),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: hintText,
-                hintStyle: TextStyle(color: t.textMuted, fontSize: 13),
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              ),
-            ),
+    return SizedBox(
+      height: 40,
+      child: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        onChanged: onChanged,
+        textAlignVertical: TextAlignVertical.center,
+        style: TextStyle(color: t.textPrimary, fontSize: 13),
+        decoration: InputDecoration(
+          hintText: hintText,
+          hintStyle: TextStyle(color: t.textLabel, fontSize: 13),
+          prefixIcon: Icon(Icons.search, size: 17, color: t.textLabel),
+          suffixIcon: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => controller.text.isEmpty
+                ? const SizedBox.shrink()
+                : IconButton(
+                    tooltip: 'Clear search',
+                    onPressed: () {
+                      controller.clear();
+                      onChanged('');
+                    },
+                    icon: Icon(Icons.close_rounded, size: 16, color: t.textLabel),
+                  ),
           ),
-          if (controller.text.isNotEmpty)
-            IconButton(
-              tooltip: 'Clear search',
-              visualDensity: VisualDensity.compact,
-              onPressed: () {
-                controller.clear();
-                onChanged('');
-              },
-              icon: Icon(Icons.close, size: 16, color: t.textMuted),
-            ),
-        ],
+          filled: true,
+          fillColor: t.tabBarFill,
+          contentPadding: EdgeInsets.zero,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: BorderSide(color: t.brandLightest, width: 1.2),
+          ),
+        ),
       ),
     );
   }

@@ -1123,27 +1123,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SizedBox(
           width: 196,
           height: 40,
-          child: TextField(
+          child: HarrborSearchField(
             controller: _searchController,
             focusNode: _searchFocusNode,
             onChanged: (v) => setState(() => _query = v),
-            style: const TextStyle(fontSize: 13, color: Colors.white),
-            decoration: InputDecoration(
-              hintText: 'Search',
-              hintStyle: const TextStyle(color: Color(0x80FFFFFF), fontSize: 13),
-              prefixIcon: const Icon(
-                Icons.search,
-                size: 17,
-                color: Color(0x80FFFFFF),
-              ),
-              filled: true,
-              fillColor: t.tabBarFill,
-              contentPadding: EdgeInsets.zero,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(24),
-                borderSide: BorderSide.none,
-              ),
-            ),
           ),
         ),
       ],
