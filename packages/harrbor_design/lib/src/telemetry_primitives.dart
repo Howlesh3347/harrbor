@@ -125,25 +125,35 @@ class HarrborMetricGaugeCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                label,
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: t.textPrimary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+            // Side by side in a wide card, stacked in a narrow one.
+            LayoutBuilder(
+              builder: (context, box) {
+                final stacked = box.maxWidth < 200;
+                final figure = Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: stacked ? TextAlign.left : TextAlign.right,
+                  style: TextStyle(
+                    color: t.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                ),
-              ],
+                );
+                return stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [label, const SizedBox(height: 5), figure],
+                      )
+                    : Row(
+                        children: [
+                          label,
+                          const SizedBox(width: 8),
+                          Expanded(child: figure),
+                        ],
+                      );
+              },
             ),
             const SizedBox(height: 8),
             bar,

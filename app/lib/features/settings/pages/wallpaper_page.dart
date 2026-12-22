@@ -113,8 +113,9 @@ class WallpaperPage extends StatelessWidget {
                     subtitle: wp.rotationMinutes > 0
                         ? 'All your devices show the same picture. Choose one below to stop.'
                         : 'Changes the picture by itself, the same on all your devices.',
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    trailing: Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _MinutesField(
                           value: wp.rotationEvery,
@@ -129,7 +130,6 @@ class WallpaperPage extends StatelessWidget {
                             }
                           },
                         ),
-                        const SizedBox(width: 10),
                         Switch(
                           key: const ValueKey('wallpaper_rotate'),
                           value: wp.rotationMinutes > 0,

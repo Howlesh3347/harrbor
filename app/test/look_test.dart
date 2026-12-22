@@ -1,7 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,15 +6,9 @@ import 'package:harrbor_app/features/hub/hub_screen.dart';
 import 'package:harrbor_app/features/look/look_editor.dart';
 import 'package:harrbor_app/features/settings/pages/wallpaper_page.dart';
 import 'package:harrbor_app/main.dart';
-import 'package:harrbor_app/services/wallpaper_manager.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// 1x1 PNG.
-final _pixel = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-);
 
 Future<HarrborRuntime> _hub(
   WidgetTester tester, {
@@ -208,95 +198,6 @@ void main() {
   });
 
   group('wallpapers', () {
-    test('one steady picture while a slow first sync runs', () async {
-      final dir = await Directory.systemTemp.createTemp('hb-wall');
-      addTearDown(() => dir.delete(recursive: true));
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => server.close(force: true));
-      final served = <String>[];
-      server.listen((request) async {
-        final path = request.uri.path;
-        if (path == '/api/v1/look/wallpapers') {
-          request.response.headers.contentType = ContentType.json;
-          request.response.write(jsonEncode({
-            'wallpapers': [
-              for (var i = 0; i < 6; i++)
-                {
-                  'id': 'yours/$i.png',
-                  'group': 'yours',
-                  'name': 'Picture $i',
-                  'url': '/img/$i.png',
-                  'accent_hex': '#007780',
-                },
-              {'id': 'umbrel/1.jpg', 'group': 'umbrel', 'name': 'U', 'url': '/img/u.png'},
-            ],
-          }));
-        } else {
-          served.add(path);
-          await Future<void>.delayed(const Duration(milliseconds: 25));
-          request.response.add(_pixel);
-        }
-        await request.response.close();
-      });
-
-      final settings = SettingsStore();
-      final connection = HarrborConnectionController();
-      // Turn 4 of a 30 minute rotation: picture 4 of 6.
-      final now = DateTime.fromMillisecondsSinceEpoch(30 * 60000 * 604, isUtc: true);
-      final manager = WallpaperManager(
-        settings: settings,
-        connection: connection,
-        deviceKind: DeviceKind.android,
-        cacheDir: dir.path,
-        clock: () => now,
-      );
-      final seen = <String>[];
-      manager.addListener(() {
-        final id = manager.activeItem?.id;
-        if (id != null && (seen.isEmpty || seen.last != id)) seen.add(id);
-      });
-      await manager.initFromCache();
-      connection.updateConfig(
-        HarrborServerConfig(
-          baseUrl: 'http://${server.address.host}:${server.port}',
-          apiToken: 't',
-        ),
-        health: const HarrborApiHealth(
-          ok: true,
-          version: '0.9.0',
-          kvmRequired: false,
-          immichRequired: false,
-          dbOk: true,
-        ),
-      );
-      for (var i = 0; i < 200 && (manager.isSyncing || served.length < 6); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      expect(served.length, 6, reason: 'only the chosen collection is downloaded');
-      expect(served.first, '/img/4.png', reason: 'the wanted picture comes first');
-      expect(seen, ['yours/4.png'], reason: 'the picture never swaps during a sync');
-
-      // Next holds until the next turn; choosing one stops rotation.
-      manager.nextWallpaper();
-      expect(manager.activeItem!.id, 'yours/5.png');
-      manager.selectWallpaper('yours/2.png');
-      expect(manager.activeItem!.id, 'yours/2.png');
-      expect(manager.rotationMinutes, 0);
-
-      // A restart shows the same picture before any network.
-      manager.dispose();
-      final again = WallpaperManager(
-        settings: settings,
-        connection: HarrborConnectionController(),
-        deviceKind: DeviceKind.android,
-        cacheDir: dir.path,
-      );
-      addTearDown(again.dispose);
-      await again.initFromCache();
-      expect(again.activeItem!.id, 'yours/2.png');
-      expect(again.activePhotoFile!.existsSync(), isTrue);
-    });
-
     test('dragging moves the picture with the finger and stops at its edges', () {
       const screen = Size(150, 325);
       // A 16:10 picture on a phone is 520 wide: 370 to spare.

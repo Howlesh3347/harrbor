@@ -19,7 +19,7 @@ class SystemModule extends HarrborModule {
   String get id => 'mod_system';
 
   @override
-  String get displayName => 'System';
+  String get displayName => 'Live Usage';
 
   @override
   String get description =>

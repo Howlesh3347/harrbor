@@ -143,27 +143,36 @@ class HubScreen extends StatelessWidget {
     final open = onContext;
     const background = HubTarget(HomeElement.wallpaper);
 
-    return Stack(
+    final grid = look.layout == HubLauncherLayout.grid;
+    final top = box.maxHeight * look(LookSliders.greetingHeight);
+    return GestureDetector(
+      // Around everything, so empty space between things counts too. Parts
+      // with their own panel answer first.
+      behavior: HitTestBehavior.opaque,
+      onTapUp: editing && open != null
+          ? (d) => open(background, d.globalPosition)
+          : null,
+      onSecondaryTapUp:
+          open == null ? null : (d) => open(background, d.globalPosition),
+      onLongPressStart:
+          open == null ? null : (d) => open(background, d.globalPosition),
+      child: Stack(
       fit: StackFit.expand,
       children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: editing && open != null
-              ? (d) => open(background, d.globalPosition)
-              : null,
-          onSecondaryTapUp:
-              open == null ? null : (d) => open(background, d.globalPosition),
-          onLongPressStart:
-              open == null ? null : (d) => open(background, d.globalPosition),
-        ),
         SafeArea(
-          child: Column(
-            children: [
-              SizedBox(height: box.maxHeight * look(LookSliders.greetingHeight)),
-              _header(context, box, wide),
-              if (look.layout == HubLauncherLayout.grid)
-                Expanded(child: _grid(context, wide)),
-            ],
+          child: SingleChildScrollView(
+            // Only a full page of apps scrolls.
+            physics: grid ? null : const NeverScrollableScrollPhysics(),
+            child: Column(
+              children: [
+                SizedBox(height: top),
+                _header(context, box, wide),
+                if (grid) ...[
+                  SizedBox(height: box.maxHeight * 0.07),
+                  _grid(context, wide),
+                ],
+              ],
+            ),
           ),
         ),
         if (showOfflinePill)
@@ -203,6 +212,7 @@ class HubScreen extends StatelessWidget {
             style: dialStyleOf(look),
           ),
       ],
+      ),
     );
   }
 
@@ -343,11 +353,11 @@ class HubScreen extends StatelessWidget {
     final t = HarrborTheme.tokensOf(context);
     final scale = look(LookSliders.gridIconSize);
     final spacing = look(LookSliders.gridSpacing);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
           child: Wrap(
             alignment: WrapAlignment.center,
             spacing: (wide ? 28 : 18) * spacing,

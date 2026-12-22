@@ -111,7 +111,7 @@ class LookSliders {
       fallback: HarrborSettingKeys.defaultGlassBlur,
       unit: LookUnit.pixels);
   static const menuTransparency = LookSlider('look.menu_opacity', 'Transparency',
-      min: 0.3, max: 1, fallback: 0.95, inverted: true);
+      min: 0.3, max: 1, fallback: 0.98, inverted: true);
 }
 
 /// Parts of the home screen that open their own panel in the live editor.
@@ -347,7 +347,7 @@ class LookTheme {
       values: {
         HarrborSettingKeys.hubGlassStyle: 'solid',
         'look.window_opacity': 0.95,
-        'look.menu_opacity': 0.95,
+        'look.menu_opacity': 0.98,
         HarrborSettingKeys.hubDockOpacity: 0.95,
         'hub.dock_blur': 0.0,
         'hub.dial_opacity': 0.72,
