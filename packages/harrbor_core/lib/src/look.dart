@@ -325,7 +325,7 @@ class LookTheme {
   static const List<String> keys = [
     HarrborSettingKeys.wallpaperCurrent,
     HarrborSettingKeys.wallpaperRotationMinutes,
-    HarrborSettingKeys.wallpaperGroup,
+    HarrborSettingKeys.wallpaperCollection,
     'look.wallpaper_dim',
     'look.wallpaper_blur',
     HarrborSettingKeys.hubGlassStyle,
