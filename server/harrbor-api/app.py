@@ -1624,6 +1624,10 @@ def _human_wallpaper_name(filename: str) -> str:
     for suffix in ("-1600", "-sd", "-thumb"):
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
+    # Pictures from the old dashboard are numbered and end in a two-letter code.
+    numbered = re.fullmatch(r"\d{2}-(.+?)(?:-[a-z0-9]{2})?", stem)
+    if numbered:
+        stem = numbered.group(1)
     stem = stem.replace("_", " ").replace("-", " ").strip()
     if stem.isdigit():
         return f"Umbrel {int(stem):02d}"

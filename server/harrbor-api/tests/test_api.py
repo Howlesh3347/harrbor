@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile
 
 API_PATH = Path(__file__).resolve().parent.parent / "app.py"
+sys.path.insert(0, str(API_PATH.parent))
 
 
 def _load_api(db_path: str, gdrive_root: str):
@@ -344,6 +346,17 @@ class TelemetryTest(unittest.TestCase):
         self.assertEqual(api._cpu_percent_between((100, 1000), (150, 1100)), 50.0)
         self.assertEqual(api._cpu_percent_between((100, 1000), (100, 1100)), 0.0)
         self.assertEqual(api._cpu_percent_between((100, 1000), (100, 1000)), 0.0)
+
+    def test_wallpaper_names_are_plain_words(self) -> None:
+        import app as api
+
+        for file, name in {
+            "01-the-astrocat-sd.jpg": "The Astrocat",
+            "03-cat-silhouette-in-twilight-forest-qg.jpg": "Cat Silhouette In Twilight Forest",
+            "ocean-cat.png": "Ocean Cat",
+            "07.jpg": "Umbrel 07",
+        }.items():
+            self.assertEqual(api._human_wallpaper_name(file), name)
 
     def test_portfolio_is_gone(self) -> None:
         import app as api
