@@ -91,6 +91,9 @@ void main() {
       testWidgets('settings system tab', (tester) async {
         await _openHub(tester, size);
         await _openFromDial(tester, 'half_dial__settings');
+        // On phones the tab sits past the right edge of the tab bar.
+        await tester.ensureVisible(find.text('System').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('System').first);
         await tester.pumpAndSettle();
         await _expectGolden('settings_system', size);
