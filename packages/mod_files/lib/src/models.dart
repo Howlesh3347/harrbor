@@ -65,6 +65,21 @@ abstract class DriveRepository {
   double get totalTb;
 }
 
+/// Shows nothing until the user signs in. Used by the real app so made-up
+/// files are never mistaken for the user's own.
+class SignedOutDriveRepository implements DriveRepository {
+  const SignedOutDriveRepository();
+
+  @override
+  List<DriveEntry> listChildren(String parentPath) => const [];
+
+  @override
+  double get usedTb => 0;
+
+  @override
+  double get totalTb => 0;
+}
+
 /// Deterministic preview directory tree enforcing strict personal/work boundaries.
 class SampleDriveRepository implements DriveRepository {
   const SampleDriveRepository();

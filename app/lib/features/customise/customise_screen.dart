@@ -497,7 +497,7 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
-                                      'Good evening, $displayName.',
+                                      '${HubScreen.greetingPrefix()} $displayName.',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: Colors.white,

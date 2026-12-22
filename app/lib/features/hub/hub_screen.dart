@@ -85,8 +85,10 @@ class HubScreen extends StatelessWidget {
   /// screenshot does not change with the time of day.
   static DateTime Function() clock = DateTime.now;
 
-  String _timePrefix(DateTime now) {
-    final hour = now.hour;
+  /// "Good morning," / "Good afternoon," / "Good evening," for the current time.
+  /// Shared with the previews in Settings and Customise so they always agree.
+  static String greetingPrefix([DateTime? at]) {
+    final hour = (at ?? clock()).hour;
     if (hour < 12) return 'Good morning,';
     if (hour < 17) return 'Good afternoon,';
     return 'Good evening,';
@@ -204,7 +206,7 @@ class HubScreen extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      '${_timePrefix(now)} ',
+                      '${greetingPrefix(now)} ',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: isDesktop ? 48 : 21,

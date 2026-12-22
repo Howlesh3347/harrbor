@@ -3,6 +3,30 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-22
+
+### Added
+- **Files is a full file manager:** built-in viewers for images, video, audio, PDF, Word/Excel/PowerPoint (converted by Gotenberg), text, Markdown, CSV and archives; thumbnails; upload with resume and drag-and-drop; rename, move, copy; search across all files; Trash with 30-day restore and Undo.
+- Files API in `harrbor-api` (`files_api.py`) with every write to the Work root refused.
+- Shared controls (`HarrborButton`, `HarrborSegmented`, `HarrborSelect`, `HarrborField`, dialogs, toasts) used across the app, with golden screenshot tests at phone, tablet and desktop sizes.
+- CI runs server tests, Windows and Android builds on every working branch.
+
+### Changed
+- Signed out, Files says "Sign in to see your files" instead of listing sample files.
+- Phone Settings opens with tabs and search at the top; search results are no longer below the profile card.
+- Undo messages stay up for 10 seconds.
+
+### Fixed
+- Test APKs are signed with the release key, so they can update an installed Harrbor.
+- Android uses the Harrbor launcher icon at full size.
+- The greeting in the Settings and Customise previews follows the time of day.
+- The home greeting no longer shows through open windows.
+
+## [0.8.0] - 2026-12-21
+
+### Added
+- Remote access: `harrbor-mcp` server and the in-app panel to turn it on or off, create and revoke tokens, and view activity.
+
 ## [0.7.0] - 2026-12-20
 
 ### Security & Data Safety

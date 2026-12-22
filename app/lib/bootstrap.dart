@@ -219,6 +219,7 @@ HarrborRuntime bootstrapHarrbor({
   SettingsPersistence? persistence,
   SessionPersistence? sessionPersistence,
   HarrborUpdateController? updater,
+  DriveRepository offlineFiles = const SignedOutDriveRepository(),
 }) {
   final kind = deviceKind ?? detectDeviceKind();
   final settings = SettingsStore();
@@ -244,6 +245,7 @@ HarrborRuntime bootstrapHarrbor({
   // Swappable Layer 1 modules.
   registry.register(
     FilesModule(
+      repository: offlineFiles,
       cacheFilePath: persistence != null ? defaultFilesCachePath() : null,
     ),
   );

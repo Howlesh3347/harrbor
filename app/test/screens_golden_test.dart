@@ -13,6 +13,7 @@ import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:harrbor_design/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mod_files/mod_files.dart';
 
 Future<HarrborRuntime> _openHub(
   WidgetTester tester,
@@ -26,6 +27,8 @@ Future<HarrborRuntime> _openHub(
     deviceKind: size == HarrborGoldenSize.desktop
         ? DeviceKind.desktop
         : DeviceKind.android,
+    // Sample files so the screenshots show a populated list.
+    offlineFiles: const SampleDriveRepository(),
   );
   addTearDown(runtime.dispose);
 

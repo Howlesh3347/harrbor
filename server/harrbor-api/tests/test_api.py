@@ -40,7 +40,7 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             health = api.health()
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.8.0")
+            self.assertEqual(health["version"], "0.9.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])

@@ -1,4 +1,4 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.8.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.9.0).
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
 
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
 BACKUP_STATUS_FILE = DB_FILE.parent / "backup_status.json"
 BACKUP_POLICY_FILE = DB_FILE.parent / "backup_policy.json"

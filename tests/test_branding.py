@@ -34,6 +34,12 @@ def main() -> int:
         diff = _mean_diff(icon, ref.resize((size, size), Image.LANCZOS))
         if diff > 12:
             failures.append(f"{density}: does not match the Windows icon (diff {diff:.1f})")
+        layer = os.path.join(RES, f"mipmap-{density}", "ic_launcher_foreground.png")
+        full = round(size * 108 / 48)
+        if not os.path.exists(layer) or Image.open(layer).size != (full, full):
+            failures.append(f"{density}: adaptive icon layer missing or not {full}x{full}")
+    if not os.path.exists(os.path.join(RES, "mipmap-anydpi-v26", "ic_launcher.xml")):
+        failures.append("no adaptive icon: Android would shrink the icon into a white circle")
     for f in failures:
         print("FAIL", f)
     if not failures:

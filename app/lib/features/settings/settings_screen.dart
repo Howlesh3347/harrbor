@@ -699,7 +699,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final settings = widget.runtime.settings;
     final device = widget.previewDevice;
 
-    final profileColumn = _buildProfileColumn(t);
     final tabBar = _buildTabAndSearchBar(t);
 
     final lookSection = _showTab(_SettingsTab.look)
@@ -768,7 +767,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: RepaintBoundary(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.only(bottom: 36),
-                      child: profileColumn,
+                      child: _buildProfileColumn(t),
                     ),
                   ),
                 ),
@@ -804,10 +803,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             padding: const EdgeInsets.fromLTRB(18, 22, 18, 36),
             children: [
-              profileColumn,
-              const SizedBox(height: 20),
-              tabBar,
+              _buildTitle(t),
               const SizedBox(height: 18),
+              // Tabs and search come first so they are reachable without
+              // scrolling; the profile card only shows on the overview, never
+              // above search results or another tab.
+              KeyedSubtree(
+                key: const ValueKey('settings_tab_bar'),
+                child: tabBar,
+              ),
+              const SizedBox(height: 18),
+              if (_tab == _SettingsTab.all && _query.trim().isEmpty) ...[
+                _buildProfileColumn(t, showTitle: false),
+                const SizedBox(height: 20),
+              ],
               ...sections,
             ],
           ),
@@ -829,7 +838,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildProfileColumn(HarrborThemeTokens t) {
+  Widget _buildTitle(HarrborThemeTokens t) => Text(
+        'Settings',
+        style: TextStyle(
+          color: t.textHeading,
+          fontSize: 36,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -1.0,
+          height: 1.0,
+        ),
+      );
+
+  Widget _buildProfileColumn(HarrborThemeTokens t, {bool showTitle = true}) {
     final conn = widget.runtime.connection;
     final health = conn.health;
     final photoFile = widget.runtime.wallpapers.activePhotoFile;
@@ -848,17 +868,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Settings',
-          style: TextStyle(
-            color: t.textHeading,
-            fontSize: 36,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -1.0,
-            height: 1.0,
-          ),
-        ),
-        const SizedBox(height: 18),
+        if (showTitle) ...[
+          _buildTitle(t),
+          const SizedBox(height: 18),
+        ],
         // Framed live wallpaper preview + overlapping gradient avatar.
         SizedBox(
           height: 170,
@@ -894,7 +907,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Good evening, ${widget.displayName}.',
+                              '${HubScreen.greetingPrefix()} ${widget.displayName}.',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,

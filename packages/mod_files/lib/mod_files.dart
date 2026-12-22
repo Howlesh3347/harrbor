@@ -21,7 +21,7 @@ export 'src/trash_view.dart' show TrashList, showTrash;
 /// Swappable file explorer module layered on top of Layer 0 [StorageProvider].
 class FilesModule extends HarrborModule {
   const FilesModule({
-    this.repository = const SampleDriveRepository(),
+    this.repository = const SignedOutDriveRepository(),
     this.cacheFilePath,
   });
 
@@ -646,7 +646,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         ? 'Live Drive'
         : (isCached
             ? 'Cached'
-            : (widget.connection.isConnected ? 'Syncing' : 'Preview'));
+            : (widget.connection.isConnected ? 'Syncing' : 'Offline'));
     final statusBadgeTone = isLive
         ? HarrborBadgeTone.healthy
         : (isCached ? HarrborBadgeTone.warning : HarrborBadgeTone.neutral);
@@ -787,7 +787,14 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                           onPressed: _refreshIfConnected,
                         ),
                       )
-                    : HarrborEmptyState(
+                    : !widget.connection.isConnected && _query.trim().isEmpty
+                        ? const HarrborEmptyState(
+                            icon: Icons.cloud_off_outlined,
+                            title: 'Sign in to see your files',
+                            message:
+                                'Open Settings and choose Sign in to connect to your server.',
+                          )
+                        : HarrborEmptyState(
                         icon: Icons.folder_open_outlined,
                         title: 'Folder is empty',
                         message: _query.trim().isEmpty
