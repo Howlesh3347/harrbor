@@ -3,6 +3,14 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1-beta.1] - 2026-12-22
+
+First test build offered by the built-in updater. Same features as 0.9.0 below.
+
+### Changed
+- Edit panels are solid, so the thing being changed no longer shows through them.
+- Wallpaper names leave out the file numbering and codes.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added
