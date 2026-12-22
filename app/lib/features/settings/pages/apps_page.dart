@@ -182,7 +182,8 @@ class _AppsPageState extends State<AppsPage> {
       );
     }
     var result = await installLocalApk(path);
-    while (result.status == AppLaunchStatus.permissionNeeded && mounted) {
+    while (result.status == AppLaunchStatus.permissionNeeded) {
+      if (!mounted) return;
       final again = await showHarrborDialog<bool>(
         context: context,
         title: 'Allow installing apps',
