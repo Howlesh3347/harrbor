@@ -15,8 +15,14 @@ import 'features/settings/settings_screen.dart';
 import 'services/app_launcher.dart';
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
+import 'services/update_apply.dart';
 
-void main() {
+Future<void> main(List<String> args) async {
+  // A freshly downloaded update starts itself this way to replace the old copy.
+  if (Platform.isWindows && args.contains(kApplyUpdateFlag)) {
+    await runApplyUpdate(args);
+    exit(0);
+  }
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final runtime = bootstrapHarrbor(
@@ -24,8 +30,7 @@ void main() {
     sessionPersistence: SessionPersistence(),
   );
   runtime.loadPersistedSettings();
-  runtime.updater.checkForUpdates(silent: true);
-  runApp(HarrborApp(runtime: runtime));
+  runApp(HarrborApp(runtime: runtime, checkForUpdates: true));
 }
 
 class HarrborApp extends StatelessWidget {
@@ -33,10 +38,14 @@ class HarrborApp extends StatelessWidget {
     super.key,
     required this.runtime,
     this.showBootOverlay = true,
+    this.checkForUpdates = false,
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
+
+  /// Off in tests, which must not reach GitHub.
+  final bool checkForUpdates;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +73,7 @@ class HarrborApp extends StatelessWidget {
             child: HarrborShell(
               runtime: runtime,
               showBootOverlay: showBootOverlay,
+              checkForUpdates: checkForUpdates,
             ),
           ),
         );
@@ -79,10 +89,12 @@ class HarrborShell extends StatefulWidget {
     super.key,
     required this.runtime,
     this.showBootOverlay = true,
+    this.checkForUpdates = false,
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
+  final bool checkForUpdates;
 
   @override
   State<HarrborShell> createState() => _HarrborShellState();
@@ -98,6 +110,7 @@ class _HarrborShellState extends State<HarrborShell>
   bool _applyAsDeviceOverride = false;
   late bool _bootVisible;
   Timer? _updateTimer;
+  Timer? _firstUpdateCheck;
   String? _notifiedUpdateVersion;
   final Set<String> _approvedLaunchers = {};
 
@@ -114,12 +127,19 @@ class _HarrborShellState extends State<HarrborShell>
     _bootVisible = widget.showBootOverlay && bootEnabled;
     widget.runtime.notifications.suspended = _bootVisible;
     widget.runtime.updater.addListener(_onUpdaterChanged);
+    // A short tick that asks "is a check due?", so changing the interval in
+    // Settings takes effect without a restart.
     _updateTimer = Timer.periodic(
-      const Duration(hours: 6),
-      (_) => widget.runtime.updater.checkForUpdates(silent: true),
+      const Duration(minutes: 5),
+      (_) => _checkForUpdatesIfDue(),
     );
+    // Shortly after opening, once saved settings are loaded.
+    if (widget.checkForUpdates) {
+      _firstUpdateCheck =
+          Timer(const Duration(seconds: 5), _checkForUpdatesIfDue);
+    }
     _loadApprovedLaunchers();
-    _checkFailedPreviousUpdate();
+    _reportLastUpdate();
   }
 
   @override
@@ -127,6 +147,7 @@ class _HarrborShellState extends State<HarrborShell>
     WidgetsBinding.instance.removeObserver(this);
     widget.runtime.updater.removeListener(_onUpdaterChanged);
     _updateTimer?.cancel();
+    _firstUpdateCheck?.cancel();
     super.dispose();
   }
 
@@ -139,8 +160,25 @@ class _HarrborShellState extends State<HarrborShell>
           widget.runtime.pullSettingsQuietly(client).catchError((_) {}),
         );
       }
-      widget.runtime.updater.checkForUpdates(silent: true);
+      _checkForUpdatesIfDue();
     }
+  }
+
+  void _checkForUpdatesIfDue() {
+    if (!widget.checkForUpdates) return;
+    final settings = widget.runtime.settings;
+    final updater = widget.runtime.updater;
+    updater.includeTestBuilds = settings.resolve<bool>(
+      HarrborSettingKeys.updateTestBuilds,
+      device: _previewDevice,
+      fallback: HarrborSettingKeys.defaultUpdateTestBuilds,
+    );
+    final minutes = settings.resolve<int>(
+      HarrborSettingKeys.updateCheckMinutes,
+      device: _previewDevice,
+      fallback: HarrborSettingKeys.defaultUpdateCheckMinutes,
+    );
+    if (updater.isCheckDue(minutes)) updater.checkForUpdates(silent: true);
   }
 
   void _onUpdaterChanged() {
@@ -152,7 +190,7 @@ class _HarrborShellState extends State<HarrborShell>
       _notifiedUpdateVersion = rel.version;
       widget.runtime.notifications.show(
         title: 'Harrbor v${rel.version} is ready',
-        message: 'Open Settings to review release notes and install.',
+        message: 'See what is new and update in Settings.',
         icon: Icons.system_update_alt,
         actionLabel: 'Open',
         onAction: _openSettings,
@@ -160,19 +198,17 @@ class _HarrborShellState extends State<HarrborShell>
     }
   }
 
-  Future<void> _checkFailedPreviousUpdate() async {
-    if (!Platform.isWindows) return;
-    final failedTarget = await checkPendingUpdateFailure(
-      widget.runtime.updater.currentVersion,
-    );
-    if (!mounted || failedTarget == null) return;
+  Future<void> _reportLastUpdate() async {
+    final outcome = await takeLastUpdateOutcome();
+    if (!mounted || outcome == null) return;
     widget.runtime.notifications.show(
-      title: 'Update did not finish',
-      message:
-          'Could not finish installing v$failedTarget. Check %LOCALAPPDATA%\\Harrbor\\logs\\update.log.',
-      icon: Icons.error_outline,
-      actionLabel: 'Settings',
-      onAction: _openSettings,
+      title: outcome.ok
+          ? 'Updated to v${outcome.version}'
+          : 'Update to v${outcome.version} did not finish',
+      message: outcome.message,
+      icon: outcome.ok ? Icons.check_circle_outline : Icons.error_outline,
+      actionLabel: outcome.ok ? null : 'Settings',
+      onAction: outcome.ok ? null : _openSettings,
     );
   }
 
@@ -491,50 +527,32 @@ class _HarrborShellState extends State<HarrborShell>
                     foregroundVisible: _overlay == _OverlayMode.none,
                   ),
 
-                  // Windowed modules layered cleanly over the wallpaper.
+                  // Every menu and module opens in the same window card.
                   if (_overlay == _OverlayMode.module && moduleAvailable)
-                    if (activeModule.id == 'mod_system')
-                      HarrborModalWindow(
-                        onClose: _returnToHub,
-                        blurBackground: blurWindows,
-                        child: activeModule.buildHome(context, host),
-                      )
-                    else
-                      Positioned.fill(
-                        child: ColoredBox(
-                          color: const Color(0xCC0C0D12),
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: SafeArea(
-                                  bottom: false,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 72),
-                                    child: activeModule.buildHome(context, host),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                bottom: MediaQuery.of(context).padding.bottom + 14,
-                                left: 0,
-                                right: 0,
-                                child: Center(
-                                  child: HarrborOpenModulesBar(
-                                    chips: openChips,
-                                    onHome: _returnToHub,
-                                    onSelect: _openModule,
-                                    onClose: _closeModule,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    HarrborWindow(
+                      key: ValueKey('window_${activeModule.id}'),
+                      size: activeModule.id == 'mod_system'
+                          ? HarrborWindowSize.medium
+                          : HarrborWindowSize.wide,
+                      onClose: activeModule.id == 'mod_system'
+                          ? _returnToHub
+                          : () => _closeModule(activeModule.id),
+                      onTapOutside: _returnToHub,
+                      blurBackground: blurWindows,
+                      // Only needed to switch between several open modules.
+                      footer: openChips.length > 1 && activeModule.id != 'mod_system'
+                          ? HarrborOpenModulesBar(
+                              chips: openChips,
+                              onHome: _returnToHub,
+                              onSelect: _openModule,
+                              onClose: _closeModule,
+                            )
+                          : null,
+                      child: activeModule.buildHome(context, host),
+                    ),
 
-                  // Umbrel full-height bottom sheet for Settings.
                   if (_overlay == _OverlayMode.settings)
-                    HarrborSheetScaffold(
+                    HarrborWindow(
                       onClose: _returnToHub,
                       blurBackground: blurWindows,
                       child: SettingsScreen(

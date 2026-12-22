@@ -21,9 +21,39 @@ This guide defines the architecture rules, conventions, and verification workflo
 
 ## 2. Systems & Behaviors (Never Hardcode)
 
+### Work in categories: one base per kind of thing
+
+Everything on screen belongs to a category, and each category has exactly **one base** in `harrbor_design`. Screens reuse the base; they never build their own version of it. Size and content may vary freely, and variety is welcome (storage as a ring, load as a trend line), but two things of the same kind must visibly share the same roots.
+
+| Category | Base | How it may vary |
+|---|---|---|
+| Window (Settings, Live Usage, Files, Portfolio, Backups, Remote access) | `HarrborWindow` | `HarrborWindowSize`, `footer`, `overWindow` |
+| Window title | `HarrborWindowHeader` | subtitle, trailing controls |
+| Card | `HarrborCard` | `HarrborCardVariant`, padding |
+| Card with a title | `HarrborSectionCard` | subtitle, trailing controls |
+| Card of rows | `HarrborGroupedCard` | its rows |
+| Meter | `HarrborMetricGaugeCard` | `HarrborMeterVisual` bar, ring or trend; `.dense` |
+| Log | `HarrborLogConsole` / `HarrborLogPanel` | height, title |
+| Dialog, message, controls | `showHarrborDialog`, `showHarrborToast`, `controls.dart` | their variants |
+
+Before building something new:
+
+1. Find its category. If the base nearly fits, add a size or variant **to the base**.
+2. Only if no category fits, add a new base to `harrbor_design`, list it here, and move every existing look-alike onto it in the same change.
+3. Fix a flaw in the base, never in one screen.
+
+Fixed behaviour of the bases:
+
+- Windows rise from the bottom edge. **Nothing dims the screen** behind a window, dialog or dial.
+- A log ignores the scroll wheel until it is clicked, then shows an accent border and scrolls. Clicking elsewhere lets go.
+
+### No console programs
+
+Never start `cmd`, `powershell`, `tar`, `start` or any other console tool from the app: on Windows each one opens its own terminal window. Open files and programs with `openWithWindowsShell`, and do file work in Dart. `tests/test_app_rules.py` checks this.
+
 - Do **not** hardcode hex colors, border widths, corner radii, or one-off window styles inside module screens.
 - Add semantic tokens to `HarrborThemeTokens` in `packages/harrbor_design/lib/src/tokens.dart`.
-- Express visual roles as reusable variants (`HarrborSurfaceVariant`, `HarrborWindowFrameVariant`). If a screen needs a black surface with a gold border, use `HarrborWindowFrame(variant: HarrborWindowFrameVariant.framedAccent)` — or define a new semantic variant in `harrbor_design` so every screen using that role stays consistent.
+- Express visual roles as reusable variants (`HarrborCardVariant`, `HarrborWindowSize`). If a screen needs a card that stands out, use `HarrborCard(variant: HarrborCardVariant.accent)` — or define a new semantic variant in `harrbor_design` so every screen using that role stays consistent.
 - Follow adaptive layout rules:
   - Desktop (`>= 900px`): side navigation rail, multi-column grids/cards.
   - Mobile (`< 600px`): bottom navigation bar, single-column stacked cards, Back exits viewers directly.

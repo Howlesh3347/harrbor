@@ -130,7 +130,7 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Tap outside scrim when open.
+          // Tap anywhere else to close. The wallpaper keeps its brightness.
           AnimatedBuilder(
             animation: _controller,
             builder: (context, _) {
@@ -139,9 +139,6 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: widget.onToggleOpen,
-                  child: ColoredBox(
-                    color: Colors.black.withAlpha((_controller.value * 48).round()),
-                  ),
                 ),
               );
             },

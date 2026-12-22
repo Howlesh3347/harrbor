@@ -44,8 +44,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     required this.motionSlow,
     this.brandLighter = const Color(0xFF009DA8),
     this.brandLightest = const Color(0xFF00C3D1),
-    this.windowTint = const Color(0xB3000000),
-    this.scrim = const Color(0x80000000),
+    this.windowFill = const Color(0xF2090A0D),
+    this.windowFillBlur = const Color(0xC7090A0D),
+    this.windowBorder = const Color(0x1FFFFFFF),
+    this.cardBorder = const Color(0x12FFFFFF),
+    this.logFill = const Color(0xFF020203),
+    this.dialogFill = const Color(0xFF16171C),
+    this.meterTrack = const Color(0x1AFFFFFF),
     this.dockButton = const Color(0xB80C0C10),
     this.dialDisc = const Color(0xB8000000),
     this.textTitle = const Color(0xE6FFFFFF),
@@ -98,8 +103,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
   // UmbrelOS 2.0 extended tokens.
   final Color brandLighter;
   final Color brandLightest;
-  final Color windowTint;
-  final Color scrim;
+  final Color windowFill;
+  final Color windowFillBlur;
+  final Color windowBorder;
+  final Color cardBorder;
+  final Color logFill;
+  final Color dialogFill;
+  final Color meterTrack;
   final Color dockButton;
   final Color dialDisc;
   final Color textTitle;
@@ -150,8 +160,6 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     motionSlow: Duration(milliseconds: 700),
     brandLighter: Color(0xFF009DA8),
     brandLightest: Color(0xFF00C3D1),
-    windowTint: Color(0xB3000000),
-    scrim: Color(0x80000000),
     dockButton: Color(0xB80C0C10),
     dialDisc: Color(0xB8000000),
     textTitle: Color(0xE6FFFFFF),
@@ -224,8 +232,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     Duration? motionSlow,
     Color? brandLighter,
     Color? brandLightest,
-    Color? windowTint,
-    Color? scrim,
+    Color? windowFill,
+    Color? windowFillBlur,
+    Color? windowBorder,
+    Color? cardBorder,
+    Color? logFill,
+    Color? dialogFill,
+    Color? meterTrack,
     Color? dockButton,
     Color? dialDisc,
     Color? textTitle,
@@ -276,8 +289,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       motionSlow: motionSlow ?? this.motionSlow,
       brandLighter: brandLighter ?? this.brandLighter,
       brandLightest: brandLightest ?? this.brandLightest,
-      windowTint: windowTint ?? this.windowTint,
-      scrim: scrim ?? this.scrim,
+      windowFill: windowFill ?? this.windowFill,
+      windowFillBlur: windowFillBlur ?? this.windowFillBlur,
+      windowBorder: windowBorder ?? this.windowBorder,
+      cardBorder: cardBorder ?? this.cardBorder,
+      logFill: logFill ?? this.logFill,
+      dialogFill: dialogFill ?? this.dialogFill,
+      meterTrack: meterTrack ?? this.meterTrack,
       dockButton: dockButton ?? this.dockButton,
       dialDisc: dialDisc ?? this.dialDisc,
       textTitle: textTitle ?? this.textTitle,
@@ -334,8 +352,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       motionSlow: motionSlow,
       brandLighter: Color.lerp(brandLighter, other.brandLighter, t)!,
       brandLightest: Color.lerp(brandLightest, other.brandLightest, t)!,
-      windowTint: Color.lerp(windowTint, other.windowTint, t)!,
-      scrim: Color.lerp(scrim, other.scrim, t)!,
+      windowFill: Color.lerp(windowFill, other.windowFill, t)!,
+      windowFillBlur: Color.lerp(windowFillBlur, other.windowFillBlur, t)!,
+      windowBorder: Color.lerp(windowBorder, other.windowBorder, t)!,
+      cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
+      logFill: Color.lerp(logFill, other.logFill, t)!,
+      dialogFill: Color.lerp(dialogFill, other.dialogFill, t)!,
+      meterTrack: Color.lerp(meterTrack, other.meterTrack, t)!,
       dockButton: Color.lerp(dockButton, other.dockButton, t)!,
       dialDisc: Color.lerp(dialDisc, other.dialDisc, t)!,
       textTitle: Color.lerp(textTitle, other.textTitle, t)!,

@@ -214,32 +214,14 @@ class _BackupsSheetState extends State<BackupsSheet> {
                     : HarrborBadgeTone.warning)));
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 26, 28, 0),
+      padding: HarrborWindow.contentPadding(MediaQuery.sizeOf(context).width),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 44),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Backups',
-                  style: TextStyle(
-                    color: t.textHeading,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.9,
-                    height: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Provider-neutral encrypted snapshots using restic.',
-                  style: TextStyle(color: t.textMuted, fontSize: 13),
-                ),
-              ],
-            ),
+          const HarrborWindowHeader(
+            title: 'Backups',
+            subtitle:
+                'Provider-neutral encrypted snapshots using restic.',
           ),
           const SizedBox(height: 18),
           Expanded(

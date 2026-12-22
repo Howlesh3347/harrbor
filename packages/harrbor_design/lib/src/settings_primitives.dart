@@ -119,24 +119,21 @@ class HarrborSidebarNavItem extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(t.radiusSm),
+        borderRadius: BorderRadius.circular(t.radiusMd),
         onTap: onTap,
         child: AnimatedContainer(
           duration: t.motionFast,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
-            color: selected ? t.surfaceElevated : Colors.transparent,
-            borderRadius: BorderRadius.circular(t.radiusSm),
-            border: Border.all(
-              color: selected ? t.borderStrong : Colors.transparent,
-            ),
+            color: selected ? t.buttonFill : Colors.transparent,
+            borderRadius: BorderRadius.circular(t.radiusMd),
           ),
           child: Row(
             children: [
               Icon(
                 icon,
                 size: 18,
-                color: selected ? t.accent : t.textSecondary,
+                color: selected ? t.brandLightest : t.textSecondary,
               ),
               const SizedBox(width: 10),
               Expanded(

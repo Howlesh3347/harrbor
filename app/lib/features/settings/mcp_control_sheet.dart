@@ -265,32 +265,14 @@ class _McpControlSheetState extends State<McpControlSheet> {
             : (active ? HarrborBadgeTone.healthy : HarrborBadgeTone.warning));
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 26, 28, 0),
+      padding: HarrborWindow.contentPadding(MediaQuery.sizeOf(context).width),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 44),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Remote Access (MCP)',
-                  style: TextStyle(
-                    color: t.textHeading,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.9,
-                    height: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Control harrbor-mcp on harrbor-oci, issue connection tokens, and review activity.',
-                  style: TextStyle(color: t.textMuted, fontSize: 13),
-                ),
-              ],
-            ),
+          const HarrborWindowHeader(
+            title: 'Remote access',
+            subtitle:
+                'Control harrbor-mcp on harrbor-oci, issue connection tokens, and review activity.',
           ),
           const SizedBox(height: 18),
           Expanded(
@@ -648,85 +630,23 @@ class _McpControlSheetState extends State<McpControlSheet> {
                 ),
 
                 const SizedBox(height: 22),
-                Text(
-                  'AUDIT LOG',
-                  style: TextStyle(
-                    color: t.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                HarrborGroupedCard(
-                  children: [
-                    if (auditEntries.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          'No tool calls recorded yet.',
-                          style: TextStyle(color: t.textMuted, fontSize: 12.5),
-                        ),
-                      )
-                    else
-                      for (var i = 0; i < auditEntries.length; i++) ...[
-                        if (i > 0) Divider(height: 1, color: t.borderSubtle),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _formatIsoShort('${auditEntries[i]['ts'] ?? ''}'),
-                                style: TextStyle(
-                                  color: t.textMuted,
-                                  fontSize: 11.5,
-                                  fontFamily: 'monospace',
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${auditEntries[i]['tool'] ?? ''}',
-                                      style: TextStyle(
-                                        color: t.textTitle,
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    if ('${auditEntries[i]['args'] ?? ''}'.isNotEmpty)
-                                      Text(
-                                        '${auditEntries[i]['args']}',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: t.textMuted,
-                                          fontSize: 11.5,
-                                          fontFamily: 'monospace',
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              HarrborStatusBadge(
-                                label: auditEntries[i]['ok'] == true
-                                    ? (auditEntries[i]['exit_code'] != null
-                                        ? 'exit ${auditEntries[i]['exit_code']}'
-                                        : 'OK')
-                                    : 'Error',
-                                tone: auditEntries[i]['ok'] == true
-                                    ? HarrborBadgeTone.healthy
-                                    : HarrborBadgeTone.error,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                HarrborLogConsole(
+                  title: 'Activity log',
+                  maxHeight: 320,
+                  onCopyLog: (text) => _copyText(text, 'Activity log copied', ''),
+                  entries: [
+                    for (final e in auditEntries)
+                      HarrborConsoleLogEntry(
+                        timestamp: _formatIsoShort('${e['ts'] ?? ''}'),
+                        source: '${e['tool'] ?? ''}',
+                        severity: e['ok'] == true
+                            ? HarrborLogSeverity.info
+                            : HarrborLogSeverity.error,
+                        message: [
+                          if (e['exit_code'] != null) '(exit ${e['exit_code']})',
+                          '${e['args'] ?? ''}',
+                        ].join(' ').trim(),
+                      ),
                   ],
                 ),
               ],

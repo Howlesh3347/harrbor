@@ -1,8 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
+
+import 'update_apply.dart';
 
 const MethodChannel _androidUpdaterChannel =
     MethodChannel('com.harrbor.harrbor_app/updater');
@@ -17,8 +22,8 @@ String _harrborBaseDataDir() {
   return '${Directory.systemTemp.path}\\Harrbor';
 }
 
-File _pendingUpdateFile() =>
-    File('${_harrborBaseDataDir()}\\logs\\pending_update.json');
+File _updateResultFile() =>
+    File('${_harrborBaseDataDir()}\\logs\\update_result.json');
 
 File _updateLogFile() =>
     File('${_harrborBaseDataDir()}\\logs\\update.log');
@@ -32,30 +37,68 @@ Future<void> _appendUpdateLog(String message) async {
   } catch (_) {}
 }
 
-/// Checks if a previous Windows update attempt did not complete so the shell
-/// can notify the user instead of failing silently.
-Future<String?> checkPendingUpdateFailure(String currentVersion) async {
+/// Reads how the last update went (once), and clears what it left behind.
+/// Returns null when no update ran since the last start.
+Future<UpdateOutcome?> takeLastUpdateOutcome() async {
   if (!Platform.isWindows) return null;
-  final file = _pendingUpdateFile();
-  if (!await file.exists()) return null;
+  final file = _updateResultFile();
+  UpdateOutcome? outcome;
   try {
-    final decoded = jsonDecode(await file.readAsString());
-    if (decoded is! Map) {
+    if (await file.exists()) {
+      outcome = UpdateOutcome.fromJson(
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>,
+      );
       await file.delete();
-      return null;
     }
-    final target = '${decoded['target_version'] ?? ''}'.trim();
-    if (target.isEmpty || compareSemVer(currentVersion, target) >= 0) {
-      await file.delete();
-      return null;
+  } catch (_) {}
+  // The installer step may still be closing, so give it a moment.
+  Future<void>.delayed(const Duration(seconds: 8), () async {
+    final installDir = File(Platform.resolvedExecutable).parent.path;
+    for (final dir in [
+      Directory('${_harrborBaseDataDir()}\\update'),
+      Directory('$installDir\\$kRollbackFolder'),
+    ]) {
+      try {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } catch (_) {}
     }
+  });
+  return outcome;
+}
+
+/// Checks a download against the SHA256SUMS.txt published with the release.
+bool matchesChecksum(String sums, String fileName, String actualSha256) {
+  for (final line in const LineSplitter().convert(sums)) {
+    final parts = line.trim().split(RegExp(r'\s+'));
+    if (parts.length < 2) continue;
+    final name = parts.sublist(1).join(' ').replaceFirst('*', '');
+    if (name == fileName) return parts.first.toLowerCase() == actualSha256;
+  }
+  return false;
+}
+
+Future<void> _verifyDownload(
+  HarrborAppRelease release,
+  String assetUrl,
+  File file,
+  String workDir,
+) async {
+  final sumsUrl = release.checksumsUrl;
+  if (sumsUrl == null) return;
+  final sums = await HarrborUpdateController.downloadFile(
+    url: sumsUrl,
+    destinationPath: '$workDir${Platform.pathSeparator}SHA256SUMS.txt',
+  );
+  final path = file.path;
+  final digest = await Isolate.run(
+    () async => (await sha256.bind(File(path).openRead()).first).toString(),
+  );
+  final name = Uri.decodeComponent(Uri.parse(assetUrl).pathSegments.last);
+  if (!matchesChecksum(await sums.readAsString(), name, digest)) {
     await file.delete();
-    return target;
-  } catch (_) {
-    try {
-      await file.delete();
-    } catch (_) {}
-    return null;
+    throw const FormatException(
+      'the download does not match its published checksum, so it was discarded',
+    );
   }
 }
 
@@ -97,114 +140,74 @@ Future<HarrborUpdateInstallResult> _installWindowsUpdate(
     );
   }
 
-  final baseDir = _harrborBaseDataDir();
-  final workDir = '$baseDir\\update';
+  final workDir = '${_harrborBaseDataDir()}\\update';
   final stagingDir = '$workDir\\staging';
-  final logsDir = '$baseDir\\logs';
   final zipPath = '$workDir\\harrbor-windows-x64.zip';
   final installDir = File(executablePath).parent.path;
 
-  await Directory(workDir).create(recursive: true);
-  await Directory(logsDir).create(recursive: true);
+  // Find out now, not after closing, whether this folder can be changed.
+  try {
+    final probe = File('$installDir\\.harrbor-write-test');
+    await probe.writeAsString('ok');
+    await probe.delete();
+  } catch (_) {
+    return HarrborUpdateInstallResult(
+      ok: false,
+      message: 'Harrbor cannot change files in $installDir. '
+          'Move the Harrbor folder somewhere you own, such as D:\\Harrbor.',
+    );
+  }
+
+  final work = Directory(workDir);
+  if (await work.exists()) await work.delete(recursive: true);
+  await work.create(recursive: true);
   await _appendUpdateLog('Starting update to v${release.version} in $installDir');
 
-  onProgress(0.0, 'Downloading v${release.version} for Windows...');
-  await HarrborUpdateController.downloadFile(
+  onProgress(0.0, 'Downloading v${release.version}...');
+  final zip = await HarrborUpdateController.downloadFile(
     url: url,
     destinationPath: zipPath,
     onProgress: (p) {
-      final pct = p == null ? '' : ' (${(p * 100).round()}%)';
-      onProgress(p, 'Downloading v${release.version}$pct...');
+      final pct = p == null ? '' : ' ${(p * 100).round()}%';
+      onProgress(p, 'Downloading v${release.version}$pct');
     },
   );
-  await _appendUpdateLog('Downloaded archive to $zipPath');
+  onProgress(null, 'Checking the download...');
+  await _verifyDownload(release, url, zip, workDir);
 
-  // Extract BEFORE closing Harrbor using Windows' built-in signed tar.exe.
-  onProgress(null, 'Extracting update...');
-  final staging = Directory(stagingDir);
-  if (await staging.exists()) {
-    await staging.delete(recursive: true);
-  }
-  await staging.create(recursive: true);
-
-  final extractResult = await Process.run(
-    'tar.exe',
-    ['-xf', zipPath, '-C', stagingDir],
-  );
-  if (extractResult.exitCode != 0) {
-    final msg = 'Extraction failed (exit ${extractResult.exitCode}): ${extractResult.stderr}';
-    await _appendUpdateLog(msg);
-    return const HarrborUpdateInstallResult(
-      ok: false,
-      message: 'Could not extract update archive. Check update.log for details.',
-    );
-  }
-
+  // Unpacked inside the app: starting tar, cmd or PowerShell would each open a
+  // console window.
+  onProgress(null, 'Unpacking v${release.version}...');
+  await Isolate.run(() => extractFileToDisk(zipPath, stagingDir));
   final stagedExe = File('$stagingDir\\Harrbor.exe');
   if (!await stagedExe.exists()) {
-    await _appendUpdateLog('Harrbor.exe missing from staging dir after extraction.');
+    await _appendUpdateLog('Harrbor.exe missing after unpacking.');
     return const HarrborUpdateInstallResult(
       ok: false,
-      message: 'Update archive is incomplete (Harrbor.exe not found).',
+      message: 'The update is incomplete: Harrbor.exe was not in it.',
     );
   }
 
-  // Record pending update marker so next launch can report if apply failed.
-  final pendingFile = _pendingUpdateFile();
-  await pendingFile.parent.create(recursive: true);
-  await pendingFile.writeAsString(
-    jsonEncode({
-      'target_version': release.version,
-      'started_at': DateTime.now().toUtc().toIso8601String(),
-    }),
+  final job = UpdateJob(
+    version: release.version,
+    stagingDir: stagingDir,
+    targetDir: installDir,
+    logPath: _updateLogFile().path,
+    resultPath: _updateResultFile().path,
   );
+  final jobFile = File('$workDir\\job.json');
+  await jobFile.writeAsString(jsonEncode(job.toJson()));
 
-  // Use standard cmd.exe batch + robocopy (no PowerShell ExecutionPolicy Bypass).
-  final logPath = _updateLogFile().path;
-  final scriptFile = File('$workDir\\apply_update.cmd');
-  await scriptFile.writeAsString('''
-@echo off
-setlocal enableextensions
-set "LOG=$logPath"
-set "STAGING=$stagingDir"
-set "TARGET=$installDir"
-set "BACKUP=$workDir\\rollback"
-echo [%DATE% %TIME%] Waiting for Harrbor (PID $pid) to exit...>>"%LOG%"
-for /L %%I in (1,1,40) do (
-  tasklist /FI "PID eq $pid" 2>NUL | find /I "$pid" >NUL
-  if errorlevel 1 goto :exited
-  ping -n 1 -w 250 127.0.0.1 >NUL
-)
-:exited
-if exist "%BACKUP%" rmdir /S /Q "%BACKUP%" >NUL 2>&1
-mkdir "%BACKUP%" >NUL 2>&1
-if exist "%TARGET%\\Harrbor.exe" copy /Y "%TARGET%\\Harrbor.exe" "%BACKUP%\\Harrbor.exe" >NUL 2>&1
-echo [%DATE% %TIME%] Applying staged files to "%TARGET%"...>>"%LOG%"
-robocopy "%STAGING%" "%TARGET%" /E /IS /IT /R:5 /W:1 /NP /NFL /NDL >>"%LOG%" 2>&1
-set "RC=%ERRORLEVEL%"
-if %RC% GEQ 8 (
-  echo [%DATE% %TIME%] Robocopy failed with exit %RC%. Restoring rollback executable...>>"%LOG%"
-  if exist "%BACKUP%\\Harrbor.exe" copy /Y "%BACKUP%\\Harrbor.exe" "%TARGET%\\Harrbor.exe" >NUL 2>&1
-  goto :launch
-)
-echo [%DATE% %TIME%] Update applied successfully (robocopy exit %RC%).>>"%LOG%"
-rmdir /S /Q "%STAGING%" >NUL 2>&1
-del /Q "$zipPath" >NUL 2>&1
-:launch
-if exist "%TARGET%\\harrbor_app.exe" del /Q "%TARGET%\\harrbor_app.exe" >NUL 2>&1
-echo [%DATE% %TIME%] Relaunching Harrbor.exe...>>"%LOG%"
-start "" /D "%TARGET%" "%TARGET%\\Harrbor.exe"
-exit /b 0
-''');
-
-  onProgress(null, 'Applying update and relaunching...');
-  await _appendUpdateLog('Launching apply_update.cmd');
+  onProgress(null, 'Installing v${release.version}. Harrbor will reopen by itself.');
+  await _appendUpdateLog('Closing so the new version can take over');
+  // The new version installs itself: no script, no console window.
   await Process.start(
-    'cmd.exe',
-    ['/c', scriptFile.path],
+    stagedExe.path,
+    [kApplyUpdateFlag, jobFile.path],
+    workingDirectory: stagingDir,
     mode: ProcessStartMode.detached,
   );
-  await Future<void>.delayed(const Duration(milliseconds: 250));
+  await Future<void>.delayed(const Duration(milliseconds: 600));
   exit(0);
 }
 
@@ -239,6 +242,9 @@ Future<HarrborUpdateInstallResult> _installAndroidUpdate(
       onProgress(p, 'Downloading v${release.version}$pct...');
     },
   );
+
+  onProgress(null, 'Checking the download...');
+  await _verifyDownload(release, url, File(apkPath), updateDir);
 
   onProgress(null, 'Opening Android installer...');
   final outcome = await _androidUpdaterChannel.invokeMethod<String>(

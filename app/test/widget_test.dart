@@ -38,8 +38,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My files'), findsWidgets);
 
-    // Return from Files module window via OpenModulesBar Home button.
-    await tester.tap(find.byTooltip('Home'));
+    // Close the Files window.
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
 
@@ -92,11 +92,11 @@ void main() {
     expect(find.byKey(const ValueKey('mcp_token_ttl_dropdown')), findsOneWidget);
     expect(find.byKey(const ValueKey('mcp_generate_token_btn')), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('AUDIT LOG'),
+      find.text('Activity log'),
       250,
       scrollable: find.byType(Scrollable).last,
     );
-    expect(find.text('AUDIT LOG'), findsOneWidget);
+    expect(find.text('Activity log'), findsOneWidget);
     await tester.tap(find.byTooltip('Close').last);
     await tester.pumpAndSettle();
 

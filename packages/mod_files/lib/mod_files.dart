@@ -963,18 +963,21 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     },
                   ));
 
+        final contentPadding = HarrborWindow.contentPadding(constraints.maxWidth);
         final centerPane = Padding(
           padding: EdgeInsets.fromLTRB(
-            isDesktop ? 8 : t.spaceMd,
-            isDesktop ? 16 : 8,
-            isDesktop ? 12 : t.spaceMd,
-            isDesktop ? 16 : t.spaceMd,
+            isDesktop ? 0 : contentPadding.left,
+            isDesktop ? 0 : 10,
+            isDesktop ? 0 : contentPadding.right,
+            isDesktop ? 28 : 16,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.only(right: 40),
+                padding: EdgeInsets.only(
+                  right: isDesktop ? HarrborWindow.closeButtonSpace : 0,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -987,17 +990,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: t.groupFill,
-                    borderRadius: BorderRadius.circular(t.radiusWindow),
-                    border: Border.all(
-                      color: const Color(0x0DFFFFFF),
-                      width: 0.6,
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(t.radiusWindow),
+                child: HarrborCard(
+                    padding: EdgeInsets.zero,
                     child: !_canWrite
                         ? explorerBody
                         : DropTarget(
@@ -1041,7 +1035,6 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                               ],
                             ),
                           ),
-                  ),
                 ),
               ),
             ],
@@ -1049,102 +1042,92 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         );
 
         if (isDesktop) {
-          return Row(
+          return Padding(
+            padding: contentPadding,
+            child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: 230,
-                child: Container(
-                  padding: EdgeInsets.all(t.spaceMd),
-                  decoration: BoxDecoration(
-                    color: t.surfaceSubtle,
-                    border: Border(right: BorderSide(color: t.borderSubtle)),
-                  ),
+                width: 260,
+                child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        'Files',
-                        style: TextStyle(
-                          color: t.textHeading,
-                          fontSize: 32,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.9,
-                          height: 1.0,
-                        ),
+                      const HarrborWindowHeader(
+                        title: 'Files',
+                        clearCloseButton: false,
                       ),
                       const SizedBox(height: 18),
-                      const HarrborSectionHeader(title: 'Drive roots'),
-                      HarrborSidebarNavItem(
-                        icon: Icons.folder_special_outlined,
-                        label: DriveRootScope.personal.label,
-                        selected: _root == DriveRootScope.personal,
-                        onTap: () => _selectRoot(DriveRootScope.personal),
-                      ),
-                      const SizedBox(height: 4),
-                      HarrborSidebarNavItem(
-                        icon: Icons.visibility_outlined,
-                        label: DriveRootScope.workReadOnly.label,
-                        selected: _root == DriveRootScope.workReadOnly,
-                        onTap: () => _selectRoot(DriveRootScope.workReadOnly),
-                      ),
-                      const Spacer(),
-                      HarrborSurface(
-                        variant: HarrborSurfaceVariant.subtle,
-                        padding: const EdgeInsets.all(12),
+                      HarrborCard(
+                        padding: const EdgeInsets.all(8),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Google Drive (Encrypted)',
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                            HarrborSidebarNavItem(
+                              icon: Icons.folder_special_outlined,
+                              label: DriveRootScope.personal.label,
+                              selected: _root == DriveRootScope.personal,
+                              onTap: () => _selectRoot(DriveRootScope.personal),
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              '${usedTb.toStringAsFixed(2)} TB / ${totalTb.toStringAsFixed(1)} TB',
-                              style:
-                                  TextStyle(color: t.textMuted, fontSize: 11),
-                            ),
-                            const SizedBox(height: 8),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(999),
-                              child: LinearProgressIndicator(
-                                value: totalTb == 0 ? 0 : usedTb / totalTb,
-                                minHeight: 5,
-                                backgroundColor: t.canvas,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(t.accent),
-                              ),
+                            HarrborSidebarNavItem(
+                              icon: Icons.visibility_outlined,
+                              label: DriveRootScope.workReadOnly.label,
+                              selected: _root == DriveRootScope.workReadOnly,
+                              onTap: () =>
+                                  _selectRoot(DriveRootScope.workReadOnly),
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      if (totalTb > 0)
+                        HarrborMetricGaugeCard(
+                          title: 'Google Drive',
+                          value: usedTb >= 1
+                              ? '${usedTb.toStringAsFixed(2)} TB'
+                              : '${(usedTb * 1024).round()} GB',
+                          subtitle: 'of ${totalTb.toStringAsFixed(1)} TB, encrypted',
+                          progress: usedTb / totalTb,
+                          visual: HarrborMeterVisual.ring,
+                          showThresholdStatus: false,
+                        ),
                     ],
                   ),
                 ),
               ),
+              const SizedBox(width: 36),
               Expanded(child: centerPane),
               if (_selected != null) ...[
-                VerticalDivider(width: 1, color: t.borderSubtle),
+                const SizedBox(width: 20),
                 SizedBox(
                   width: 260,
                   child: Padding(
-                    padding: EdgeInsets.all(t.spaceMd),
-                    child: _buildInspectorContent(t, _selected!),
+                    padding: const EdgeInsets.only(top: 44),
+                    child: SingleChildScrollView(
+                      child: _buildInspectorContent(t, _selected!),
+                    ),
                   ),
                 ),
               ],
             ],
+            ),
           );
         }
 
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(t.spaceMd, t.spaceSm, t.spaceMd, 0),
+              padding: contentPadding,
+              child: const HarrborWindowHeader(title: 'Files'),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                contentPadding.left,
+                16,
+                contentPadding.right,
+                0,
+              ),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: HarrborSegmented<DriveRootScope>(
@@ -1170,8 +1153,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const HarrborSectionHeader(title: 'Details'),
-        HarrborSurface(
-          variant: HarrborSurfaceVariant.subtle,
+        HarrborCard(
+          variant: HarrborCardVariant.inset,
           padding: EdgeInsets.all(t.spaceMd),
           child: Column(
             children: [
@@ -1201,12 +1184,6 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         HarrborSettingsRow(title: 'Size', subtitle: entry.sizeLabel),
         HarrborSettingsRow(title: 'Modified', subtitle: entry.modifiedLabel),
         HarrborSettingsRow(title: 'Path', subtitle: entry.fullPath),
-        const SizedBox(height: 12),
-        Text(
-          'File download & "Open with" are coming in the next Files update.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: t.textMuted, fontSize: 12),
-        ),
       ],
     );
   }

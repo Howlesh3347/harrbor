@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -100,6 +102,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _checkingHealth = false;
   bool _testingServer = false;
   bool _syncingServer = false;
+  Timer? _meterTimer;
+  bool _wasConnected = false;
   Map<String, dynamic>? _telemetry;
   Map<String, dynamic>? _quota;
   Map<String, dynamic>? _backupStatus;
@@ -124,6 +128,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _apiTokenController = TextEditingController(
       text: widget.runtime.connection.config.apiToken,
     );
+    _wasConnected = widget.runtime.connection.isConnected;
+    widget.runtime.connection.addListener(_onConnectionChanged);
+    _meterTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _loadLiveMeters(),
+    );
     _loadLiveMeters();
   }
 
@@ -140,6 +150,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _meterTimer?.cancel();
+    widget.runtime.connection.removeListener(_onConnectionChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
     _nameController.dispose();
@@ -165,21 +177,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     final client = widget.runtime.connection.client;
     if (client == null) return;
-    try {
-      final tel = await client.fetchTelemetry();
-      final q = await client.fetchDriveQuota();
-      final b = await client.fetchBackupStatus().catchError((_) => <String, dynamic>{});
-      final m = await client.fetchMcpStatus().catchError((_) => <String, dynamic>{});
-      if (!mounted) return;
-      setState(() {
-        _telemetry = tel;
-        _quota = q;
-        if (b.isNotEmpty) _backupStatus = b;
-        if (m.isNotEmpty) _mcpStatus = m;
-      });
-    } catch (_) {
-      // Quietly keep cached/placeholder values.
+    // Loaded separately: one slow or failing answer must not blank the others.
+    void load(Future<Map<String, dynamic>> request, void Function(Map<String, dynamic>) store) {
+      unawaited(request.then((value) {
+        if (mounted && value.isNotEmpty) setState(() => store(value));
+      }).catchError((_) {}));
     }
+
+    load(client.fetchTelemetry(), (v) => _telemetry = v);
+    load(client.fetchDriveQuota(), (v) => _quota = v);
+    load(client.fetchBackupStatus(), (v) => _backupStatus = v);
+    load(client.fetchMcpStatus(), (v) => _mcpStatus = v);
+  }
+
+  void _onConnectionChanged() {
+    final connected = widget.runtime.connection.isConnected;
+    if (connected == _wasConnected) return;
+    _wasConnected = connected;
+    if (connected) _loadLiveMeters();
   }
 
   Future<void> _signOut() async {
@@ -758,7 +773,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         if (isDesktop) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(36, 30, 36, 0),
+            padding: HarrborWindow.contentPadding(constraints.maxWidth),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -803,7 +818,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             padding: const EdgeInsets.fromLTRB(18, 22, 18, 36),
             children: [
-              _buildTitle(t),
+              const HarrborWindowHeader(title: 'Settings'),
               const SizedBox(height: 18),
               // Tabs and search come first so they are reachable without
               // scrolling; the profile card only shows on the overview, never
@@ -838,17 +853,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildTitle(HarrborThemeTokens t) => Text(
-        'Settings',
-        style: TextStyle(
-          color: t.textHeading,
-          fontSize: 36,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -1.0,
-          height: 1.0,
-        ),
-      );
-
   Widget _buildProfileColumn(HarrborThemeTokens t, {bool showTitle = true}) {
     final conn = widget.runtime.connection;
     final health = conn.health;
@@ -869,7 +873,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showTitle) ...[
-          _buildTitle(t),
+          const HarrborWindowHeader(
+            title: 'Settings',
+            clearCloseButton: false,
+          ),
           const SizedBox(height: 18),
         ],
         // Framed live wallpaper preview + overlapping gradient avatar.
@@ -984,7 +991,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        HarrborEdgeCard(
+        HarrborCard(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Column(
             children: [
@@ -1024,48 +1031,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         const SizedBox(height: 12),
-        _MeterCard(
-          label: 'Google Drive',
-          valueText: driveUsed != null && driveTotal != null
-              ? '$driveUsed TB / $driveTotal TB'
-              : '5.0 TB vault',
-          ratio: (driveUsed is num && driveTotal is num && driveTotal > 0)
-              ? (driveUsed / driveTotal).clamp(0.0, 1.0)
-              : 0.02,
-          t: t,
+        HarrborMetricGaugeCard.dense(
+          title: 'Google Drive',
+          value: driveUsed is num && driveTotal is num
+              ? '${driveUsed >= 1 ? '${driveUsed.toStringAsFixed(2)} TB' : '${(driveUsed * 1024).round()} GB'} of ${driveTotal.toStringAsFixed(1)} TB'
+              : _meterPlaceholder,
+          progress: driveUsed is num && driveTotal is num && driveTotal > 0
+              ? driveUsed / driveTotal
+              : 0,
         ),
         const SizedBox(height: 10),
-        _MeterCard(
-          label: 'VPS Memory',
-          valueText: memUsed != null && memTotal != null
-              ? '${memUsed.toStringAsFixed(1)} GB / ${memTotal.toStringAsFixed(1)} GB'
-              : '—',
-          ratio: (memUsed != null && memTotal != null && memTotal > 0)
-              ? (memUsed / memTotal).clamp(0.0, 1.0)
-              : 0.0,
-          t: t,
+        HarrborMetricGaugeCard.dense(
+          title: 'Server memory',
+          value: memUsed != null && memTotal != null
+              ? '${memUsed.toStringAsFixed(1)} of ${memTotal.toStringAsFixed(1)} GB'
+              : _meterPlaceholder,
+          progress: memUsed != null && memTotal != null && memTotal > 0
+              ? memUsed / memTotal
+              : 0,
         ),
         const SizedBox(height: 10),
-        _MeterCard(
-          label: 'VPS Disk',
-          valueText: diskUsed != null && diskTotal != null
-              ? '${diskUsed.toStringAsFixed(1)} GB / ${diskTotal.toStringAsFixed(0)} GB'
-              : '—',
-          ratio: (diskUsed != null && diskTotal != null && diskTotal > 0)
-              ? (diskUsed / diskTotal).clamp(0.0, 1.0)
-              : 0.0,
-          t: t,
+        HarrborMetricGaugeCard.dense(
+          title: 'Server disk',
+          value: diskUsed != null && diskTotal != null
+              ? '${diskUsed.toStringAsFixed(0)} of ${diskTotal.toStringAsFixed(0)} GB'
+              : _meterPlaceholder,
+          progress: diskUsed != null && diskTotal != null && diskTotal > 0
+              ? diskUsed / diskTotal
+              : 0,
         ),
         const SizedBox(height: 10),
-        _MeterCard(
-          label: 'VPS CPU',
-          valueText: cpuPct != null ? '${cpuPct.toStringAsFixed(0)}%' : '—',
-          ratio: cpuPct != null ? (cpuPct / 100.0).clamp(0.0, 1.0) : 0.0,
-          t: t,
+        HarrborMetricGaugeCard.dense(
+          title: 'Server CPU',
+          value: cpuPct != null ? '${cpuPct.toStringAsFixed(0)}%' : _meterPlaceholder,
+          progress: cpuPct != null ? cpuPct / 100 : 0,
         ),
       ],
     );
   }
+
+  String get _meterPlaceholder =>
+      widget.runtime.connection.isConnected ? 'Loading' : 'Offline';
 
   Widget _buildTabAndSearchBar(HarrborThemeTokens t) {
     return Wrap(
@@ -1575,7 +1581,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       barrierColor: Colors.transparent,
       pageBuilder: (dialogContext, animation, secondaryAnimation) => Material(
         type: MaterialType.transparency,
-        child: HarrborSheetScaffold(
+        child: HarrborWindow(
+          overWindow: true,
           onClose: () => Navigator.of(dialogContext).pop(),
           child: BackupsSheet(
             runtime: widget.runtime,
@@ -1596,7 +1603,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       barrierColor: Colors.transparent,
       pageBuilder: (dialogContext, animation, secondaryAnimation) => Material(
         type: MaterialType.transparency,
-        child: HarrborSheetScaffold(
+        child: HarrborWindow(
+          overWindow: true,
           onClose: () => Navigator.of(dialogContext).pop(),
           child: McpControlSheet(
             runtime: widget.runtime,
@@ -1609,8 +1617,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  static const Map<int, String> _updateIntervals = {
+    0: 'Off',
+    60: 'Every hour',
+    360: 'Every 6 hours',
+    1440: 'Every day',
+    10080: 'Every week',
+  };
+
+  String _lastChecked(HarrborUpdateController updater) {
+    final at = updater.lastCheckedAt;
+    if (at == null || updater.status == HarrborUpdateStatus.checking) return '';
+    final minutes = DateTime.now().difference(at).inMinutes;
+    if (minutes < 1) return ' Checked just now.';
+    if (minutes < 60) return ' Checked $minutes min ago.';
+    return ' Checked ${minutes ~/ 60} h ago.';
+  }
+
   Widget? _buildSystemSection(HarrborThemeTokens t, ModuleRegistry registry) {
     final updater = widget.runtime.updater;
+    final checkMinutes = widget.runtime.settings.resolve<int>(
+      HarrborSettingKeys.updateCheckMinutes,
+      device: widget.previewDevice,
+      fallback: HarrborSettingKeys.defaultUpdateCheckMinutes,
+    );
+    final testBuilds = widget.runtime.settings.resolve<bool>(
+      HarrborSettingKeys.updateTestBuilds,
+      device: widget.previewDevice,
+      fallback: HarrborSettingKeys.defaultUpdateTestBuilds,
+    );
     final b = _backupStatus;
     final m = _mcpStatus;
     final backupSubtitle = b == null
@@ -1624,7 +1659,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     final showBackups = _matches('backup backups restore snapshot restic hetzner s3 b2');
     final showMcp = _matches('mcp remote access control claude token bearer kill switch audit oauth');
-    final showUpdates = _matches('update updates app version release install check');
+    final showUpdates = _matches('update updates app version release install check automatic timer interval test beta builds');
     if (!showBackups && !showMcp && !showUpdates) return null;
 
     return Column(
@@ -1669,17 +1704,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.system_update_alt,
                     highlightedIcon: updater.hasUpdate,
                     title: 'App updates',
-                    subtitle: updater.statusMessage ??
-                        updater.errorMessage ??
-                        'Current version: v${updater.currentVersion}',
+                    subtitle: updater.errorMessage ??
+                        (updater.statusMessage != null
+                            ? '${updater.statusMessage}${_lastChecked(updater)}'
+                            : 'Current version: v${updater.currentVersion}'),
                     trailing: Wrap(
                       spacing: 8,
+                      runSpacing: 8,
                       children: [
                         HarrborButton(
                           key: const ValueKey('check_app_updates'),
-                          label: updater.status == HarrborUpdateStatus.checking
-                              ? 'Checking'
-                              : 'Check for updates',
+                          label: 'Check now',
                           busy: updater.status == HarrborUpdateStatus.checking,
                           onPressed:
                               busy ? null : () => updater.checkForUpdates(),
@@ -1688,7 +1723,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           HarrborButton(
                             key: const ValueKey('install_app_update'),
                             label:
-                                'Install v${updater.availableRelease!.version}',
+                                'Update to v${updater.availableRelease!.version}',
                             variant: HarrborButtonVariant.primary,
                             onPressed: busy
                                 ? null
@@ -1713,6 +1748,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
                     child: LinearProgressIndicator(value: updater.progress),
+                  ),
+                if (showUpdates)
+                  _SettingsRow(
+                    icon: Icons.schedule_outlined,
+                    title: 'Check automatically',
+                    subtitle: 'How often Harrbor looks for a new version.',
+                    trailing: HarrborSelect<int>(
+                      key: const ValueKey('update_check_interval'),
+                      semanticLabel: 'Check for updates',
+                      value: _updateIntervals.containsKey(checkMinutes)
+                          ? checkMinutes
+                          : HarrborSettingKeys.defaultUpdateCheckMinutes,
+                      options: [
+                        for (final e in _updateIntervals.entries)
+                          HarrborOption(value: e.key, label: e.value),
+                      ],
+                      onChanged: (v) => widget.runtime.settings.setShared<int>(
+                        HarrborSettingKeys.updateCheckMinutes,
+                        v,
+                      ),
+                    ),
+                  ),
+                if (showUpdates)
+                  _SettingsRow(
+                    icon: Icons.science_outlined,
+                    title: 'Test builds',
+                    subtitle: 'Also offer early versions that are still being tested.',
+                    trailing: Switch(
+                      key: const ValueKey('update_test_builds'),
+                      value: testBuilds,
+                      onChanged: busy
+                          ? null
+                          : (v) {
+                              widget.runtime.settings.setShared<bool>(
+                                HarrborSettingKeys.updateTestBuilds,
+                                v,
+                              );
+                              updater.includeTestBuilds = v;
+                              updater.checkForUpdates();
+                            },
+                    ),
                   ),
               ],
             );
@@ -2029,69 +2105,6 @@ class _InfoRow extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MeterCard extends StatelessWidget {
-  const _MeterCard({
-    required this.label,
-    required this.valueText,
-    required this.ratio,
-    required this.t,
-  });
-
-  final String label;
-  final String valueText;
-  final double ratio;
-  final HarrborThemeTokens t;
-
-  @override
-  Widget build(BuildContext context) {
-    return HarrborEdgeCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  color: t.textLabel,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  valueText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 4,
-              backgroundColor: const Color(0x14FFFFFF),
-              valueColor: AlwaysStoppedAnimation<Color>(t.brandLightest),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

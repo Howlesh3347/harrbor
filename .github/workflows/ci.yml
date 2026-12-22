@@ -19,7 +19,7 @@ jobs:
         run: python3 tests/test_no_secrets.py
 
       - name: Launcher icon check
-        run: pip install --quiet pillow && python3 tests/test_branding.py && python3 tests/test_workflows.py
+        run: pip install --quiet pillow && python3 tests/test_branding.py && python3 tests/test_workflows.py && python3 tests/test_app_rules.py
 
       - uses: subosito/flutter-action@v2
         with:
@@ -124,6 +124,11 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath harrbor-windows-x64.zip
+
+      - name: Update a running Harrbor for real
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tests/windows_update_e2e.ps1 -Release app/build/windows/x64/runner/Release
 
       - uses: actions/upload-artifact@v4
         with:

@@ -694,7 +694,8 @@ Future<T?> showHarrborDialog<T>({
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: title,
-    barrierColor: const Color(0x99000000),
+    // No dimming anywhere in Harrbor; the dialog itself is solid.
+    barrierColor: Colors.transparent,
     transitionDuration: const Duration(milliseconds: 220),
     pageBuilder: (context, _, __) => _HarrborDialog<T>(
       title: title,
@@ -758,13 +759,13 @@ class _HarrborDialog<T> extends StatelessWidget {
               child: Container(
                 padding: EdgeInsets.all(t.spaceLg),
                 decoration: BoxDecoration(
-                  color: const Color(0xF2121216),
+                  color: t.dialogFill,
                   borderRadius: BorderRadius.circular(t.radiusWindow),
-                  border: Border.all(color: t.glassBorder),
+                  border: Border.all(color: t.borderStrong),
                   boxShadow: const [
                     BoxShadow(
-                      color: Color(0x80000000),
-                      blurRadius: 40,
+                      color: Color(0xB3000000),
+                      blurRadius: 48,
                       offset: Offset(0, 16),
                     ),
                   ],

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:file_picker/file_picker.dart';
+import 'package:harrbor_core/harrbor_core.dart';
 import 'package:open_filex/open_filex.dart';
 
 /// Size-limited local cache of recently opened files, so they open again
@@ -82,9 +83,9 @@ class FileCache {
 /// Returns null on success, or a short reason on failure.
 Future<String?> openWithSystem(File file) async {
   if (Platform.isWindows) {
-    // `start` uses the user's default app for the file type.
-    final result = await Process.run('cmd', ['/c', 'start', '', file.path]);
-    return result.exitCode == 0 ? null : 'No app is set up to open this type of file.';
+    return openWithWindowsShell(file.path)
+        ? null
+        : 'No app is set up to open this type of file.';
   }
   final result = await OpenFilex.open(file.path);
   return result.type == ResultType.done ? null : result.message;

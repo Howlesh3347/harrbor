@@ -41,18 +41,14 @@ Future<AppLaunchOutcome> launchInstalledApp(
     }
     try {
       final f = File(target);
-      if (f.existsSync()) {
-        await Process.start(
-          f.path,
-          const [],
-          workingDirectory: f.parent.path,
-          mode: ProcessStartMode.detached,
-        );
-      } else {
-        await Process.start(
-          'cmd',
-          ['/c', 'start', '', target],
-          mode: ProcessStartMode.detached,
+      final opened = openWithWindowsShell(
+        target,
+        workingDirectory: f.existsSync() ? f.parent.path : null,
+      );
+      if (!opened) {
+        return AppLaunchOutcome(
+          status: AppLaunchStatus.failed,
+          message: 'Windows could not open ${app.name}. Check its path in Settings.',
         );
       }
       return AppLaunchOutcome(

@@ -121,3 +121,6 @@ jobs:
             artifacts/harrbor-windows-x64/*.zip
             artifacts/SHA256SUMS.txt
           generate_release_notes: true
+          # v0.10.0-beta.1 is a test build: only people who turned on test
+          # builds are offered it.
+          prerelease: ${{ contains(github.ref_name, '-') }}

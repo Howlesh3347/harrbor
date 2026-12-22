@@ -12,7 +12,9 @@ Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are 
 | `file_picker` | `mod_files` | Choosing files to upload |
 | `desktop_drop` | `mod_files` | Drag-and-drop upload on Windows |
 | `open_filex` | `mod_files` | Opening a file in another app on Android |
-| `crypto` | `mod_files` | Stable cache keys for recently opened files |
+| `crypto` | `mod_files`, `app` | Stable cache keys for recently opened files; checking update downloads |
+| `archive` | `app` | Unpacking updates inside the app, without starting a console tool |
+| `ffi` | `harrbor_core` | Calling the Windows shell to open files and programs without a console window |
 
 ## Server (harrbor-api)
 

@@ -116,36 +116,16 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
     final reserveSharePct = _state.dipReserveShare * 100;
     final reserveOverCap = _state.dipReserveShare > _config.dipReserveCapMax;
 
-    return ListView(
-      padding: EdgeInsets.all(t.spaceLg),
+    return LayoutBuilder(
+      builder: (context, box) => ListView(
+      padding: HarrborWindow.contentPadding(box.maxWidth).copyWith(bottom: 36),
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: t.spaceMd,
-          runSpacing: t.spaceSm,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Portfolio overview',
-                  style: TextStyle(
-                    color: t.textPrimary,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _liveQuotes != null
-                      ? 'Live BTC \$${_formatNumber(_liveQuotes!['btc_usd'])} · USD/PKR ${_formatNumber(_liveQuotes!['usd_pkr'])} · Gold PKR ${_formatNumber(_liveQuotes!['gold_pkr_per_tola'])}/tola'
-                      : 'Zero-custody read-only tracking · Preview market feed',
-                  style: TextStyle(color: t.textMuted, fontSize: 13),
-                ),
-              ],
-            ),
-            Wrap(
+        HarrborWindowHeader(
+          title: 'Portfolio',
+          subtitle: _liveQuotes != null
+              ? 'Live BTC \$${_formatNumber(_liveQuotes!['btc_usd'])} · USD/PKR ${_formatNumber(_liveQuotes!['usd_pkr'])} · Gold PKR ${_formatNumber(_liveQuotes!['gold_pkr_per_tola'])}/tola'
+              : 'Zero-custody read-only tracking · Preview market feed',
+          trailing: Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
@@ -160,7 +140,6 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                 ),
               ],
             ),
-          ],
         ),
         SizedBox(height: t.spaceLg),
 
@@ -228,7 +207,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
         SizedBox(height: t.spaceLg),
 
         // Interactive Monthly Deposit Calculator.
-        HarrborWindowFrame(
+        HarrborSectionCard(
           title: 'Monthly contribution calculator',
           subtitle:
               'Enter your PKR deposit to split across target sleeves and Dip Reserve.',
@@ -286,8 +265,8 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
               ),
               if (plan.dipReserveOverCap) ...[
                 const SizedBox(height: 8),
-                HarrborSurface(
-                  variant: HarrborSurfaceVariant.subtle,
+                HarrborCard(
+                  variant: HarrborCardVariant.inset,
                   padding: const EdgeInsets.all(12),
                   child: Text(
                     'Dip Reserve exceeds the ${(_config.dipReserveCapMax * 100).round()}% cap. '
@@ -302,7 +281,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
         SizedBox(height: t.spaceLg),
 
         // Allocation Target vs Actual + Editable Rules.
-        HarrborWindowFrame(
+        HarrborSectionCard(
           title: 'Target vs. actual allocation',
           subtitle:
               'Flags sleeves drifting beyond ±${(_config.driftBand * 100).round()}%.',
@@ -416,7 +395,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
           builder: (context, constraints) {
             final sideBySide = constraints.maxWidth >= 820;
 
-            final alertsCard = HarrborWindowFrame(
+            final alertsCard = HarrborSectionCard(
               title: 'Drawdown alerts',
               subtitle: 'Deduplicated until recovery or higher tier.',
               bodyPadding: EdgeInsets.zero,
@@ -444,7 +423,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
                     ),
             );
 
-            final dividendCard = HarrborWindowFrame(
+            final dividendCard = HarrborSectionCard(
               title: 'Dividend recycler',
               subtitle: 'Routes dividends to the most underweight sleeve.',
               child: Column(
@@ -496,7 +475,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
         ),
         SizedBox(height: t.spaceLg),
 
-        HarrborWindowFrame(
+        HarrborSectionCard(
           title: 'Market news & summaries',
           subtitle: 'Asset-level feed preview for PSX, Gold, and Bitcoin.',
           bodyPadding: EdgeInsets.zero,
@@ -518,6 +497,7 @@ class _PortfolioDashboardViewState extends State<_PortfolioDashboardView> {
           ),
         ),
       ],
+    ),
     );
   }
 }

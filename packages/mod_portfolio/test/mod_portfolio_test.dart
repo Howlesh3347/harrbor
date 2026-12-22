@@ -139,7 +139,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Portfolio overview'), findsOneWidget);
+    expect(find.text('Portfolio'), findsOneWidget);
     expect(find.text('Monthly contribution calculator'), findsOneWidget);
 
     await tester.enterText(
@@ -152,6 +152,6 @@ void main() {
     // Narrow mobile check.
     tester.view.physicalSize = const Size(390, 844);
     await tester.pumpAndSettle();
-    expect(find.text('Portfolio overview'), findsOneWidget);
+    expect(find.text('Portfolio'), findsOneWidget);
   });
 }

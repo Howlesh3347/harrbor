@@ -4,32 +4,47 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-/// Compares two semantic version strings (ignoring leading `v`/`V`, `-pre`, and `+build`).
+/// Compares two semantic versions (ignoring a leading `v` and `+build`).
+///
+/// A test build such as `0.10.0-beta.2` is newer than `0.10.0-beta.1` and older
+/// than the finished `0.10.0`.
 ///
 /// Returns `< 0` when [a] < [b], `0` when equal, and `> 0` when [a] > [b].
 int compareSemVer(String a, String b) {
-  List<int> parse(String raw) {
+  (List<int>, List<String>) parse(String raw) {
     var cleaned = raw.trim();
     if (cleaned.startsWith('v') || cleaned.startsWith('V')) {
       cleaned = cleaned.substring(1);
     }
-    final plusIdx = cleaned.indexOf('+');
-    if (plusIdx >= 0) cleaned = cleaned.substring(0, plusIdx);
-    final dashIdx = cleaned.indexOf('-');
-    if (dashIdx >= 0) cleaned = cleaned.substring(0, dashIdx);
-    final parts = cleaned.split('.');
-    return List<int>.generate(
-      3,
-      (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+    cleaned = cleaned.split('+').first;
+    final dash = cleaned.indexOf('-');
+    final pre = dash < 0 ? '' : cleaned.substring(dash + 1);
+    final parts = (dash < 0 ? cleaned : cleaned.substring(0, dash)).split('.');
+    return (
+      List<int>.generate(
+        3,
+        (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+      ),
+      pre.isEmpty ? const [] : pre.split('.'),
     );
   }
 
-  final pa = parse(a);
-  final pb = parse(b);
+  final (na, pa) = parse(a);
+  final (nb, pb) = parse(b);
   for (var i = 0; i < 3; i++) {
-    if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
+    if (na[i] != nb[i]) return na[i].compareTo(nb[i]);
   }
-  return 0;
+  if (pa.isEmpty || pb.isEmpty) {
+    if (pa.isEmpty && pb.isEmpty) return 0;
+    return pa.isEmpty ? 1 : -1;
+  }
+  for (var i = 0; i < pa.length && i < pb.length; i++) {
+    final x = int.tryParse(pa[i]);
+    final y = int.tryParse(pb[i]);
+    final c = x != null && y != null ? x.compareTo(y) : pa[i].compareTo(pb[i]);
+    if (c != 0) return c;
+  }
+  return pa.length.compareTo(pb.length);
 }
 
 /// Metadata parsed from a GitHub Release payload.
@@ -41,6 +56,8 @@ class HarrborAppRelease {
     required this.htmlUrl,
     this.windowsAssetUrl,
     this.androidAssetUrl,
+    this.checksumsUrl,
+    this.isTestBuild = false,
     this.publishedAt,
   });
 
@@ -50,6 +67,10 @@ class HarrborAppRelease {
   final String htmlUrl;
   final String? windowsAssetUrl;
   final String? androidAssetUrl;
+
+  /// SHA256SUMS.txt published with the release, if any.
+  final String? checksumsUrl;
+  final bool isTestBuild;
   final DateTime? publishedAt;
 
   factory HarrborAppRelease.fromGitHubJson(Map<String, dynamic> json) {
@@ -59,6 +80,7 @@ class HarrborAppRelease {
         : tag;
     String? windowsUrl;
     String? androidUrl;
+    String? checksumsUrl;
     final rawAssets = json['assets'];
     if (rawAssets is List) {
       for (final item in rawAssets) {
@@ -66,7 +88,9 @@ class HarrborAppRelease {
         final name = '${item['name'] ?? ''}'.toLowerCase();
         final url = '${item['browser_download_url'] ?? ''}'.trim();
         if (url.isEmpty) continue;
-        if (windowsUrl == null &&
+        if (name == 'sha256sums.txt') {
+          checksumsUrl = url;
+        } else if (windowsUrl == null &&
             name.endsWith('.zip') &&
             name.contains('windows')) {
           windowsUrl = url;
@@ -96,6 +120,8 @@ class HarrborAppRelease {
       htmlUrl: '${json['html_url'] ?? ''}'.trim(),
       windowsAssetUrl: windowsUrl,
       androidAssetUrl: androidUrl,
+      checksumsUrl: checksumsUrl,
+      isTestBuild: json['prerelease'] == true,
       publishedAt: DateTime.tryParse('${json['published_at'] ?? ''}'),
     );
   }
@@ -149,6 +175,9 @@ class HarrborUpdateController extends ChangeNotifier {
   final Duration timeout;
   final HarrborUpdateInstallCallback? installer;
 
+  /// Also offer test builds (GitHub pre-releases).
+  bool includeTestBuilds = false;
+
   HarrborUpdateStatus _status = HarrborUpdateStatus.idle;
   HarrborAppRelease? _availableRelease;
   double? _progress;
@@ -167,9 +196,38 @@ class HarrborUpdateController extends ChangeNotifier {
       _availableRelease != null &&
       compareSemVer(_availableRelease!.version, currentVersion) > 0;
 
+  /// Whether an automatic check should run now. [everyMinutes] of 0 means the
+  /// user turned automatic checks off.
+  bool isCheckDue(int everyMinutes, {DateTime? now}) {
+    if (everyMinutes <= 0) return false;
+    final last = _lastCheckedAt;
+    if (last == null) return true;
+    return (now ?? DateTime.now()).difference(last).inMinutes >= everyMinutes;
+  }
+
   Uri get _latestReleaseUri =>
       latestReleaseUriOverride ??
-      Uri.parse('https://api.github.com/repos/$repoSlug/releases/latest');
+      Uri.parse(
+        includeTestBuilds
+            ? 'https://api.github.com/repos/$repoSlug/releases?per_page=20'
+            : 'https://api.github.com/repos/$repoSlug/releases/latest',
+      );
+
+  /// The newest usable release in a GitHub release list.
+  static Map<String, dynamic> newestRelease(List<dynamic> releases) {
+    Map<String, dynamic>? best;
+    for (final r in releases.whereType<Map<String, dynamic>>()) {
+      if (r['draft'] == true) continue;
+      // A release appears before its files finish uploading.
+      if (r['assets'] is! List || (r['assets'] as List).isEmpty) continue;
+      if (best == null ||
+          compareSemVer('${r['tag_name']}', '${best['tag_name']}') > 0) {
+        best = r;
+      }
+    }
+    if (best == null) throw const FormatException('No releases published yet');
+    return best;
+  }
 
   /// Checks the latest GitHub Release tag against [currentVersion].
   ///
@@ -310,6 +368,11 @@ class HarrborUpdateController extends ChangeNotifier {
         client.close(force: true);
       }
 
+      if (statusCode == HttpStatus.forbidden || statusCode == 429) {
+        throw const HttpException(
+          'GitHub is limiting requests right now. Try again in an hour',
+        );
+      }
       if (statusCode < 200 || statusCode >= 300) {
         throw HttpException(
           'GitHub returned HTTP $statusCode',
@@ -317,9 +380,8 @@ class HarrborUpdateController extends ChangeNotifier {
         );
       }
       final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is List) return newestRelease(decoded);
       throw const FormatException('Unexpected GitHub release payload');
     }
     throw StateError('Unreachable');

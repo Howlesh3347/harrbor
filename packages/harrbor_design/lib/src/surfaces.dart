@@ -2,90 +2,91 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
-/// Semantic surface roles shared across all Harrbor screens and modules.
-enum HarrborSurfaceVariant {
+/// Looks a [HarrborCard] comes in.
+enum HarrborCardVariant {
+  /// The card used directly on a window.
   standard,
-  elevated,
-  subtle,
-  framedAccent,
+
+  /// A quieter box inside another card.
+  inset,
+
+  /// Draws attention with an accent outline.
+  accent,
 }
 
-/// Reusable typed container enforcing consistent border, fill, and radius rules.
-class HarrborSurface extends StatelessWidget {
-  const HarrborSurface({
+/// The base every card in Harrbor is built from: groups of rows, meters, forms
+/// and module panels all wrap this, so one change here changes them all.
+class HarrborCard extends StatelessWidget {
+  const HarrborCard({
     super.key,
     required this.child,
-    this.variant = HarrborSurfaceVariant.standard,
-    this.padding,
+    this.variant = HarrborCardVariant.standard,
+    this.padding = const EdgeInsets.all(16),
     this.onTap,
   });
 
   final Widget child;
-  final HarrborSurfaceVariant variant;
-  final EdgeInsetsGeometry? padding;
+  final HarrborCardVariant variant;
+  final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final (Color fill, Color border, double borderWidth) = switch (variant) {
-      HarrborSurfaceVariant.standard => (t.surface, t.borderSubtle, 1.0),
-      HarrborSurfaceVariant.elevated => (t.surfaceElevated, t.borderStrong, 1.0),
-      HarrborSurfaceVariant.subtle => (t.surfaceSubtle, t.borderSubtle, 1.0),
-      HarrborSurfaceVariant.framedAccent => (t.canvas, t.accentFrameBorder, 1.5),
+    final (Color fill, Color border, double width, double corner) =
+        switch (variant) {
+      HarrborCardVariant.standard => (t.groupFill, t.cardBorder, 0.8, t.radiusWindow),
+      HarrborCardVariant.inset => (t.edgeFill, t.cardBorder, 0.8, t.radiusMd),
+      HarrborCardVariant.accent => (t.groupFill, t.accentFrameBorder, 1.4, t.radiusWindow),
     };
-
-    final radius = BorderRadius.circular(t.radiusMd);
-    final content = AnimatedContainer(
-      duration: t.motionFast,
-      padding: padding ?? EdgeInsets.all(t.spaceMd),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: radius,
-        border: Border.all(color: border, width: borderWidth),
-      ),
-      child: child,
-    );
-
-    if (onTap == null) return content;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onTap,
-        child: content,
+    final radius = BorderRadius.circular(corner);
+    final content = Padding(padding: padding, child: child);
+    return DecoratedBox(
+      decoration: BoxDecoration(color: fill, borderRadius: radius),
+      position: DecorationPosition.background,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: border, width: width),
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Material(
+            type: MaterialType.transparency,
+            child: onTap == null
+                ? content
+                : InkWell(onTap: onTap, child: content),
+          ),
+        ),
       ),
     );
   }
 }
 
-/// Reusable framed window/panel primitive for modules and featured containers.
-class HarrborWindowFrame extends StatelessWidget {
-  const HarrborWindowFrame({
+/// A [HarrborCard] with a title row above its content.
+class HarrborSectionCard extends StatelessWidget {
+  const HarrborSectionCard({
     super.key,
     required this.title,
     required this.child,
     this.subtitle,
-    this.leading,
     this.trailing,
-    this.variant = HarrborSurfaceVariant.standard,
+    this.variant = HarrborCardVariant.standard,
     this.bodyPadding,
   });
 
   final String title;
   final String? subtitle;
-  final Widget? leading;
   final Widget? trailing;
   final Widget child;
-  final HarrborSurfaceVariant variant;
+  final HarrborCardVariant variant;
   final EdgeInsetsGeometry? bodyPadding;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-
-    return HarrborSurface(
+    return HarrborCard(
       variant: variant,
       padding: EdgeInsets.zero,
       child: Column(
@@ -93,16 +94,9 @@ class HarrborWindowFrame extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: t.spaceMd,
-              vertical: t.spaceSm + 4,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             child: Row(
               children: [
-                if (leading != null) ...[
-                  leading!,
-                  SizedBox(width: t.spaceSm),
-                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,9 +104,10 @@ class HarrborWindowFrame extends StatelessWidget {
                       Text(
                         title,
                         style: TextStyle(
-                          color: t.textPrimary,
-                          fontSize: 16,
+                          color: t.textTitle,
+                          fontSize: 15,
                           fontWeight: FontWeight.w600,
+                          letterSpacing: -0.25,
                         ),
                       ),
                       if (subtitle != null)
@@ -120,10 +115,7 @@ class HarrborWindowFrame extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 2),
                           child: Text(
                             subtitle!,
-                            style: TextStyle(
-                              color: t.textMuted,
-                              fontSize: 12,
-                            ),
+                            style: TextStyle(color: t.textMuted, fontSize: 12),
                           ),
                         ),
                     ],
@@ -136,7 +128,7 @@ class HarrborWindowFrame extends StatelessWidget {
               ],
             ),
           ),
-          Divider(height: 1, color: t.borderSubtle),
+          Divider(height: 0.5, thickness: 0.5, color: t.borderSubtle),
           Padding(
             padding: bodyPadding ?? EdgeInsets.all(t.spaceMd),
             child: child,

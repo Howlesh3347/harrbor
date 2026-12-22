@@ -408,6 +408,48 @@ void main() {
       expect(compareSemVer('0.1.9', '0.2.0'), lessThan(0));
     });
 
+    test('test builds sort before the finished version', () {
+      expect(compareSemVer('0.10.0-beta.1', '0.9.0'), greaterThan(0));
+      expect(compareSemVer('0.10.0-beta.10', '0.10.0-beta.2'), greaterThan(0));
+      expect(compareSemVer('0.10.0', '0.10.0-beta.2'), greaterThan(0));
+      expect(compareSemVer('0.10.0-beta.2', 'v0.10.0-beta.2+7'), 0);
+    });
+
+    test('newestRelease skips drafts and releases still uploading', () {
+      Map<String, dynamic> r(String tag, {bool draft = false, int files = 1}) => {
+            'tag_name': tag,
+            'draft': draft,
+            'assets': List.filled(files, <String, dynamic>{}),
+          };
+      final best = HarrborUpdateController.newestRelease([
+        r('v0.9.0'),
+        r('v0.10.0-beta.2'),
+        r('v0.10.0-beta.3', files: 0),
+        r('v1.0.0', draft: true),
+      ]);
+      expect(best['tag_name'], 'v0.10.0-beta.2');
+    });
+
+    test('automatic checks follow the chosen interval and can be off', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        req.response.write(jsonEncode({'tag_name': 'v0.1.0', 'assets': []}));
+        await req.response.close();
+      });
+      final c = HarrborUpdateController(
+        currentVersion: '0.1.0',
+        latestReleaseUriOverride:
+            Uri.parse('http://${server.address.host}:${server.port}/latest'),
+      );
+      expect(c.isCheckDue(60), isTrue, reason: 'never checked');
+      expect(c.isCheckDue(0), isFalse, reason: 'turned off');
+      await c.checkForUpdates(silent: true);
+      final at = c.lastCheckedAt!;
+      expect(c.isCheckDue(60, now: at.add(const Duration(minutes: 59))), isFalse);
+      expect(c.isCheckDue(60, now: at.add(const Duration(minutes: 60))), isTrue);
+    });
+
     test('detects newer GitHub release, parses assets, and runs installer',
         () async {
       var latestTag = 'v0.3.0';

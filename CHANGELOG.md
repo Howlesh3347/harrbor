@@ -6,17 +6,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [0.9.0] - 2026-12-22
 
 ### Added
+- **Updates from inside the app:** choose how often Harrbor checks (off, hourly, 6 hours, daily, weekly) or press Check now. Downloads are verified against the published checksum. Test builds can be switched on.
 - **Files is a full file manager:** built-in viewers for images, video, audio, PDF, Word/Excel/PowerPoint (converted by Gotenberg), text, Markdown, CSV and archives; thumbnails; upload with resume and drag-and-drop; rename, move, copy; search across all files; Trash with 30-day restore and Undo.
 - Files API in `harrbor-api` (`files_api.py`) with every write to the Work root refused.
 - Shared controls (`HarrborButton`, `HarrborSegmented`, `HarrborSelect`, `HarrborField`, dialogs, toasts) used across the app, with golden screenshot tests at phone, tablet and desktop sizes.
 - CI runs server tests, Windows and Android builds on every working branch.
 
 ### Changed
+- **One window for everything:** Settings, Live Usage, Files, Portfolio, Backups and Remote access share the same card, rising from the bottom.
+- Opening a window, dialog or the dial no longer darkens the wallpaper.
+- Logs share one black panel. It only scrolls after a click and shows an accent border while active.
+- Storage is drawn as a ring and CPU load as a trend line.
 - Signed out, Files says "Sign in to see your files" instead of listing sample files.
 - Phone Settings opens with tabs and search at the top; search results are no longer below the profile card.
 - Undo messages stay up for 10 seconds.
 
 ### Fixed
+- **Windows updates** no longer open a stream of console windows and hang. The new version replaces the old one by itself and puts it back if anything goes wrong.
+- Settings showed "—" for server memory, disk and CPU while online.
+- Opening a file or program no longer flashes a console window.
 - Test APKs are signed with the release key, so they can update an installed Harrbor.
 - Android uses the Harrbor launcher icon at full size.
 - The greeting in the Settings and Customise previews follows the time of day.

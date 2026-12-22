@@ -156,8 +156,8 @@ class HarrborEmptyState extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
-        child: HarrborSurface(
-          variant: HarrborSurfaceVariant.subtle,
+        child: HarrborCard(
+          variant: HarrborCardVariant.inset,
           padding: EdgeInsets.all(t.spaceLg),
           child: Column(
             mainAxisSize: MainAxisSize.min,

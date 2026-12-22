@@ -9,10 +9,10 @@ void main() {
       MaterialApp(
         theme: HarrborTheme.dark(),
         home: const Scaffold(
-          body: HarrborWindowFrame(
+          body: HarrborSectionCard(
             title: 'Sample panel',
             subtitle: 'Reusable frame behavior',
-            variant: HarrborSurfaceVariant.framedAccent,
+            variant: HarrborCardVariant.accent,
             child: HarrborStatusBadge(
               label: 'Healthy',
               tone: HarrborBadgeTone.healthy,
