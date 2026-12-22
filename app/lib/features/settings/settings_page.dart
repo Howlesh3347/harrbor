@@ -61,15 +61,12 @@ class SettingsPageBody extends StatelessWidget {
     required this.title,
     required this.children,
     this.trailing,
-    this.pinned,
     this.beside = false,
   });
 
   final String title;
   final Widget? trailing;
 
-  /// Stays in place above the scrolling content.
-  final Widget? pinned;
   final List<Widget> children;
 
   /// True next to the profile column, which already has the outer padding.
@@ -85,11 +82,6 @@ class SettingsPageBody extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(side, beside ? 4 : 14, side, 14),
           child: HarrborWindowHeader(title: title, trailing: trailing),
         ),
-        if (pinned != null)
-          Padding(
-            padding: EdgeInsets.fromLTRB(side, 0, side, 14),
-            child: pinned,
-          ),
         Expanded(
           child: HarrborPage(
             padding: EdgeInsets.fromLTRB(side, 0, side, 40),

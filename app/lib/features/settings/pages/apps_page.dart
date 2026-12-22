@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,19 @@ class AppsPage extends StatefulWidget {
     required this.runtime,
     required this.onLaunchApp,
     this.beside = false,
+    this.pickFile = _pickAnyFile,
   });
+
+  /// Returns the path of a file chosen on this device, or null.
+  final Future<String?> Function() pickFile;
+
+  static Future<String?> _pickAnyFile() async {
+    final picked = await FilePicker.pickFiles(dialogTitle: 'Choose an APK');
+    for (final f in picked) {
+      if (f.path != null) return f.path;
+    }
+    return null;
+  }
 
   final HarrborRuntime runtime;
   final ValueChanged<InstalledAppEntry> onLaunchApp;
@@ -146,35 +159,50 @@ class _AppsPageState extends State<AppsPage> {
     andCtrl.dispose();
   }
 
-  Future<void> _showInstallApkDialog() async {
-    final pathCtrl = TextEditingController();
-    final go = await showHarrborDialog<bool>(
-      context: context,
-      title: 'Install APK',
-      content: HarrborField(
-        controller: pathCtrl,
-        label: 'APK file on this phone',
-        hint: '/storage/emulated/0/Download/app.apk',
-        autofocus: true,
-      ),
-      actions: const [
-        HarrborDialogAction(label: 'Cancel', result: false),
-        HarrborDialogAction(
-          label: 'Install',
-          result: true,
-          variant: HarrborButtonVariant.primary,
-        ),
-      ],
-    );
-    if (go == true) {
-      final res = await installLocalApk(pathCtrl.text);
-      widget.runtime.notifications.show(
-        title: 'APK Installer',
-        message: res.message,
-        icon: Icons.android_outlined,
+  /// The phone's own file picker, then Android's installer.
+  Future<void> _installApk() async {
+    void say(String title, String message) => widget.runtime.notifications.show(
+          title: title,
+          message: message,
+          icon: Icons.android_outlined,
+        );
+    final String? path;
+    try {
+      path = await widget.pickFile();
+    } catch (err) {
+      return say('Could not open the file', '$err');
+    }
+    if (path == null) return;
+    // Every file can be picked: many download apps do not label an APK as one,
+    // and Android would then grey it out.
+    if (!path.toLowerCase().endsWith('.apk')) {
+      return say(
+        'That is not an app file',
+        '${path.split('/').last} does not end in .apk. Pick another file.',
       );
     }
-    pathCtrl.dispose();
+    var result = await installLocalApk(path);
+    while (result.status == AppLaunchStatus.permissionNeeded && mounted) {
+      final again = await showHarrborDialog<bool>(
+        context: context,
+        title: 'Allow installing apps',
+        message: 'Turn on the permission for Harrbor in the screen that '
+            'opened, come back, and press Install.',
+        actions: const [
+          HarrborDialogAction(label: 'Cancel', result: false),
+          HarrborDialogAction(
+            label: 'Install',
+            result: true,
+            variant: HarrborButtonVariant.primary,
+          ),
+        ],
+      );
+      if (again != true) return;
+      result = await installLocalApk(path);
+    }
+    if (result.status != AppLaunchStatus.launched) {
+      say('Could not install the app', result.message);
+    }
   }
 
   @override
@@ -241,9 +269,10 @@ class _AppsPageState extends State<AppsPage> {
                       ),
                       if (device == DeviceKind.android)
                         HarrborButton(
+                          key: const ValueKey('install_apk'),
                           label: 'Install APK',
                           icon: Icons.android_outlined,
-                          onPressed: _showInstallApkDialog,
+                          onPressed: _installApk,
                         ),
                     ],
                   ),

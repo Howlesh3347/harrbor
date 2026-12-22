@@ -181,7 +181,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           beside: beside,
           onOpenEditor: widget.onOpenEditor,
           onPlayOpening: widget.onPlayOpening,
-          onOpenWallpapers: () => _open(SettingsPage.wallpaper),
         ),
       SettingsPage.apps => AppsPage(
           runtime: runtime,

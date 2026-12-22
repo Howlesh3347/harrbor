@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/features/hub/hub_screen.dart';
 import 'package:harrbor_app/features/look/look_editor.dart';
+import 'package:harrbor_app/features/settings/pages/apps_page.dart';
+import 'package:harrbor_app/features/settings/pages/home_page.dart';
 import 'package:harrbor_app/features/settings/pages/wallpaper_page.dart';
 import 'package:harrbor_app/main.dart';
 import 'package:harrbor_core/harrbor_core.dart';
@@ -145,55 +147,86 @@ void main() {
       expect(HomeLook.of(runtime.settings, DeviceKind.android)(LookSliders.dockSide), 0);
     });
 
-    testWidgets('the Home screen page previews live and shows controls of what you hold',
+    testWidgets('right-click on desktop opens the same panel as holding on the phone',
         (tester) async {
       for (final (size, device) in const [
         (Size(390, 844), DeviceKind.android),
         (Size(1440, 900), DeviceKind.desktop),
       ]) {
         final runtime = await _hub(tester, size: size, device: device);
-        await _openHomePage(tester);
-        final preview = find.byKey(const ValueKey('home_preview'));
-        Finder inPreview(Finder f) => find.descendant(of: preview, matching: f);
-        final dock = inPreview(find.byKey(const ValueKey('dock_dial_trigger')));
-
-        await tester.longPress(dock);
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('look_panel_dock')), findsOneWidget);
-        final before = tester.getRect(dock);
-        final slider = find.descendant(
-          of: find.byKey(const ValueKey('slider_hub.dock_scale')),
-          matching: find.byType(Slider),
-        );
-        await _dragKnob(tester, slider, const Offset(400, 0));
-        expect(tester.getRect(dock).width, greaterThan(before.width));
-        expect(
-          tester.getRect(preview).bottom,
-          lessThan(tester.getRect(slider).top),
-          reason: 'the preview stays in view above the sliders',
-        );
-        await tester.tap(find.byKey(const ValueKey('reset_element')));
-        await tester.pumpAndSettle();
-        expect(tester.getRect(dock), before);
-
-        for (final part in ['logo', 'greeting', 'dial', 'wallpaper']) {
-          final chip = find.byKey(ValueKey('part_$part'));
-          await tester.ensureVisible(chip);
-          await tester.tap(chip);
+        Future<void> ask(Finder part, String panel) async {
+          if (device == DeviceKind.desktop) {
+            await tester.tap(
+              part,
+              buttons: kSecondaryMouseButton,
+              kind: PointerDeviceKind.mouse,
+            );
+          } else {
+            await tester.longPress(part);
+          }
           await tester.pumpAndSettle();
-          expect(find.byKey(ValueKey('look_panel_$part')), findsOneWidget);
+          expect(
+            find.byKey(ValueKey('look_panel_$panel')),
+            findsOneWidget,
+            reason: '$panel on ${device.name}',
+          );
+          expect(find.byType(Slider).evaluate().isNotEmpty || panel == 'icons', isTrue);
+          await tester.tap(find.byTooltip('Close panel'));
+          await tester.pumpAndSettle();
         }
-        // Dock parts disappear with the Menu style; the page must follow.
-        await tester.ensureVisible(find.byKey(const ValueKey('part_dial')));
-        await tester.tap(find.byKey(const ValueKey('part_dial')));
+
+        final dock = find.byKey(const ValueKey('dock_dial_trigger'));
+        await ask(find.byType(HarrborBrandMark), 'logo');
+        await ask(find.byType(HarrborUnderlineMorphText), 'greeting');
+        await ask(dock, 'dock');
+        await tester.tap(dock);
         await tester.pumpAndSettle();
+        await ask(dock, 'dial');
+        if (find.byKey(const ValueKey('half_dial__settings')).evaluate().isEmpty) {
+          await tester.tap(dock);
+          await tester.pumpAndSettle();
+        }
+        await ask(find.byKey(const ValueKey('half_dial__settings')), 'icons');
+
+        // Empty space opens the wallpaper menu.
         LookEditor(settings: runtime.settings, device: device)
             .write(HarrborSettingKeys.hubLauncherLayout, 'grid');
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('look_panel_greeting')), findsOneWidget);
+        final empty = Offset(12, size.height * 0.85);
+        if (device == DeviceKind.desktop) {
+          await tester.tapAt(empty, buttons: kSecondaryMouseButton);
+        } else {
+          await tester.longPressAt(empty);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Edit home screen'), findsOneWidget);
+        await tester.tap(find.text('Adjust wallpaper'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('look_panel_wallpaper')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    testWidgets('the Home screen page keeps only what the home screen cannot do',
+        (tester) async {
+      final runtime = await _hub(tester);
+      final editor = LookEditor(settings: runtime.settings, device: DeviceKind.android)
+        ..write(HarrborSettingKeys.hubShowLogo, false)
+        ..write(HarrborSettingKeys.hubGreetingMode, 'hidden');
+      await tester.pumpAndSettle();
+      await _openHomePage(tester);
+      final page = find.byType(HomeScreenPage);
+      expect(find.descendant(of: page, matching: find.byType(Slider)), findsNothing);
+
+      // A hidden part cannot be held, so it comes back from here.
+      for (final part in ['logo', 'greeting']) {
+        await tester.tap(find.byKey(ValueKey('show_$part')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(ValueKey('show_$part')), findsNothing);
+      }
+      expect(editor.look.showLogo, isTrue);
+      expect(editor.look.greetingMode, HubGreetingMode.timeOfDay);
     });
 
     testWidgets('right-clicking the logo changes it everywhere', (tester) async {
@@ -251,6 +284,43 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       }
     });
+  });
+
+  testWidgets('Install APK opens the file picker, not a box to type a path in',
+      (tester) async {
+    final runtime = bootstrapHarrbor(deviceKind: DeviceKind.android);
+    addTearDown(runtime.dispose);
+    var asked = 0;
+    String? answer;
+    await tester.pumpWidget(MaterialApp(
+      theme: HarrborTheme.dark(),
+      home: Scaffold(
+        body: AppsPage(
+          runtime: runtime,
+          onLaunchApp: (_) {},
+          pickFile: () async {
+            asked++;
+            return answer;
+          },
+        ),
+      ),
+    ));
+    final shown = <String>[];
+    runtime.notifications.addListener(
+      () => shown.addAll(runtime.notifications.toasts.map((n) => n.title)),
+    );
+    final button = find.byKey(const ValueKey('install_apk'));
+    await tester.tap(button);
+    await tester.pump();
+    expect(asked, 1);
+    expect(find.byType(HarrborField), findsNothing);
+    expect(shown, isEmpty, reason: 'cancelling says nothing');
+
+    answer = '/cache/holiday.jpg';
+    await tester.tap(button);
+    await tester.pump();
+    expect(shown, contains('That is not an app file'));
+    await tester.pump(const Duration(seconds: 10));
   });
 
   group('phone Settings', () {

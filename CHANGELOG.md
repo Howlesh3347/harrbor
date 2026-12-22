@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1-beta.3] - 2026-12-22
+
+### Changed
+- **Home screen page:** only what the home screen itself cannot do is left: style, app order, hidden parts, the opening animation and the editor for the other device. Everything else is changed by holding a part, or right-clicking it on desktop.
+- **Install APK** opens the phone's file picker.
+
 ## [0.9.1-beta.2] - 2026-12-22
 
 ### Added
