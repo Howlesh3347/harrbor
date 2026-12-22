@@ -173,4 +173,22 @@ void main() {
     expect(WallpaperFrame.fromJson({'x': 900, 'z': -4}), const WallpaperFrame(x: 100));
     expect(WallpaperFrame.fromJson('x'), const WallpaperFrame());
   });
+
+  testWidgets('an edit panel hides what is behind it', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(child: HarrborPanel(title: 'Dock', child: SizedBox())),
+      ),
+    );
+    final surface = tester.widget<Material>(
+      find
+          .descendant(
+            of: find.byType(HarrborPanel),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(surface.color!.a, 1);
+    expect(surface.elevation, 0);
+  });
 }

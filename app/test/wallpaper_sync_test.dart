@@ -1,7 +1,6 @@
 // Kept apart from widget tests: those replace the network with a stub, and
 // this one talks to a small server of its own.
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 

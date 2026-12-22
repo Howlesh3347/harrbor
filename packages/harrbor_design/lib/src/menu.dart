@@ -67,7 +67,8 @@ Future<void> showHarrborMenu(
 }
 
 /// Small floating card with the controls for one thing, opened beside it.
-/// Shares the menu's surface so the two read as one family.
+/// Shares the menu's colour so the two read as one family, but stays solid:
+/// its labels and sliders sit over the very thing being changed.
 class HarrborPanel extends StatelessWidget {
   const HarrborPanel({
     super.key,
@@ -92,10 +93,8 @@ class HarrborPanel extends StatelessWidget {
           icon: Icon(icon, size: 18, color: t.textSecondary),
         );
     return Material(
-      color: t.menuFill,
+      color: t.menuFill.withAlpha(255),
       surfaceTintColor: Colors.transparent,
-      elevation: 12,
-      shadowColor: Colors.black,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(t.radiusWindow),
         side: BorderSide(color: t.glassBorder),
