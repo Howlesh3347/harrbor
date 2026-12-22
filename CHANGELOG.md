@@ -21,6 +21,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 - Android uses the Harrbor launcher icon at full size.
 - The greeting in the Settings and Customise previews follows the time of day.
 - The home greeting no longer shows through open windows.
+- Messages such as "Saved to Downloads" and errors show above file viewers and dialogs instead of behind them.
 
 ## [0.8.0] - 2026-12-21
 

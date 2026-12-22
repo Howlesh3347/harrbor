@@ -52,7 +52,11 @@ class HarrborApp extends StatelessWidget {
           theme: HarrborTheme.dark(tokens),
           builder: (context, child) => HarrborToastScope(
             controller: runtime.notifications,
-            child: child ?? const SizedBox.shrink(),
+            // Above the navigator, so messages show over viewers and dialogs.
+            child: HarrborToastHost(
+              controller: runtime.notifications,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           home: AnimatedTheme(
             data: HarrborTheme.dark(tokens),
@@ -108,6 +112,7 @@ class _HarrborShellState extends State<HarrborShell>
       fallback: HarrborSettingKeys.defaultBootAnimation,
     );
     _bootVisible = widget.showBootOverlay && bootEnabled;
+    widget.runtime.notifications.suspended = _bootVisible;
     widget.runtime.updater.addListener(_onUpdaterChanged);
     _updateTimer = Timer.periodic(
       const Duration(hours: 6),
@@ -277,6 +282,7 @@ class _HarrborShellState extends State<HarrborShell>
       _dialOpen = false;
       _bootVisible = true;
     });
+    widget.runtime.notifications.suspended = true;
   }
 
   Future<void> _openCustomApp(InstalledAppEntry app) async {
@@ -618,11 +624,6 @@ class _HarrborShellState extends State<HarrborShell>
                       ),
                     ),
 
-                  // Non-overlapping notification deck.
-                  HarrborNotificationDeck(
-                    controller: widget.runtime.notifications,
-                  ),
-
                   // Studio-style opening mark & circular reveal.
                   if (_bootVisible)
                     Positioned.fill(
@@ -631,6 +632,7 @@ class _HarrborShellState extends State<HarrborShell>
                         onCompleted: () {
                           if (mounted) {
                             setState(() => _bootVisible = false);
+                            widget.runtime.notifications.suspended = false;
                           }
                         },
                       ),

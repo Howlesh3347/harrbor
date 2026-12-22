@@ -369,6 +369,17 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         .toList(growable: false);
   }
 
+  /// Icon only on phones, so the actions fit on one row.
+  Widget _toolbarAction({
+    required bool compact,
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) =>
+      compact
+          ? HarrborIconButton(icon: icon, label: label, onPressed: onPressed)
+          : HarrborButton(icon: icon, label: label, onPressed: onPressed);
+
   IconData _iconFor(DriveEntry entry) {
     if (entry.kind == DriveEntryKind.folder) return Icons.folder_outlined;
     return switch (viewerKindFor(entry.name)) {
@@ -689,6 +700,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
           ),
         );
 
+        final isPhone = constraints.maxWidth < HarrborTheme.mobileBreakpoint;
         final toolbar = Wrap(
           spacing: t.spaceSm,
           runSpacing: t.spaceSm,
@@ -747,13 +759,15 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 onPressed: () => _actions?.pickAndUpload(_currentPath),
               ),
             if (widget.connection.isConnected && !_selectMode)
-              HarrborButton(
+              _toolbarAction(
+                compact: isPhone,
                 label: 'Select',
                 icon: Icons.checklist_rounded,
                 onPressed: () => setState(() => _selectMode = true),
               ),
             if (widget.connection.isConnected && !_root.isReadOnly)
-              HarrborButton(
+              _toolbarAction(
+                compact: isPhone,
                 label: 'New folder',
                 icon: Icons.create_new_folder_outlined,
                 onPressed: _loading ? null : _promptNewFolder,

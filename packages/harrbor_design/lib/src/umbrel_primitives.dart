@@ -743,6 +743,16 @@ class HarrborNotificationController extends ChangeNotifier {
 
   List<HarrborToastMessage> get toasts => List.unmodifiable(_toasts);
 
+  /// While true the deck stays hidden (used during the opening animation).
+  bool get suspended => _suspended;
+  bool _suspended = false;
+  set suspended(bool value) {
+    if (_suspended == value) return;
+    _suspended = value;
+    // Only toasts already waiting need a repaint.
+    if (_toasts.isNotEmpty) notifyListeners();
+  }
+
   void show({
     required String title,
     required String message,
@@ -804,6 +814,37 @@ class HarrborNotificationController extends ChangeNotifier {
   }
 }
 
+/// Draws the toast deck above [child], including any page, viewer or dialog
+/// [child] opens. Use it in `MaterialApp.builder`, around the navigator.
+class HarrborToastHost extends StatelessWidget {
+  const HarrborToastHost({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
+
+  final HarrborNotificationController controller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        // Taps outside a toast fall through to the app below.
+        Positioned.fill(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Stack(
+              children: [HarrborNotificationDeck(controller: controller)],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Non-overlapping toast deck anchored top-right on desktop / top-center on phone.
 class HarrborNotificationDeck extends StatefulWidget {
   const HarrborNotificationDeck({
@@ -832,7 +873,9 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
       listenable: widget.controller,
       builder: (context, _) {
         final items = widget.controller.toasts;
-        if (items.isEmpty) return const SizedBox.shrink();
+        if (items.isEmpty || widget.controller.suspended) {
+          return const SizedBox.shrink();
+        }
 
         final visible = _expanded ? items : items.take(3).toList();
         return Positioned(

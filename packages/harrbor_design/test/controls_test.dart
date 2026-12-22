@@ -264,4 +264,57 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     expect(controller.toasts, isEmpty);
   });
+
+  testWidgets('toasts show above pages opened on top, and taps still reach the page',
+      (tester) async {
+    final controller = HarrborNotificationController();
+    addTearDown(controller.dispose);
+    var pageTaps = 0;
+    var undone = false;
+    await tester.pumpWidget(MaterialApp(
+      theme: HarrborTheme.dark(),
+      builder: (context, child) => HarrborToastHost(
+        controller: controller,
+        child: child!,
+      ),
+      home: Builder(
+        builder: (context) => Center(
+          child: HarrborButton(
+            label: 'Open viewer',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  body: Center(
+                    child: HarrborButton(label: 'Page', onPressed: () => pageTaps++),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open viewer'));
+    await tester.pumpAndSettle();
+
+    controller.show(
+      title: 'Saved to Downloads',
+      message: '',
+      actionLabel: 'Undo',
+      onAction: () => undone = true,
+    );
+    await tester.pump();
+    // hitTestable: really on top, not just present behind the page.
+    expect(find.text('Saved to Downloads').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Page'));
+    expect(pageTaps, 1);
+    await tester.tap(find.text('Undo'));
+    expect(undone, isTrue);
+
+    controller.show(title: 'During opening animation', message: '');
+    controller.suspended = true;
+    await tester.pump();
+    expect(find.text('During opening animation'), findsNothing);
+    controller.clear();
+  });
 }
