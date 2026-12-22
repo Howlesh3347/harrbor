@@ -18,7 +18,6 @@ Exposed via `Theme.of(context).extension<HarrborThemeTokens>()` and provided by 
 
 ### Surfaces & Layout
 - `HarrborCard(variant: standard | inset | accent)`: the base of every card
-- `HarrborGlassSurface` (frosted blur + `liteMode` solid fallback)
 - `HarrborSectionCard`: a card with title, subtitle, trailing controls and divider
 - `HarrborWindow` / `HarrborWindowHeader`: the one window every menu and module opens in
 - `HarrborLogConsole` / `HarrborLogPanel`: every log
@@ -28,24 +27,19 @@ The category table in `AGENTS.md` section 2 is the rule for all of these.
 - `HarrborSettingsRow`, `HarrborStatusBadge`, `HarrborEmptyState`
 
 ### Hub Shell
-- `HarrborWallpaperBackdrop` (4 built-in presets in `HarrborWallpapers`, refraction orbs, crossfade, contrast scrims)
+- `HarrborWallpaperBackdrop`: your picture or a gradient, with `WallpaperFrame`, dim, and a blur made once
+- `HarrborHalfDial` with `HarrborDialStyle` and `HarrborDialGeometry`, `HarrborAppIcon`
 - `HarrborUnderlineMorphText` (underline-drop morph when synced text updates)
-- `HarrborBootOverlay` (brief local emblem transition with tap-to-skip)
-- `HarrborRadialDial` (responsive ring, center preview hub, tappable nodes & labels, smooth reflow)
-- `HarrborFloatingDock` (translucent capsule dock with hover scale and horizontal scroll safety)
+- `HarrborBootOverlay`: opening animation that waits for the wallpaper; tap to skip
 
 ### Settings & App Manager
 - `HarrborSectionHeader` (tracked uppercase label)
 - `HarrborSearchField` (inset dark search field with clear button)
 - `HarrborSidebarNavItem` (desktop sidebar active-fill navigation row)
-- `HarrborWallpaperSwatchCard` (visual gradient+orb preview tile with selection check)
 
 ### System Telemetry & Logs
 - `HarrborMetricGaugeCard` (tabular KPI figure, threshold-colored progress bar, status pill)
 - `HarrborLogConsole` (monospace container, level filter chips, search box, Copy log action)
-
-### Media Comparison
-- `HarrborCompareSlider` (draggable vertical split divider comparing Before vs. After media with side labels)
 
 ## Copy Guidelines
 

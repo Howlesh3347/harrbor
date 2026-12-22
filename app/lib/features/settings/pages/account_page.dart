@@ -281,29 +281,27 @@ class _AccountPageState extends State<AccountPage> {
             }
             return ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 360),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: sessions.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 4),
-                itemBuilder: (context, index) {
-                  final s = sessions[index];
-                  final id = '${s['id'] ?? ''}';
-                  return HarrborSettingsRow(
-                    title: '${s['device_name'] ?? 'Harrbor'}',
-                    subtitle:
-                        'Last active ${'${s['last_used_at'] ?? ''}'.split('T').first}',
-                    trailing: HarrborButton(
-                      label: 'Sign out',
-                      compact: true,
-                      variant: HarrborButtonVariant.destructive,
-                      onPressed: () async {
-                        await client.revokeSession(id);
-                        sessions = await client.fetchSessions();
-                        setDlg(() {});
-                      },
-                    ),
-                  );
-                },
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final s in sessions)
+                      HarrborSettingsRow(
+                        title: '${s['device_name'] ?? 'Harrbor'}',
+                        subtitle:
+                            'Last active ${'${s['last_used_at'] ?? ''}'.split('T').first}',
+                        trailing: HarrborButton(
+                          label: 'Sign out',
+                          compact: true,
+                          variant: HarrborButtonVariant.destructive,
+                          onPressed: () async {
+                            await client.revokeSession('${s['id'] ?? ''}');
+                            sessions = await client.fetchSessions();
+                            setDlg(() {});
+                          },
+                        ),
+                      ),
+                  ],
+                ),
               ),
             );
           },

@@ -4,8 +4,8 @@ Harrbor Native is a single personal app for **Windows** and **Android**. It give
 
 ## Main Areas
 
-- **Hub:** Dark-glass home screen with ambient wallpaper presets, greeting animation, a radial **App Dial** (toggleable to **Grid**), and a floating capsule dock for pinned modules and Settings.
-- **Settings & App Manager:** Categorized sidebar on desktop (chips on mobile) with live search, visual wallpaper swatches, greeting mode controls, lite glass mode, module health checks, safe removable-module uninstall, and **Shared vs. Desktop/Android override** scope controls.
+- **Hub:** your wallpaper, a greeting, and a dock button that opens your apps on a dial (or a **Menu** of apps). Right-click or hold anything to change it.
+- **Settings:** Wallpaper, Themes and glass, Home screen, Apps, Account, Backups, Remote access, Updates and Advanced, with search across all of them.
 
 ## Included Modules
 
