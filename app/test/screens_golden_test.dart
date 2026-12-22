@@ -44,13 +44,16 @@ Future<void> _openFromDial(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
-/// Scrolls the innermost list until a lazily built row exists, then into view.
-Future<void> _revealLazy(WidgetTester tester, Finder target) async {
-  for (var i = 0; i < 30 && target.evaluate().isEmpty; i++) {
-    await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
+Future<void> _openSettingsPage(WidgetTester tester, String page) async {
+  await _openFromDial(tester, 'half_dial__settings');
+  final row = find.byKey(ValueKey('open_$page'));
+  for (var i = 0; i < 20 && row.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -250));
     await tester.pumpAndSettle();
   }
-  await tester.ensureVisible(target);
+  await tester.ensureVisible(row);
+  await tester.pumpAndSettle();
+  await tester.tap(row);
   await tester.pumpAndSettle();
 }
 
@@ -88,27 +91,34 @@ void main() {
         await _expectGolden('settings', size);
       });
 
-      testWidgets('settings system tab', (tester) async {
-        await _openHub(tester, size);
-        await _openFromDial(tester, 'half_dial__settings');
-        // On phones the tab sits past the right edge of the tab bar.
-        await tester.ensureVisible(find.text('System').first);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('System').first);
-        await tester.pumpAndSettle();
-        await _expectGolden('settings_system', size);
-      });
+      for (final page in ['wallpaper', 'themes', 'home', 'updates', 'advanced']) {
+        testWidgets('settings $page', (tester) async {
+          await _openHub(tester, size);
+          await _openSettingsPage(tester, page);
+          await _expectGolden('settings_$page', size);
+        });
+      }
 
       testWidgets('customise', (tester) async {
         await _openHub(tester, size);
-        await _openFromDial(tester, 'half_dial__settings');
-        await tester.tap(find.text('Look').first);
-        await tester.pumpAndSettle();
-        final open = find.byKey(const ValueKey('open_customise_canvas'));
-        await _revealLazy(tester, open);
-        await tester.tap(open);
+        await _openSettingsPage(tester, 'home');
+        await tester.tap(find.byKey(const ValueKey('open_customise_canvas')));
         await tester.pumpAndSettle();
         await _expectGolden('customise', size);
+      });
+
+      testWidgets('dock panel on the home screen', (tester) async {
+        await _openHub(tester, size);
+        await tester.longPress(find.byKey(const ValueKey('dock_dial_trigger')));
+        await tester.pumpAndSettle();
+        await _expectGolden('dock_panel', size);
+      });
+
+      testWidgets('menu style', (tester) async {
+        final runtime = await _openHub(tester, size);
+        runtime.settings.setShared<String>(HarrborSettingKeys.hubLauncherLayout, 'grid');
+        await tester.pumpAndSettle();
+        await _expectGolden('home_menu', size);
       });
 
       testWidgets('files', (tester) async {
@@ -121,12 +131,6 @@ void main() {
         await _openHub(tester, size);
         await _openFromDial(tester, 'half_dial_mod_system');
         await _expectGolden('system', size);
-      });
-
-      testWidgets('portfolio', (tester) async {
-        await _openHub(tester, size);
-        await _openFromDial(tester, 'half_dial_mod_portfolio');
-        await _expectGolden('portfolio', size);
       });
 
       testWidgets('sign in', (tester) async {

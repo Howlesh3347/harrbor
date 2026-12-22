@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
+import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Metadata for one synced wallpaper stored in Google Drive and cached locally.
@@ -15,6 +16,8 @@ class HarrborWallpaperItem {
     required this.name,
     required this.remoteUrl,
     required this.accentHex,
+    this.thumbUrl = '',
+    this.paths = const [],
     this.localPath = '',
   });
 
@@ -23,13 +26,29 @@ class HarrborWallpaperItem {
   final String name;
   final String remoteUrl;
   final String accentHex;
+
+  /// Small preview on the server.
+  final String thumbUrl;
+
+  /// The picture and its smaller copies on Drive, removed together.
+  final List<String> paths;
+
+  /// Set once the picture is on this device. Checked when the saved list is
+  /// loaded, not on every rebuild: that would touch the disk while scrolling.
   final String localPath;
 
-  File? get localFile {
-    if (localPath.isEmpty) return null;
-    final f = File(localPath);
-    return f.existsSync() ? f : null;
-  }
+  File? get localFile => localPath.isEmpty ? null : File(localPath);
+
+  HarrborWallpaperItem withLocalPath(String path) => HarrborWallpaperItem(
+        id: id,
+        group: group,
+        name: name,
+        remoteUrl: remoteUrl,
+        accentHex: accentHex,
+        thumbUrl: thumbUrl,
+        paths: paths,
+        localPath: path,
+      );
 
   Color get accentColor {
     var clean = accentHex.trim().replaceFirst('#', '');
@@ -45,6 +64,8 @@ class HarrborWallpaperItem {
         'name': name,
         'url': remoteUrl,
         'accent_hex': accentHex,
+        'thumb_url': thumbUrl,
+        'paths': paths,
         'local_path': localPath,
       };
 
@@ -55,342 +76,500 @@ class HarrborWallpaperItem {
       name: '${json['name'] ?? ''}',
       remoteUrl: '${json['url'] ?? ''}',
       accentHex: '${json['accent_hex'] ?? '#007780'}',
+      thumbUrl: '${json['thumb_url'] ?? ''}',
+      paths: json['paths'] is List
+          ? (json['paths'] as List).map((e) => '$e').toList(growable: false)
+          : const [],
       localPath: '${json['local_path'] ?? ''}',
     );
   }
 }
 
-/// Cache-first wallpaper manager syncing `/Personal-Harrbor/Harrbor/Wallpapers`
-/// from `harrbor-api` and rotating on a synchronized clock across devices.
+/// Keeps your wallpapers on this device and decides which one shows.
+///
+/// The choice depends only on the full list and the clock, never on how many
+/// pictures have finished downloading, so it is the same on every device and
+/// does not change while a sync is running.
 class WallpaperManager extends ChangeNotifier {
   WallpaperManager({
     required this.settings,
     required this.connection,
     required this.deviceKind,
-  }) {
+    this.cacheDir,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now {
     connection.addListener(_onConnectionChanged);
     settings.addListener(_onSettingsChanged);
+    _seen = _relevantSettings();
   }
 
   final SettingsStore settings;
   final HarrborConnectionController connection;
   final DeviceKind deviceKind;
 
+  /// Overrides where pictures are kept, for tests.
+  final String? cacheDir;
+  final DateTime Function() _clock;
+
+  static const Color _defaultAccent = Color(0xFF007780);
+
   List<HarrborWallpaperItem> _items = const [];
-  String? _manualWallpaperId;
+  HarrborWallpaperItem? _shown;
+
+  /// Picture chosen with "Next" while rotating; holds until the next turn.
+  (String id, int turn)? _held;
   bool _syncing = false;
-  String? _cacheDirPath;
-  Timer? _rotationTimer;
-  int _lastRotationBucket = -1;
+  bool _syncAgain = false;
+  bool _busyUploading = false;
+  String? _dir;
+  Timer? _timer;
   bool _disposed = false;
+  late String _seen;
 
   List<HarrborWallpaperItem> get items => List.unmodifiable(_items);
   bool get isSyncing => _syncing;
+  bool get isUploading => _busyUploading;
 
-  String get activeGroup => settings.resolve<String>(
+  T _setting<T>(String key, T fallback) =>
+      settings.resolve<T>(key, device: deviceKind, fallback: fallback);
+
+  String get activeGroup => _setting(
         HarrborSettingKeys.wallpaperGroup,
-        device: deviceKind,
-        fallback: HarrborSettingKeys.defaultWallpaperGroup,
+        HarrborSettingKeys.defaultWallpaperGroup,
       );
 
-  int get rotationMinutes => settings.resolve<int>(
+  int get rotationMinutes => _setting(
         HarrborSettingKeys.wallpaperRotationMinutes,
-        device: deviceKind,
-        fallback: HarrborSettingKeys.defaultWallpaperRotationMinutes,
+        HarrborSettingKeys.defaultWallpaperRotationMinutes,
       );
 
-  List<HarrborWallpaperItem> get _filteredItems {
-    final g = activeGroup;
-    final cached = _items.where((it) => it.localFile != null).toList();
-    if (cached.isEmpty) return const [];
-    if (g == 'all') return cached;
-    final subset = cached.where((it) => it.group == g).toList();
-    return subset.isNotEmpty ? subset : cached;
+  String get _chosenId => _setting(HarrborSettingKeys.wallpaperCurrent, '');
+
+  /// Pictures in the chosen collection, downloaded or not.
+  List<HarrborWallpaperItem> get collection {
+    final group = activeGroup;
+    if (group == 'all') return _items;
+    final some = _items.where((i) => i.group == group).toList(growable: false);
+    return some.isEmpty ? _items : some;
   }
 
-  HarrborWallpaperItem? get activeItem {
-    final list = _filteredItems;
+  /// The wallpaper on screen now.
+  HarrborWallpaperItem? get activeItem => _shown;
+  File? get activePhotoFile => _shown?.localFile;
+  Color get activeBrandColor => _shown?.accentColor ?? _defaultAccent;
+
+  int get _turn {
+    final minutes = rotationMinutes;
+    return minutes <= 0
+        ? 0
+        : _clock().toUtc().millisecondsSinceEpoch ~/ (minutes * 60000);
+  }
+
+  /// The wallpaper that should be showing, downloaded or not.
+  HarrborWallpaperItem? get _wanted {
+    final list = collection;
     if (list.isEmpty) return null;
-    if (_manualWallpaperId != null && _manualWallpaperId!.isNotEmpty) {
-      for (final it in list) {
-        if (it.id == _manualWallpaperId) return it;
+    HarrborWallpaperItem? byId(String id) {
+      for (final item in _items) {
+        if (item.id == id) return item;
       }
-      for (final it in _items) {
-        if (it.id == _manualWallpaperId && it.localFile != null) return it;
+      return null;
+    }
+
+    if (rotationMinutes <= 0) return byId(_chosenId) ?? list.first;
+    final held = _held;
+    if (held != null && held.$2 == _turn) {
+      final item = byId(held.$1);
+      if (item != null) return item;
+    }
+    return list[_turn % list.length];
+  }
+
+  /// Moves to the wanted picture once it is on this device; until then the
+  /// current one stays. Returns true when the picture changed.
+  bool _settle() {
+    final wanted = _wanted;
+    var next = _shown;
+    if (wanted?.localFile != null) {
+      next = wanted;
+    } else if (next == null) {
+      for (final item in [...collection, ..._items]) {
+        if (item.localFile != null) {
+          next = item;
+          break;
+        }
       }
     }
-    final mins = rotationMinutes;
-    if (mins <= 0) return list.first;
-    final bucket = DateTime.now().toUtc().millisecondsSinceEpoch ~/ (mins * 60000);
-    return list[bucket % list.length];
+    final changed = next?.localPath != _shown?.localPath;
+    _shown = next;
+    return changed;
   }
 
-  File? get activePhotoFile => activeItem?.localFile;
-
-  Color get activeBrandColor =>
-      activeItem?.accentColor ?? const Color(0xFF007780);
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
 
   void _onConnectionChanged() {
-    if (connection.isConnected && !_syncing) {
+    if (connection.isConnected && !_syncing) unawaited(syncFromServer());
+  }
+
+  String _relevantSettings() =>
+      '$activeGroup|$rotationMinutes|$_chosenId|${_setting(HarrborSettingKeys.wallpaperFrames, '')}';
+
+  void _onSettingsChanged() {
+    final now = _relevantSettings();
+    // Moving any other slider must not rebuild everything that shows a
+    // wallpaper.
+    if (now == _seen) return;
+    _seen = now;
+    _startTimer();
+    _settle();
+    _notify();
+    if (_wanted != null && _wanted!.localFile == null) {
       unawaited(syncFromServer());
     }
   }
 
-  void _onSettingsChanged() {
-    _startRotationTimer();
-    notifyListeners();
-  }
-
-  void _startRotationTimer() {
-    _rotationTimer?.cancel();
+  void _startTimer() {
+    _timer?.cancel();
     if (rotationMinutes <= 0) return;
-    _rotationTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      final mins = rotationMinutes;
-      if (mins <= 0) return;
-      final bucket =
-          DateTime.now().toUtc().millisecondsSinceEpoch ~/ (mins * 60000);
-      if (bucket != _lastRotationBucket) {
-        _lastRotationBucket = bucket;
-        if (_manualWallpaperId == null && !_disposed) {
-          notifyListeners();
-        }
-      }
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_settle()) _notify();
     });
   }
 
-  Future<String?> _resolveCacheDir() async {
-    if (_cacheDirPath != null) return _cacheDirPath;
+  Future<String?> _resolveDir() async {
+    if (_dir != null) return _dir;
     try {
-      if (Platform.isWindows) {
-        final localAppData = Platform.environment['LOCALAPPDATA'];
-        if (localAppData != null && localAppData.isNotEmpty) {
-          final dir = Directory('$localAppData\\Harrbor\\wallpapers');
-          await dir.create(recursive: true);
-          _cacheDirPath = dir.path;
-          return _cacheDirPath;
-        }
-      } else if (Platform.isAndroid) {
-        const ch = MethodChannel('com.harrbor.harrbor_app/updater');
-        final base = await ch.invokeMethod<String>('getUpdateDir');
-        if (base != null && base.isNotEmpty) {
-          final dir = Directory('$base/wallpapers');
-          await dir.create(recursive: true);
-          _cacheDirPath = dir.path;
-          return _cacheDirPath;
-        }
+      String? base = cacheDir;
+      if (base == null && Platform.isWindows) {
+        final local = Platform.environment['LOCALAPPDATA'];
+        if (local != null && local.isNotEmpty) base = '$local\\Harrbor';
+      } else if (base == null && Platform.isAndroid) {
+        // Private storage, not the cache: Android may empty that any time,
+        // and the wallpaper has to be there for the opening animation.
+        const channel = MethodChannel('com.harrbor.harrbor_app/updater');
+        base = await channel.invokeMethod<String>('getPrivateDir');
       }
-      final fallback = Directory('${Directory.systemTemp.path}/harrbor-wallpapers');
-      await fallback.create(recursive: true);
-      _cacheDirPath = fallback.path;
-      return _cacheDirPath;
+      base ??= '${Directory.systemTemp.path}/harrbor';
+      final dir = Directory('$base${Platform.pathSeparator}wallpapers');
+      await dir.create(recursive: true);
+      return _dir = dir.path;
     } catch (_) {
       return null;
     }
   }
 
-  /// Loads cached wallpaper metadata & files immediately without waiting on network.
+  String _pathFor(String dir, String id) =>
+      '$dir${Platform.pathSeparator}${id.replaceAll('/', '__')}';
+
+  /// Shows the saved wallpaper. Never waits for the network, so it can run
+  /// before the first frame.
   Future<void> initFromCache() async {
-    final dirPath = await _resolveCacheDir();
-    if (dirPath == null || _disposed) return;
-    final manifest = File('$dirPath/manifest.json');
-    if (await manifest.exists()) {
-      try {
-        final raw = await manifest.readAsString();
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          _items = decoded
-              .whereType<Map>()
-              .map((m) => HarrborWallpaperItem.fromJson(Map<String, dynamic>.from(m)))
-              .toList(growable: false);
-          if (!_disposed) notifyListeners();
-        }
-      } catch (_) {
-        // Ignore corrupt cache manifest; server sync will rebuild it.
-      }
-    }
-    _startRotationTimer();
-    if (connection.isConnected) {
-      unawaited(syncFromServer());
-    }
-  }
-
-  Future<void> _saveManifest(String dirPath) async {
-    final manifest = File('$dirPath/manifest.json');
-    await manifest.writeAsString(
-      jsonEncode(_items.map((e) => e.toJson()).toList(growable: false)),
-    );
-  }
-
-  /// Fetches `/api/v1/look/wallpapers` and downloads missing images (`yours/` first).
-  Future<void> syncFromServer() async {
-    final client = connection.client;
-    if (client == null || _syncing || _disposed) return;
-    final dirPath = await _resolveCacheDir();
-    if (dirPath == null || _disposed) return;
-
-    _syncing = true;
-    notifyListeners();
+    final dir = await _resolveDir();
+    if (dir == null || _disposed) return;
     try {
-      final baseUrl = connection.config.normalizedBaseUrl;
-      final token = connection.config.apiToken.trim();
-      final httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-      late final List<Map<String, dynamic>> rawItems;
-      try {
-        final req = await httpClient
-            .getUrl(Uri.parse('$baseUrl/api/v1/look/wallpapers'))
-            .timeout(const Duration(seconds: 10));
-        if (token.isNotEmpty) {
-          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final manifest = File('$dir${Platform.pathSeparator}manifest.json');
+      final decoded = jsonDecode(await manifest.readAsString());
+      if (decoded is List) {
+        final loaded = <HarrborWallpaperItem>[];
+        for (final raw in decoded.whereType<Map>()) {
+          final item =
+              HarrborWallpaperItem.fromJson(Map<String, dynamic>.from(raw));
+          final there =
+              item.localPath.isNotEmpty && await File(item.localPath).exists();
+          loaded.add(there ? item : item.withLocalPath(''));
         }
-        final res = await req.close().timeout(const Duration(seconds: 10));
-        final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 10));
-        if (res.statusCode < 200 || res.statusCode >= 300) return;
-        final parsed = jsonDecode(body) as Map<String, dynamic>;
-        rawItems = (parsed['wallpapers'] as List? ?? const [])
-            .whereType<Map<String, dynamic>>()
-            .toList(growable: false);
-      } finally {
-        httpClient.close(force: true);
-      }
-
-      // Prioritize user's own wallpapers first so the home screen updates immediately.
-      rawItems.sort((a, b) {
-        final ag = a['group'] == 'yours' ? 0 : 1;
-        final bg = b['group'] == 'yours' ? 0 : 1;
-        if (ag != bg) return ag.compareTo(bg);
-        return '${a['id']}'.compareTo('${b['id']}');
-      });
-
-      final existingById = {for (final it in _items) it.id: it};
-      final nextItems = <HarrborWallpaperItem>[];
-
-      for (final raw in rawItems) {
-        final id = '${raw['id'] ?? ''}'.trim();
-        final group = '${raw['group'] ?? 'yours'}';
-        final name = '${raw['name'] ?? id}';
-        final remoteUrl = '${raw['url'] ?? ''}';
-        final accentHex = '${raw['accent_hex'] ?? '#007780'}';
-        if (id.isEmpty || remoteUrl.isEmpty) continue;
-
-        final safeName = id.replaceAll('/', '__');
-        final localPath = '$dirPath/$safeName';
-        final existing = existingById[id];
-        final localFile = File(localPath);
-
-        nextItems.add(
-          HarrborWallpaperItem(
-            id: id,
-            group: group,
-            name: name,
-            remoteUrl: remoteUrl,
-            accentHex: accentHex,
-            localPath: localFile.existsSync()
-                ? localPath
-                : (existing?.localPath ?? ''),
-          ),
-        );
-      }
-      _items = nextItems;
-      await _saveManifest(dirPath);
-      if (!_disposed) notifyListeners();
-
-      // Download missing files in background (limit to yours + first 6 umbrel initially, or all sequentially).
-      for (var i = 0; i < _items.length; i++) {
-        if (_disposed) break;
-        final item = _items[i];
-        final safeName = item.id.replaceAll('/', '__');
-        final localPath = '$dirPath/$safeName';
-        final file = File(localPath);
-        if (await file.exists()) continue;
-
-        final ok = await _downloadWithAuth(
-          url: '$baseUrl${item.remoteUrl}',
-          token: token,
-          destinationPath: localPath,
-        );
-        if (ok && !_disposed) {
-          final updated = List<HarrborWallpaperItem>.from(_items);
-          updated[i] = HarrborWallpaperItem(
-            id: item.id,
-            group: item.group,
-            name: item.name,
-            remoteUrl: item.remoteUrl,
-            accentHex: item.accentHex,
-            localPath: localPath,
-          );
-          _items = updated;
-          await _saveManifest(dirPath);
-          notifyListeners();
-        }
+        _items = loaded;
       }
     } catch (_) {
-      // Cache-first: keep existing local wallpapers quietly on error.
+      // First run, or an unreadable list: the next sync rebuilds it.
+    }
+    if (_disposed) return;
+    _settle();
+    _startTimer();
+    _notify();
+    if (connection.isConnected) unawaited(syncFromServer());
+  }
+
+  Future<void> _saveManifest(String dir) async {
+    final file = File('$dir${Platform.pathSeparator}manifest.json');
+    final part = File('${file.path}.part');
+    await part.writeAsString(jsonEncode([for (final i in _items) i.toJson()]));
+    await part.rename(file.path);
+  }
+
+  /// Reads the list from the server, then downloads what this device needs:
+  /// the wanted picture first, then the rest of the chosen collection.
+  Future<void> syncFromServer() async {
+    if (connection.client == null || _disposed) return;
+    if (_syncing) {
+      _syncAgain = true;
+      return;
+    }
+    final dir = await _resolveDir();
+    if (dir == null || _disposed) return;
+    _syncing = true;
+    _notify();
+    try {
+      final fresh = await _fetchList();
+      if (_disposed) return;
+      final known = {for (final i in _items) i.id: i.localPath};
+      final next = <HarrborWallpaperItem>[];
+      for (final item in fresh) {
+        final path = _pathFor(dir, item.id);
+        final saved = known[item.id] ?? '';
+        next.add(item.withLocalPath(
+          saved.isNotEmpty ? saved : (await File(path).exists() ? path : ''),
+        ));
+      }
+      _items = next;
+      _settle();
+      await _saveManifest(dir);
+      _notify();
+
+      final failed = <String>{};
+      while (!_disposed) {
+        final wanted = _wanted;
+        final missing = [
+          if (wanted != null) wanted,
+          ...collection,
+        ].where((i) => i.localFile == null && !failed.contains(i.id));
+        if (missing.isEmpty) break;
+        final item = missing.first;
+        final path = _pathFor(dir, item.id);
+        if (!await _download(item.remoteUrl, path)) {
+          failed.add(item.id);
+          continue;
+        }
+        _items = [
+          for (final i in _items) i.id == item.id ? i.withLocalPath(path) : i,
+        ];
+        await _saveManifest(dir);
+        // Quiet unless the picture on screen changes: the gallery is told once
+        // at the end.
+        if (_settle()) _notify();
+      }
+      await _removeLeftovers(dir);
+    } catch (_) {
+      // Keep the saved wallpapers when the server cannot be reached.
     } finally {
       _syncing = false;
-      if (!_disposed) notifyListeners();
+      _notify();
+      if (_syncAgain && !_disposed) {
+        _syncAgain = false;
+        unawaited(syncFromServer());
+      }
     }
   }
 
-  Future<bool> _downloadWithAuth({
-    required String url,
-    required String token,
-    required String destinationPath,
-  }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  Future<List<HarrborWallpaperItem>> _fetchList() async {
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
-      final req = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
-      if (token.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final request = await http
+          .getUrl(Uri.parse(
+              '${connection.config.normalizedBaseUrl}/api/v1/look/wallpapers'))
+          .timeout(const Duration(seconds: 10));
+      authHeaders.forEach(request.headers.set);
+      final response =
+          await request.close().timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}');
       }
-      final res = await req.close().timeout(const Duration(seconds: 40));
-      if (res.statusCode < 200 || res.statusCode >= 300) return false;
-      final tmp = File('$destinationPath.part');
-      final sink = tmp.openWrite();
-      try {
-        await for (final chunk in res.timeout(const Duration(seconds: 40))) {
-          sink.add(chunk);
-        }
-      } finally {
-        await sink.close();
-      }
-      final dest = File(destinationPath);
-      if (await dest.exists()) await dest.delete();
-      await tmp.rename(dest.path);
+      final body = await response.transform(utf8.decoder).join();
+      final list = (jsonDecode(body) as Map<String, dynamic>)['wallpapers'];
+      final items = [
+        for (final raw in (list as List? ?? const []).whereType<Map>())
+          HarrborWallpaperItem.fromJson({
+            ...Map<String, dynamic>.from(raw),
+            'local_path': '',
+          }),
+      ].where((i) => i.id.isNotEmpty && i.remoteUrl.isNotEmpty).toList();
+      return items
+        ..sort((a, b) {
+          if (a.group != b.group) return a.group == 'yours' ? -1 : 1;
+          return a.id.compareTo(b.id);
+        });
+    } finally {
+      http.close(force: true);
+    }
+  }
+
+  /// Sent with every picture request, also by the gallery's previews.
+  Map<String, String> get authHeaders => connection.authHeaders;
+
+  String thumbUrlFor(HarrborWallpaperItem item) =>
+      '${connection.config.normalizedBaseUrl}'
+      '${item.thumbUrl.isEmpty ? item.remoteUrl : item.thumbUrl}';
+
+  Future<bool> _download(String url, String destination) async {
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final part = File('$destination.part');
+    try {
+      final request = await http
+          .getUrl(Uri.parse('${connection.config.normalizedBaseUrl}$url'))
+          .timeout(const Duration(seconds: 20));
+      authHeaders.forEach(request.headers.set);
+      final response =
+          await request.close().timeout(const Duration(seconds: 40));
+      if (response.statusCode != 200) return false;
+      await response
+          .timeout(const Duration(seconds: 40))
+          .pipe(part.openWrite());
+      await part.rename(destination);
       return true;
     } catch (_) {
       return false;
     } finally {
-      client.close(force: true);
+      http.close(force: true);
     }
   }
 
-  void selectWallpaper(String id) {
-    _manualWallpaperId = id;
-    notifyListeners();
+  /// Deletes pictures no longer in the list, such as small copies replaced by
+  /// their originals.
+  Future<void> _removeLeftovers(String dir) async {
+    final keep = {
+      for (final i in _items)
+        if (i.localPath.isNotEmpty) i.localPath,
+      if (_shown != null) _shown!.localPath,
+      '$dir${Platform.pathSeparator}manifest.json',
+    };
+    await for (final entry in Directory(dir).list()) {
+      if (entry is File && !keep.contains(entry.path)) {
+        try {
+          await entry.delete();
+        } on FileSystemException {
+          // In use; the next sync tries again.
+        }
+      }
+    }
   }
 
-  void enableAutoRotation() {
-    _manualWallpaperId = null;
-    notifyListeners();
+  /// Uses one picture and stops rotating.
+  void selectWallpaper(String id) {
+    _held = null;
+    settings.batch(() {
+      settings.setShared<String>(HarrborSettingKeys.wallpaperCurrent, id);
+      settings.setShared<int>(HarrborSettingKeys.wallpaperRotationMinutes, 0);
+    });
   }
+
+  /// Turns rotation on every [minutes], or off (0) keeping today's picture.
+  void setRotation(int minutes) {
+    _held = null;
+    settings.batch(() {
+      if (minutes <= 0 && _shown != null) {
+        settings.setShared<String>(
+            HarrborSettingKeys.wallpaperCurrent, _shown!.id);
+      } else if (minutes > 0) {
+        settings.setShared<int>(
+            HarrborSettingKeys.wallpaperRotationEvery, minutes);
+      }
+      settings.setShared<int>(
+          HarrborSettingKeys.wallpaperRotationMinutes, minutes);
+    });
+  }
+
+  /// Interval used when rotation is switched on.
+  int get rotationEvery => rotationMinutes > 0
+      ? rotationMinutes
+      : _setting(HarrborSettingKeys.wallpaperRotationEvery,
+          HarrborSettingKeys.defaultWallpaperRotationMinutes);
 
   void nextWallpaper() {
-    final list = _filteredItems;
-    if (list.isEmpty) return;
-    final current = activeItem;
-    if (current == null) {
-      _manualWallpaperId = list.first.id;
-    } else {
-      final idx = list.indexWhere((it) => it.id == current.id);
-      _manualWallpaperId = list[(idx + 1) % list.length].id;
+    final list = collection.where((i) => i.localFile != null).toList();
+    if (list.length < 2) return;
+    final at = list.indexWhere((i) => i.id == _shown?.id);
+    final next = list[(at + 1) % list.length];
+    if (rotationMinutes <= 0) {
+      settings.setShared<String>(HarrborSettingKeys.wallpaperCurrent, next.id);
+      return;
     }
-    notifyListeners();
+    _held = (next.id, _turn);
+    if (_settle()) _notify();
+  }
+
+  // --- Framing ---
+
+  Map<String, dynamic> get _frames {
+    try {
+      final decoded =
+          jsonDecode(_setting(HarrborSettingKeys.wallpaperFrames, '{}'));
+      if (decoded is Map<String, dynamic>) return decoded;
+    } on FormatException {
+      // Unreadable: every picture is centred.
+    }
+    return {};
+  }
+
+  /// Which part of the picture [device] shows.
+  WallpaperFrame frameFor(String? id, [DeviceKind? device]) {
+    final entry = id == null ? null : _frames[id];
+    return WallpaperFrame.fromJson(
+      entry is Map ? entry[(device ?? deviceKind).name] : null,
+    );
+  }
+
+  void saveFrames(String id, Map<DeviceKind, WallpaperFrame> frames) {
+    final all = _frames;
+    if (frames.values.every((f) => f.isDefault)) {
+      all.remove(id);
+    } else {
+      all[id] = {for (final e in frames.entries) e.key.name: e.value.toJson()};
+    }
+    settings.setShared<String>(
+        HarrborSettingKeys.wallpaperFrames, jsonEncode(all));
+  }
+
+  // --- Adding and removing ---
+
+  static const String _yoursFolder =
+      '/Personal-Harrbor/Harrbor/Wallpapers/yours';
+
+  /// Adds pictures to your collection in their original quality.
+  Future<int> upload(List<File> files) async {
+    final client = connection.client;
+    if (client == null) throw const HttpException('Sign in to add wallpapers.');
+    _busyUploading = true;
+    _notify();
+    var added = 0;
+    try {
+      for (final file in files) {
+        await client.uploadFile(
+          folder: _yoursFolder,
+          name: file.uri.pathSegments.last,
+          size: await file.length(),
+          openRead: file.openRead,
+        );
+        added++;
+      }
+    } finally {
+      _busyUploading = false;
+      _notify();
+      if (added > 0) unawaited(syncFromServer());
+    }
+    return added;
+  }
+
+  /// Moves one of your pictures to Trash, where it stays for 30 days.
+  Future<void> remove(HarrborWallpaperItem item) async {
+    final client = connection.client;
+    if (client == null) throw const HttpException('Sign in to remove wallpapers.');
+    await client.deleteFiles(item.paths);
+    _items = [
+      for (final i in _items)
+        if (i.id != item.id) i,
+    ];
+    if (_shown?.id == item.id) _shown = null;
+    _settle();
+    _notify();
+    unawaited(syncFromServer());
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _rotationTimer?.cancel();
+    _timer?.cancel();
     connection.removeListener(_onConnectionChanged);
     settings.removeListener(_onSettingsChanged);
     super.dispose();

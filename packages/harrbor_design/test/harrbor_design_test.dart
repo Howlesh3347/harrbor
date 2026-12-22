@@ -38,27 +38,6 @@ void main() {
         greaterThanOrEqualTo(0.58));
   });
 
-  testWidgets('HarrborGlassSurface renders blur and lite modes',
-      (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: HarrborTheme.dark(),
-        home: const Scaffold(
-          body: Column(
-            children: [
-              HarrborGlassSurface(child: Text('Glass default')),
-              HarrborGlassSurface(liteMode: true, child: Text('Glass lite')),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Glass default'), findsOneWidget);
-    expect(find.text('Glass lite'), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsOneWidget);
-  });
-
   testWidgets('HarrborWallpaperBackdrop switches preset cleanly',
       (tester) async {
     expect(HarrborWallpapers.byId('unknown').id, 'midnight_anchor');
@@ -123,107 +102,11 @@ void main() {
     expect(done, isTrue);
   });
 
-  testWidgets('HarrborRadialDial selects items and reflows when removed',
-      (tester) async {
-    String? selected;
-    const allItems = [
-      HarrborDialItem(
-        id: 'mod_system',
-        label: 'System',
-        subtitle: 'Health and telemetry',
-        categoryLabel: 'System',
-        icon: Icons.monitor_heart_outlined,
-        isFeatured: true,
-      ),
-      HarrborDialItem(
-        id: 'mod_files',
-        label: 'Files',
-        subtitle: 'File browser',
-        categoryLabel: 'Files',
-        icon: Icons.folder_outlined,
-      ),
-      HarrborDialItem(
-        id: 'mod_portfolio',
-        label: 'Portfolio',
-        subtitle: 'Portfolio tracker',
-        categoryLabel: 'Finance',
-        icon: Icons.pie_chart_outline,
-      ),
-    ];
-
-    Widget buildDial(List<HarrborDialItem> items) => MaterialApp(
-          theme: HarrborTheme.dark(),
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: 420,
-                height: 420,
-                child: HarrborRadialDial(
-                  items: items,
-                  onSelect: (id) => selected = id,
-                ),
-              ),
-            ),
-          ),
-        );
-
-    await tester.pumpWidget(buildDial(allItems));
-    await tester.pumpAndSettle();
-    expect(find.text('3 modules'), findsOneWidget);
-
-    await tester.tap(find.text('Files'));
-    await tester.pumpAndSettle();
-    expect(selected, 'mod_files');
-
-    await tester.pumpWidget(buildDial([allItems[0], allItems[2]]));
-    await tester.pumpAndSettle();
-    expect(find.text('2 modules'), findsOneWidget);
-    expect(find.text('Files'), findsNothing);
-  });
-
-  testWidgets('HarrborFloatingDock triggers actions', (tester) async {
-    var tapped = '';
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: HarrborTheme.dark(),
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: HarrborFloatingDock(
-              actions: [
-                HarrborDockAction(
-                  id: 'dial',
-                  label: 'Toggle Dial',
-                  icon: Icons.donut_large_outlined,
-                  isPrimaryTrigger: true,
-                  onTap: () => tapped = 'dial',
-                ),
-                HarrborDockAction(
-                  id: 'settings',
-                  label: 'Settings',
-                  icon: Icons.settings_outlined,
-                  onTap: () => tapped = 'settings',
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.byKey(const ValueKey('dock_dial')));
-    expect(tapped, 'dial');
-
-    await tester.tap(find.byKey(const ValueKey('dock_settings')));
-    expect(tapped, 'settings');
-  });
-
   testWidgets('Settings primitives render and fire callbacks', (tester) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     var query = '';
     var navTapped = false;
-    var swatchTapped = false;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -243,14 +126,6 @@ void main() {
                 badgeCount: 2,
                 onTap: () => navTapped = true,
               ),
-              SizedBox(
-                width: 180,
-                child: HarrborWallpaperSwatchCard(
-                  preset: HarrborWallpapers.presets.first,
-                  selected: true,
-                  onTap: () => swatchTapped = true,
-                ),
-              ),
             ],
           ),
         ),
@@ -263,9 +138,6 @@ void main() {
 
     await tester.tap(find.text('Appearance'));
     expect(navTapped, isTrue);
-
-    await tester.tap(find.byKey(const ValueKey('swatch_midnight_anchor')));
-    expect(swatchTapped, isTrue);
   });
 
   testWidgets('Telemetry gauge card and log console filter and copy',
@@ -320,37 +192,6 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('copy_logs_button')));
     expect(copied, contains('ERROR backup'));
-  });
-
-  testWidgets('HarrborCompareSlider renders labels and handles drag',
-      (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: HarrborTheme.dark(),
-        home: const Scaffold(
-          body: SizedBox(
-            width: 400,
-            height: 260,
-            child: HarrborCompareSlider(
-              before: ColoredBox(color: Colors.blueGrey),
-              after: ColoredBox(color: Colors.amber),
-              beforeLabel: 'Original',
-              afterLabel: 'Upscaled 6x',
-            ),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Original'), findsOneWidget);
-    expect(find.text('Upscaled 6x'), findsOneWidget);
-
-    await tester.drag(
-      find.byKey(const ValueKey('compare_slider_gesture')),
-      const Offset(80, 0),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.compare_arrows), findsOneWidget);
   });
 
   testWidgets('a meter near its limit says so in words, not only in colour',

@@ -170,17 +170,17 @@ void main() {
         displayName: 'Files',
       ));
       registry.register(const _TestModule(
-        id: 'mod_portfolio',
-        displayName: 'Portfolio',
+        id: 'mod_notes',
+        displayName: 'Notes',
       ));
 
       registry.setEnabled('mod_system', false);
       expect(registry.isEnabled('mod_system', DeviceKind.desktop), isTrue);
       expect(registry.uninstall('mod_system'), isFalse);
 
-      registry.setEnabled('mod_portfolio', false, device: DeviceKind.android);
-      expect(registry.isEnabled('mod_portfolio', DeviceKind.desktop), isTrue);
-      expect(registry.isEnabled('mod_portfolio', DeviceKind.android), isFalse);
+      registry.setEnabled('mod_notes', false, device: DeviceKind.android);
+      expect(registry.isEnabled('mod_notes', DeviceKind.desktop), isTrue);
+      expect(registry.isEnabled('mod_notes', DeviceKind.android), isFalse);
 
       expect(registry.uninstall('mod_files'), isTrue);
       expect(registry.byId('mod_files'), isNull);
@@ -261,15 +261,6 @@ void main() {
           return;
         }
 
-        if (req.uri.path == '/api/v1/portfolio/quotes') {
-          req.response
-            ..statusCode = HttpStatus.ok
-            ..headers.contentType = ContentType.json
-            ..write(jsonEncode({'btc_usd': 47000.0, 'usd_pkr': 277.0}));
-          await req.response.close();
-          return;
-        }
-
         if (req.uri.path == '/api/v1/backups/status' && req.method == 'GET') {
           req.response
             ..statusCode = HttpStatus.ok
@@ -316,9 +307,6 @@ void main() {
 
       final files = await client.listFiles('/Personal-Harrbor');
       expect(files['read_only'], isFalse);
-
-      final quotes = await client.fetchPortfolioQuotes();
-      expect(quotes['btc_usd'], 47000.0);
 
       final backupStatus = await client.fetchBackupStatus();
       expect(backupStatus['configured'], isTrue);

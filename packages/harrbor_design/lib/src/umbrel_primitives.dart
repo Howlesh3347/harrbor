@@ -10,7 +10,7 @@ import 'tokens.dart';
 class HarrborBrandMark extends StatelessWidget {
   const HarrborBrandMark({
     super.key,
-    this.markId = 'umbrella',
+    this.markId = 'night',
     this.size = 48,
     this.color = Colors.white,
     this.progress = 1.0,
@@ -30,8 +30,33 @@ class HarrborBrandMark extends StatelessWidget {
     ('compass', 'Compass'),
     ('wave', 'Wave'),
     ('sail', 'Sail'),
-    ('monogram', 'Gold H'),
+    ('monogram', 'Monogram H'),
   ];
+
+  /// Paints the app icon for a logo: the mark on the Harrbor gradient. The
+  /// Android and .exe icons come from tools/make_icons.py and look the same.
+  static void paintAppIcon(Canvas canvas, Size size, String markId) {
+    final s = size.width;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(s * 0.22)),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF17304F), Color(0xFF117C84)],
+        ).createShader(Offset.zero & size),
+    );
+    canvas
+      ..save()
+      ..translate(0, s * 0.22);
+    _BrandMarkPainter(
+      markId: markId,
+      color: Colors.white,
+      progress: 1,
+      strokeWidth: s * 0.062,
+    ).paint(canvas, Size(s, s * 0.56));
+    canvas.restore();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,15 +79,17 @@ class _BrandMarkPainter extends CustomPainter {
     required this.markId,
     required this.color,
     required this.progress,
+    this.strokeWidth,
   });
 
   final String markId;
   final Color color;
   final double progress;
+  final double? strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final strokeW = (size.height * 0.11).clamp(2.5, 6.0);
+    final strokeW = strokeWidth ?? math.max(1.6, size.height * 0.11);
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke

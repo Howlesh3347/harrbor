@@ -1,12 +1,12 @@
+export 'src/back_handler.dart';
 export 'src/boot_overlay.dart';
-export 'src/compare_slider.dart';
 export 'src/controls.dart';
 export 'src/components.dart';
-export 'src/floating_dock.dart';
-export 'src/glass.dart';
 export 'src/half_dial.dart';
 export 'src/log_panel.dart';
-export 'src/radial_dial.dart';
+export 'src/menu.dart';
+export 'src/rows.dart';
+export 'src/scrolling.dart';
 export 'src/settings_primitives.dart';
 export 'src/surfaces.dart';
 export 'src/telemetry_primitives.dart';

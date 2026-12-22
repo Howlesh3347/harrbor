@@ -1,4 +1,3 @@
-import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
@@ -267,10 +266,9 @@ class _SignInScreenState extends State<SignInScreen> {
         HarrborWallpaperBackdrop(
           wallpaperId: widget.wallpaperId,
           photoFile: photoFile,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-            child: const ColoredBox(color: Color(0x9E06070A)),
-          ),
+          blur: 24,
+          dim: 0.6,
+          child: const SizedBox.expand(),
         ),
         SafeArea(
           child: Center(

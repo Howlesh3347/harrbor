@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
-import 'wallpaper.dart';
 
 /// Small tracked uppercase label placed above grouped settings cards.
 class HarrborSectionHeader extends StatelessWidget {
@@ -167,119 +166,6 @@ class HarrborSidebarNavItem extends StatelessWidget {
                 ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Visual thumbnail swatch representing a [HarrborWallpaperPreset].
-class HarrborWallpaperSwatchCard extends StatelessWidget {
-  const HarrborWallpaperSwatchCard({
-    super.key,
-    required this.preset,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final HarrborWallpaperPreset preset;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-    final radius = BorderRadius.circular(t.radiusMd);
-
-    return InkWell(
-      key: ValueKey('swatch_${preset.id}'),
-      borderRadius: radius,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: t.motionFast,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(
-            color: selected ? t.accentFrameBorder : t.borderSubtle,
-            width: selected ? 1.8 : 1.0,
-          ),
-          color: t.surfaceSubtle,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(t.radiusMd - 2),
-              ),
-              child: SizedBox(
-                height: 62,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: preset.gradientColors,
-                    ),
-                  ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: preset.orbPrimaryAlignment,
-                            radius: 1.0,
-                            colors: [preset.orbPrimary, Colors.transparent],
-                          ),
-                        ),
-                      ),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: preset.orbSecondaryAlignment,
-                            radius: 0.9,
-                            colors: [preset.orbSecondary, Colors.transparent],
-                          ),
-                        ),
-                      ),
-                      if (selected)
-                        Positioned(
-                          right: 6,
-                          top: 6,
-                          child: Container(
-                            width: 20,
-                            height: 20,
-                            decoration: BoxDecoration(
-                              color: t.accent,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.check,
-                              size: 13,
-                              color: t.canvas,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Text(
-                preset.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected ? t.textPrimary : t.textSecondary,
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

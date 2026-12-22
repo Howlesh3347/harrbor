@@ -45,14 +45,14 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     this.brandLighter = const Color(0xFF009DA8),
     this.brandLightest = const Color(0xFF00C3D1),
     this.windowFill = const Color(0xF2090A0D),
-    this.windowFillBlur = const Color(0xC7090A0D),
     this.windowBorder = const Color(0x1FFFFFFF),
     this.cardBorder = const Color(0x12FFFFFF),
     this.logFill = const Color(0xFF020203),
     this.dialogFill = const Color(0xFF16171C),
+    this.menuFill = const Color(0xF2141418),
     this.meterTrack = const Color(0x1AFFFFFF),
     this.dockButton = const Color(0xB80C0C10),
-    this.dialDisc = const Color(0xB8000000),
+    this.appIconFill = const Color(0xD81B1D24),
     this.textTitle = const Color(0xE6FFFFFF),
     this.textHeading = const Color(0xBFFFFFFF),
     this.textLabel = const Color(0x73FFFFFF),
@@ -104,14 +104,14 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
   final Color brandLighter;
   final Color brandLightest;
   final Color windowFill;
-  final Color windowFillBlur;
   final Color windowBorder;
   final Color cardBorder;
   final Color logFill;
   final Color dialogFill;
+  final Color menuFill;
   final Color meterTrack;
   final Color dockButton;
-  final Color dialDisc;
+  final Color appIconFill;
   final Color textTitle;
   final Color textHeading;
   final Color textLabel;
@@ -161,7 +161,6 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     brandLighter: Color(0xFF009DA8),
     brandLightest: Color(0xFF00C3D1),
     dockButton: Color(0xB80C0C10),
-    dialDisc: Color(0xB8000000),
     textTitle: Color(0xE6FFFFFF),
     textHeading: Color(0xBFFFFFFF),
     textLabel: Color(0x73FFFFFF),
@@ -195,6 +194,13 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       brandLightest: lightest,
     );
   }
+
+  /// Applies how see-through windows and menus are (0 clear, 1 solid).
+  HarrborThemeTokens withGlass({required double window, required double menu}) =>
+      copyWith(
+        windowFill: windowFill.withAlpha((window * 255).round()),
+        menuFill: menuFill.withAlpha((menu * 255).round()),
+      );
 
   @override
   HarrborThemeTokens copyWith({
@@ -233,14 +239,14 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
     Color? brandLighter,
     Color? brandLightest,
     Color? windowFill,
-    Color? windowFillBlur,
     Color? windowBorder,
     Color? cardBorder,
     Color? logFill,
     Color? dialogFill,
+    Color? menuFill,
     Color? meterTrack,
     Color? dockButton,
-    Color? dialDisc,
+    Color? appIconFill,
     Color? textTitle,
     Color? textHeading,
     Color? textLabel,
@@ -290,14 +296,14 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       brandLighter: brandLighter ?? this.brandLighter,
       brandLightest: brandLightest ?? this.brandLightest,
       windowFill: windowFill ?? this.windowFill,
-      windowFillBlur: windowFillBlur ?? this.windowFillBlur,
       windowBorder: windowBorder ?? this.windowBorder,
       cardBorder: cardBorder ?? this.cardBorder,
       logFill: logFill ?? this.logFill,
       dialogFill: dialogFill ?? this.dialogFill,
+      menuFill: menuFill ?? this.menuFill,
       meterTrack: meterTrack ?? this.meterTrack,
       dockButton: dockButton ?? this.dockButton,
-      dialDisc: dialDisc ?? this.dialDisc,
+      appIconFill: appIconFill ?? this.appIconFill,
       textTitle: textTitle ?? this.textTitle,
       textHeading: textHeading ?? this.textHeading,
       textLabel: textLabel ?? this.textLabel,
@@ -353,14 +359,14 @@ class HarrborThemeTokens extends ThemeExtension<HarrborThemeTokens> {
       brandLighter: Color.lerp(brandLighter, other.brandLighter, t)!,
       brandLightest: Color.lerp(brandLightest, other.brandLightest, t)!,
       windowFill: Color.lerp(windowFill, other.windowFill, t)!,
-      windowFillBlur: Color.lerp(windowFillBlur, other.windowFillBlur, t)!,
       windowBorder: Color.lerp(windowBorder, other.windowBorder, t)!,
       cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
       logFill: Color.lerp(logFill, other.logFill, t)!,
       dialogFill: Color.lerp(dialogFill, other.dialogFill, t)!,
+      menuFill: Color.lerp(menuFill, other.menuFill, t)!,
       meterTrack: Color.lerp(meterTrack, other.meterTrack, t)!,
       dockButton: Color.lerp(dockButton, other.dockButton, t)!,
-      dialDisc: Color.lerp(dialDisc, other.dialDisc, t)!,
+      appIconFill: Color.lerp(appIconFill, other.appIconFill, t)!,
       textTitle: Color.lerp(textTitle, other.textTitle, t)!,
       textHeading: Color.lerp(textHeading, other.textHeading, t)!,
       textLabel: Color.lerp(textLabel, other.textLabel, t)!,

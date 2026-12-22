@@ -27,8 +27,14 @@ Everything on screen belongs to a category, and each category has exactly **one 
 
 | Category | Base | How it may vary |
 |---|---|---|
-| Window (Settings, Live Usage, Files, Portfolio, Backups, Remote access) | `HarrborWindow` | `HarrborWindowSize`, `footer`, `overWindow` |
-| Window title | `HarrborWindowHeader` | subtitle, trailing controls |
+| Window (Settings, Live Usage, Files, Backups, Remote access) | `HarrborWindow` | `HarrborWindowSize`, `footer`, `overWindow` |
+| Window title | `HarrborWindowHeader` | subtitle, trailing controls; shows a back arrow inside `HarrborSubpage` |
+| Page inside a window | `HarrborSubpage` + `HarrborPage` | its content |
+| Row | `HarrborSettingsRow` | icon, value, control, `opensPage` |
+| Text beside a control | `HarrborTextAndControl` | moves the control below when space is short |
+| Slider | `HarrborSlider`, values listed in `LookSliders` | unit, range |
+| App icon | `HarrborAppIcon` | round or square, colour, size |
+| Right-click menu, floating panel | `showHarrborMenu`, `HarrborPanel` | items, controls |
 | Card | `HarrborCard` | `HarrborCardVariant`, padding |
 | Card with a title | `HarrborSectionCard` | subtitle, trailing controls |
 | Card of rows | `HarrborGroupedCard` | its rows |
@@ -46,6 +52,9 @@ Before building something new:
 Fixed behaviour of the bases:
 
 - Windows rise from the bottom edge. **Nothing dims the screen** behind a window, dialog or dial.
+- Settings pages open **inside** the Settings window, one level at a time. The back arrow, the phone's back button and Esc all go through `HarrborBackHandler`, so they always agree.
+- Anything on the home screen can be right-clicked or held to change it. A new adjustable number is one entry in `LookSliders`, not a new slider on one screen.
+- No live blur over content that scrolls: `HarrborWallpaperBackdrop` blurs the picture once.
 - A log ignores the scroll wheel until it is clicked, then shows an accent border and scrolls. Clicking elsewhere lets go.
 
 ### No console programs

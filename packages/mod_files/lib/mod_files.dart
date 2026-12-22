@@ -97,6 +97,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   final FileCache _cache = FileCache();
   final UploadQueue _uploads = UploadQueue();
   bool _selectMode = false;
+  final _scroll = HarrborScrollController();
   final Set<String> _selectedPaths = {};
   List<DriveEntry>? _searchResults;
   bool _searching = false;
@@ -214,6 +215,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
     _uploads.removeListener(_onUploadsChanged);
     _uploads.dispose();
     _searchController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -662,7 +664,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         ? HarrborBadgeTone.healthy
         : (isCached ? HarrborBadgeTone.warning : HarrborBadgeTone.neutral);
 
-    return LayoutBuilder(
+    return HarrborBackHandler(
+      onBack: _goBack,
+      child: LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop =
             constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
@@ -820,6 +824,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 ? Stack(
                     children: [
                       GridView.builder(
+                        controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 44),
                         gridDelegate:
                             const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -908,6 +913,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     ],
                   )
                 : ListView.separated(
+                    controller: _scroll,
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     itemCount: entries.length,
                     separatorBuilder: (context, index) => Divider(
@@ -1129,23 +1135,43 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 contentPadding.right,
                 0,
               ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: HarrborSegmented<DriveRootScope>(
-                  options: [
-                    for (final root in DriveRootScope.values)
-                      HarrborOption(value: root, label: root.label),
-                  ],
-                  value: _root,
-                  onChanged: _selectRoot,
-                ),
+              child: HarrborSegmented<DriveRootScope>(
+                key: const ValueKey('files_root'),
+                expand: true,
+                options: [
+                  for (final root in DriveRootScope.values)
+                    HarrborOption(value: root, label: root.label),
+                ],
+                value: _root,
+                onChanged: _selectRoot,
               ),
             ),
             Expanded(child: centerPane),
           ],
         );
       },
+      ),
     );
+  }
+
+  /// Back leaves selection, then search, then goes up one folder.
+  bool _goBack() {
+    if (_selectMode) {
+      setState(() {
+        _selectMode = false;
+        _selectedPaths.clear();
+      });
+      return true;
+    }
+    if (_searchResults != null) {
+      setState(() => _searchResults = null);
+      return true;
+    }
+    if (_breadcrumbs.length > 1) {
+      _navigateTo(_breadcrumbs[_breadcrumbs.length - 2]);
+      return true;
+    }
+    return false;
   }
 
   Widget _buildInspectorContent(HarrborThemeTokens t, DriveEntry entry) {

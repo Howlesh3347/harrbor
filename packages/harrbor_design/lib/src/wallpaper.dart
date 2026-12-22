@@ -1,5 +1,8 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
@@ -106,78 +109,311 @@ class HarrborWallpapers {
   }
 }
 
-/// Full-bleed wallpaper layer showing a synced local photo ([photoFile]) when
-/// available, or falling back gracefully to [wallpaperId]'s dark ambient gradient.
-class HarrborWallpaperBackdrop extends StatelessWidget {
+/// Which part of a picture one kind of screen shows.
+@immutable
+class WallpaperFrame {
+  const WallpaperFrame({this.x = 50, this.y = 50, this.zoom = 1, this.whole = false});
+
+  /// Point kept in view, 0 to 100 across and down.
+  final double x;
+  final double y;
+
+  /// 1 fills the screen, 3 is three times closer.
+  final double zoom;
+
+  /// Shows the whole picture, with a blurred copy filling the edges.
+  final bool whole;
+
+  static const double maxZoom = 3;
+
+  Alignment get alignment => Alignment(x / 50 - 1, y / 50 - 1);
+
+  bool get isDefault => x == 50 && y == 50 && zoom == 1 && !whole;
+
+  WallpaperFrame copyWith({double? x, double? y, double? zoom, bool? whole}) =>
+      WallpaperFrame(
+        x: (x ?? this.x).clamp(0, 100),
+        y: (y ?? this.y).clamp(0, 100),
+        zoom: (zoom ?? this.zoom).clamp(1, maxZoom),
+        whole: whole ?? this.whole,
+      );
+
+  Map<String, Object?> toJson() => {'x': x, 'y': y, 'z': zoom, 'whole': whole};
+
+  static WallpaperFrame fromJson(Object? json) {
+    if (json is! Map) return const WallpaperFrame();
+    double number(String key, double fallback) =>
+        json[key] is num ? (json[key] as num).toDouble() : fallback;
+    return const WallpaperFrame().copyWith(
+      x: number('x', 50),
+      y: number('y', 50),
+      zoom: number('z', 1),
+      whole: json['whole'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is WallpaperFrame &&
+      other.x == x &&
+      other.y == y &&
+      other.zoom == zoom &&
+      other.whole == whole;
+
+  @override
+  int get hashCode => Object.hash(x, y, zoom, whole);
+}
+
+/// A picture file decoded at just the size needed to cover [cover], optionally
+/// blurred once while loading.
+///
+/// Decoding a 5K picture at full size for a phone wastes memory, and a live
+/// blur has to be redone on every frame. Doing both once here keeps scrolling
+/// smooth however strong the blur is.
+@immutable
+class HarrborCoverImage extends ImageProvider<HarrborCoverImage> {
+  HarrborCoverImage(this.file, {required Size cover, this.blur = 0})
+      : cover = Size(_step(cover.width), _step(cover.height));
+
+  final File file;
+
+  /// Physical pixels to cover, rounded up so resizing a window a little does
+  /// not decode the picture again.
+  final Size cover;
+
+  /// Blur radius in physical pixels.
+  final double blur;
+
+  static double _step(double v) => math.max(1, (v / 256).ceil()) * 256.0;
+
+  @override
+  Future<HarrborCoverImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    HarrborCoverImage key,
+    ImageDecoderCallback decode,
+  ) =>
+      OneFrameImageStreamCompleter(_load(decode));
+
+  Future<ImageInfo> _load(ImageDecoderCallback decode) async {
+    final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+    // A blurred picture has no fine detail, so it can be made much smaller.
+    final shrink = blur <= 0 ? 1.0 : (blur / 3).clamp(1.0, 16.0);
+    final codec = await decode(
+      buffer,
+      getTargetSize: (width, height) {
+        final fill = math.max(cover.width / width, cover.height / height);
+        final scale = math.min(1.0, fill) / shrink;
+        return ui.TargetImageSize(
+          width: math.max(1, (width * scale).round()),
+          height: math.max(1, (height * scale).round()),
+        );
+      },
+    );
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    if (blur <= 0) return ImageInfo(image: image);
+
+    final size = Size(image.width.toDouble(), image.height.toDouble());
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..saveLayer(
+        Offset.zero & size,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: blur / shrink,
+            sigmaY: blur / shrink,
+            tileMode: TileMode.clamp,
+          ),
+      )
+      ..drawImage(image, Offset.zero, Paint())
+      ..restore();
+    assert(canvas.getSaveCount() == 1);
+    final picture = recorder.endRecording();
+    final blurred = await picture.toImage(image.width, image.height);
+    picture.dispose();
+    image.dispose();
+    return ImageInfo(image: blurred);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is HarrborCoverImage &&
+      other.file.path == file.path &&
+      other.cover == cover &&
+      other.blur == blur;
+
+  @override
+  int get hashCode => Object.hash(file.path, cover, blur);
+}
+
+/// The wallpaper: your picture when there is one, otherwise a quiet gradient.
+class HarrborWallpaperBackdrop extends StatefulWidget {
   const HarrborWallpaperBackdrop({
     super.key,
     required this.wallpaperId,
     required this.child,
     this.photoFile,
+    this.frame = const WallpaperFrame(),
+    this.dim = 0,
+    this.blur = 0,
     this.softVignette = true,
-    this.cacheWidth,
   });
 
+  /// Gradient shown without a picture.
   final String wallpaperId;
   final File? photoFile;
+  final WallpaperFrame frame;
+
+  /// 0 to 1.
+  final double dim;
+
+  /// Logical pixels.
+  final double blur;
   final bool softVignette;
-  final int? cacheWidth;
   final Widget child;
+
+  /// The picture exactly as the backdrop will ask for it, so it can be loaded
+  /// before the first frame.
+  static ImageProvider providerFor(
+    File file, {
+    required Size physicalSize,
+    WallpaperFrame frame = const WallpaperFrame(),
+    double physicalBlur = 0,
+  }) =>
+      HarrborCoverImage(
+        file,
+        cover: physicalSize * (frame.whole ? 1 : frame.zoom),
+        blur: physicalBlur,
+      );
+
+  @override
+  State<HarrborWallpaperBackdrop> createState() => _HarrborWallpaperBackdropState();
+}
+
+class _HarrborWallpaperBackdropState extends State<HarrborWallpaperBackdrop> {
+  /// The picture on screen. A new one takes over only once it has loaded, so
+  /// there is never an empty moment between two wallpapers.
+  File? _shown;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = widget.photoFile;
+  }
+
+  @override
+  void didUpdateWidget(covariant HarrborWallpaperBackdrop old) {
+    super.didUpdateWidget(old);
+    final next = widget.photoFile;
+    if (next?.path == _shown?.path) return;
+    final size = context.size;
+    if (next == null || _shown == null || size == null) {
+      _shown = next;
+      return;
+    }
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    precacheImage(
+      HarrborWallpaperBackdrop.providerFor(
+        next,
+        physicalSize: size * dpr,
+        frame: widget.frame,
+        physicalBlur: widget.blur * dpr,
+      ),
+      context,
+      onError: (_, __) {},
+    ).then((_) {
+      if (mounted && widget.photoFile?.path == next.path) {
+        setState(() => _shown = next);
+      }
+    });
+  }
+
+  Widget _picture(File file, Size size, double dpr, HarrborWallpaperPreset preset) {
+    final frame = widget.frame;
+    Widget layer(BoxFit fit, double blur, {double zoom = 1}) => Image(
+          image: HarrborCoverImage(
+            file,
+            cover: size * dpr * zoom,
+            blur: blur * dpr,
+          ),
+          fit: fit,
+          alignment: fit == BoxFit.cover ? frame.alignment : Alignment.center,
+          width: double.infinity,
+          height: double.infinity,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => _WallpaperLayer(preset: preset),
+        );
+    if (frame.whole) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          layer(BoxFit.cover, math.max(24, widget.blur)),
+          layer(BoxFit.contain, widget.blur),
+        ],
+      );
+    }
+    return ClipRect(
+      child: Transform.scale(
+        scale: frame.zoom,
+        alignment: frame.alignment,
+        child: layer(BoxFit.cover, widget.blur, zoom: frame.zoom),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final preset = HarrborWallpapers.byId(wallpaperId);
-    final hasPhoto = photoFile != null && photoFile!.existsSync();
+    final preset = HarrborWallpapers.byId(widget.wallpaperId);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final file = _shown;
 
     return Stack(
       fit: StackFit.expand,
       children: [
         RepaintBoundary(
-          child: AnimatedSwitcher(
-            duration: t.motionSlow,
-            switchInCurve: Curves.ease,
-            switchOutCurve: Curves.ease,
-            child: hasPhoto
-                ? SizedBox.expand(
-                    key: ValueKey('photo_${photoFile!.path}_$cacheWidth'),
-                    child: Image.file(
-                      photoFile!,
-                      fit: BoxFit.cover,
-                      cacheWidth: cacheWidth,
-                      filterQuality: cacheWidth != null
-                          ? FilterQuality.low
-                          : FilterQuality.medium,
-                      gaplessPlayback: true,
-                      errorBuilder: (context, error, stackTrace) =>
-                          _WallpaperLayer(preset: preset),
+          child: LayoutBuilder(
+            builder: (context, box) => AnimatedSwitcher(
+              duration: t.motionSlow,
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.expand,
+                children: [...previous, if (current != null) current],
+              ),
+              child: file == null
+                  ? _WallpaperLayer(key: ValueKey(preset.id), preset: preset)
+                  : KeyedSubtree(
+                      key: ValueKey(file.path),
+                      child: _picture(file, box.biggest, dpr, preset),
                     ),
-                  )
-                : _WallpaperLayer(
-                    key: ValueKey(preset.id),
-                    preset: preset,
-                  ),
+            ),
           ),
         ),
-        if (softVignette)
+        if (widget.softVignette || widget.dim > 0)
           IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    const Color(0x3D000000),
-                    Colors.transparent,
-                    Colors.transparent,
-                    const Color(0x52000000),
-                  ],
-                  stops: const [0.0, 0.25, 0.72, 1.0],
-                ),
+                color: Colors.black.withAlpha((widget.dim * 255).round()),
+                gradient: !widget.softVignette
+                    ? null
+                    : LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          for (final a in const [0.24, 0.0, 0.0, 0.32])
+                            Colors.black.withAlpha(
+                              ((a + widget.dim * (1 - a)) * 255).round(),
+                            ),
+                        ],
+                        stops: const [0.0, 0.25, 0.72, 1.0],
+                      ),
               ),
             ),
           ),
-        child,
+        widget.child,
       ],
     );
   }

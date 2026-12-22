@@ -1,22 +1,32 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'umbrel_primitives.dart';
 
-/// Studio-style opening animation: animates the chosen [markId] over a deep
-/// radial backdrop (`#1D1630 -> #0C0B12 -> #07070A`), then opens out to reveal
-/// the home screen with a growing circular cutout. Tap anywhere to skip.
+/// Opening animation: draws the chosen logo, then opens in a growing circle
+/// onto the home screen. Tap to skip.
+///
+/// It waits for [ready] (the wallpaper) and for the first frame to be on
+/// screen before it starts, so it is never half over when it first shows.
+/// It plays even when the system reduces animations, because Harrbor has its
+/// own switch for it.
 class HarrborBootOverlay extends StatefulWidget {
   const HarrborBootOverlay({
     super.key,
     required this.onCompleted,
-    this.duration = const Duration(milliseconds: 1450),
+    this.ready,
+    this.duration = const Duration(milliseconds: 2100),
     this.label = 'Harrbor',
     this.markId = 'night',
   });
 
+  /// Longest wait for [ready]; a slow picture must not hold up the app.
+  static const Duration patience = Duration(milliseconds: 1500);
+
   final VoidCallback onCompleted;
+  final Future<void>? ready;
   final Duration duration;
   final String label;
   final String markId;
@@ -33,13 +43,27 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: widget.duration)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          _finish();
-        }
-      })
-      ..forward();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      // Without this, Windows' "Animation effects: off" and Android's "Remove
+      // animations" play the whole thing in a twentieth of the time.
+      animationBehavior: AnimationBehavior.preserve,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed) _finish();
+      });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  Future<void> _start() async {
+    final ready = widget.ready;
+    if (ready != null) {
+      await Future.any([
+        ready.catchError((Object _) {}),
+        Future<void>.delayed(HarrborBootOverlay.patience),
+      ]);
+    }
+    if (mounted && !_notified) unawaited(_controller.forward());
   }
 
   void _finish() {
@@ -56,8 +80,6 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _finish,
@@ -65,44 +87,26 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
         animation: _controller,
         builder: (context, _) {
           final v = _controller.value;
-          if (reduceMotion) {
-            final fade = (1.0 - ((v - 0.5) / 0.5).clamp(0.0, 1.0));
-            return Opacity(
-              opacity: fade,
-              child: _backdrop(markProgress: 1.0, markOpacity: 1.0),
-            );
-          }
-
-          final drawProgress = Curves.easeInOutCubic.transform(
-            (v / 0.62).clamp(0.0, 1.0),
-          );
-          final revealT = const Cubic(0.6, 0, 0.2, 1).transform(
-            ((v - 0.68) / 0.32).clamp(0.0, 1.0),
-          );
-          final markFade = (1.0 - ((v - 0.62) / 0.18).clamp(0.0, 1.0));
-
+          final draw =
+              Curves.easeInOutCubic.transform((v / 0.58).clamp(0.0, 1.0));
+          final reveal = const Cubic(0.6, 0, 0.2, 1)
+              .transform(((v - 0.70) / 0.30).clamp(0.0, 1.0));
+          final markFade = 1.0 - ((v - 0.66) / 0.14).clamp(0.0, 1.0);
           return ClipPath(
-            clipper: _InverseCircleRevealClipper(progress: revealT),
-            child: _backdrop(
-              markProgress: drawProgress,
-              markOpacity: markFade,
-            ),
+            clipper: _InverseCircleRevealClipper(progress: reveal),
+            child: _backdrop(draw: draw, markOpacity: markFade),
           );
         },
       ),
     );
   }
 
-  Widget _backdrop({required double markProgress, required double markOpacity}) {
+  Widget _backdrop({required double draw, required double markOpacity}) {
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: RadialGradient(
           radius: 0.95,
-          colors: [
-            Color(0xFF1D1630),
-            Color(0xFF0C0B12),
-            Color(0xFF07070A),
-          ],
+          colors: [Color(0xFF1D1630), Color(0xFF0C0B12), Color(0xFF07070A)],
           stops: [0.0, 0.60, 1.0],
         ),
       ),
@@ -112,15 +116,10 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              HarrborBrandMark(
-                markId: widget.markId,
-                size: 64,
-                color: Colors.white,
-                progress: markProgress,
-              ),
+              HarrborBrandMark(markId: widget.markId, size: 72, progress: draw),
               const SizedBox(height: 18),
               Opacity(
-                opacity: (markProgress * 1.4 - 0.3).clamp(0.0, 1.0),
+                opacity: (draw * 1.4 - 0.3).clamp(0.0, 1.0),
                 child: Text(
                   widget.label,
                   style: const TextStyle(
@@ -148,13 +147,11 @@ class _InverseCircleRevealClipper extends CustomClipper<Path> {
   Path getClip(Size size) {
     final full = Path()..addRect(Offset.zero & size);
     if (progress <= 0.001) return full;
-    final maxR = math.sqrt(size.width * size.width + size.height * size.height) * 0.55;
+    final maxR =
+        math.sqrt(size.width * size.width + size.height * size.height) * 0.55;
     final hole = Path()
       ..addOval(
-        Rect.fromCircle(
-          center: Offset(size.width / 2, size.height / 2),
-          radius: maxR * progress,
-        ),
+        Rect.fromCircle(center: size.center(Offset.zero), radius: maxR * progress),
       );
     return Path.combine(PathOperation.difference, full, hole);
   }

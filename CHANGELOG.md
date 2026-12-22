@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [0.9.0] - 2026-12-22
 
 ### Added
+- **Change anything where it is:** right-click, or press and hold, the logo, greeting, dock button, an app or the wallpaper to open its panel. The full editor shows the real home screen for the desktop or the phone, with Undo and Redo.
+- **Wallpaper page:** gallery, upload, delete, rotation every 1 to 10,080 minutes, dim and blur, and Adjust to choose the visible part for the desktop and the phone.
+- **Themes:** save, rename and update your own, four ready-made ones, and a day and night theme with times.
+- Transparency for windows, menus, dock button and dial; blur for windows and dock button; Lighter effects for the phone or everywhere.
+- Dial rings, apps per ring, spacing, position, names and vibration. A symbol and colour for each app, round or square icons, and your own order.
+- The app icon follows the logo chosen in Settings.
 - **Updates from inside the app:** choose how often Harrbor checks (off, hourly, 6 hours, daily, weekly) or press Check now. Downloads are verified against the published checksum. Test builds can be switched on.
 - **Files is a full file manager:** built-in viewers for images, video, audio, PDF, Word/Excel/PowerPoint (converted by Gotenberg), text, Markdown, CSV and archives; thumbnails; upload with resume and drag-and-drop; rename, move, copy; search across all files; Trash with 30-day restore and Undo.
 - Files API in `harrbor-api` (`files_api.py`) with every write to the Work root refused.
@@ -13,15 +19,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 - CI runs server tests, Windows and Android builds on every working branch.
 
 ### Changed
-- **One window for everything:** Settings, Live Usage, Files, Portfolio, Backups and Remote access share the same card, rising from the bottom.
+- **One window for everything:** Settings, Live Usage, Files, Backups and Remote access share the same card, rising from the bottom.
 - Opening a window, dialog or the dial no longer darkens the wallpaper.
 - Logs share one black panel. It only scrolls after a click and shows an accent border while active.
 - Storage is drawn as a ring and CPU load as a trend line.
 - Signed out, Files says "Sign in to see your files" instead of listing sample files.
-- Phone Settings opens with tabs and search at the top; search results are no longer below the profile card.
+- **Settings is a short list of pages** that open inside the window. Search finds a setting on any page.
+- Server meters refresh every 3 seconds, and CPU shows what is happening now instead of a one-minute average.
 - Undo messages stay up for 10 seconds.
 
+### Removed
+- The Portfolio module and its server endpoints.
+
 ### Fixed
+- The back button closes the submenu, window or dial instead of the app.
+- Wallpapers no longer swap while they download, and are shown in original quality.
+- The opening animation waits for the first frame and the wallpaper, and plays when the system has animations turned off.
+- Text in Settings no longer breaks into one letter per line beside wide controls.
+- Smoother scrolling: the mouse wheel glides, long pages build as you scroll, blur is made once, and Android runs at the screen's full refresh rate.
 - **Windows updates** no longer open a stream of console windows and hang. The new version replaces the old one by itself and puts it back if anything goes wrong.
 - Settings showed "—" for server memory, disk and CPU while online.
 - Opening a file or program no longer flashes a console window.

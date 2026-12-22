@@ -9,11 +9,13 @@ class BackupsSheet extends StatefulWidget {
   const BackupsSheet({
     super.key,
     required this.runtime,
-    this.onClose,
+    this.beside = false,
   });
 
   final HarrborRuntime runtime;
-  final VoidCallback? onClose;
+
+  /// True next to the profile column, which already has the outer padding.
+  final bool beside;
 
   @override
   State<BackupsSheet> createState() => _BackupsSheetState();
@@ -214,7 +216,9 @@ class _BackupsSheetState extends State<BackupsSheet> {
                     : HarrborBadgeTone.warning)));
 
     return Padding(
-      padding: HarrborWindow.contentPadding(MediaQuery.sizeOf(context).width),
+      padding: widget.beside
+          ? const EdgeInsets.only(top: 4)
+          : const EdgeInsets.fromLTRB(18, 14, 18, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -225,7 +229,7 @@ class _BackupsSheetState extends State<BackupsSheet> {
           ),
           const SizedBox(height: 18),
           Expanded(
-            child: ListView(
+            child: HarrborPage(
               padding: const EdgeInsets.only(bottom: 36),
               children: [
                 if (!isConnected)

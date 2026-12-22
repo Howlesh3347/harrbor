@@ -78,17 +78,27 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
   void initState() {
     super.initState();
     widget.connection.addListener(_onConnectionChanged);
-    _refreshIfConnected();
+    _meters.start();
+    _details.start();
   }
+
+  /// Meters move while you watch; logs, releases and backups change slowly.
+  late final _meters =
+      HarrborPoller(every: const Duration(seconds: 3), run: _loadMeters);
+  late final _details =
+      HarrborPoller(every: const Duration(seconds: 30), run: _refreshIfConnected);
 
   @override
   void dispose() {
     widget.connection.removeListener(_onConnectionChanged);
+    _meters.dispose();
+    _details.dispose();
     super.dispose();
   }
 
   void _onConnectionChanged() {
-    _refreshIfConnected();
+    _meters.now();
+    _details.now();
   }
 
   String _formatUptime(int seconds) {
@@ -100,38 +110,47 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
     return '${mins}m';
   }
 
+  Future<void> _loadMeters() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    final tJson = await client.fetchTelemetry();
+    final uptime = (tJson['uptime_seconds'] as num?)?.toInt() ?? 0;
+    final liveStats = SystemTelemetrySnapshot(
+      hostName: '${tJson['host'] ?? 'harrbor-oci'}',
+      uptimeLabel: _formatUptime(uptime),
+      cpuPercent: (tJson['cpu_percent'] as num?)?.toDouble() ?? 0,
+      memoryUsedGb: (tJson['memory_used_gb'] as num?)?.toDouble() ?? 0,
+      memoryTotalGb: (tJson['memory_total_gb'] as num?)?.toDouble() ?? 12,
+      vpsDiskUsedGb: (tJson['disk_used_gb'] as num?)?.toDouble() ?? 0,
+      vpsDiskTotalGb: (tJson['disk_total_gb'] as num?)?.toDouble() ?? 145,
+      driveUsedTb: (tJson['drive_used_tb'] as num?)?.toDouble() ?? 0,
+      driveTotalTb: (tJson['drive_total_tb'] as num?)?.toDouble() ?? 5.0,
+      kvmRequired: tJson['kvm_required'] == true,
+      dataModeLabel: 'Live',
+    );
+    if (!mounted) return;
+    setState(() {
+      _liveStats = liveStats;
+      _cpuHistory.add(liveStats.cpuPercent);
+      if (_cpuHistory.length > 40) _cpuHistory.removeAt(0);
+    });
+  }
+
   Future<void> _refreshIfConnected() async {
     final client = widget.connection.client;
     if (client == null) return;
     if (mounted) setState(() => _loading = true);
     try {
       final results = await Future.wait([
-        client.fetchTelemetry(),
         client.fetchUmbrelReleases(),
         client.fetchLogs(),
         client.fetchBackupStatus().catchError((_) => <String, dynamic>{}),
         client.fetchMcpStatus().catchError((_) => <String, dynamic>{}),
       ]);
-      final tJson = results[0] as Map<String, dynamic>;
-      final rList = results[1] as List<Map<String, dynamic>>;
-      final lList = results[2] as List<Map<String, dynamic>>;
-      final bJson = results[3] as Map<String, dynamic>;
-      final mJson = results[4] as Map<String, dynamic>;
-
-      final uptime = (tJson['uptime_seconds'] as num?)?.toInt() ?? 0;
-      final liveStats = SystemTelemetrySnapshot(
-        hostName: '${tJson['host'] ?? 'harrbor-oci'}',
-        uptimeLabel: _formatUptime(uptime),
-        cpuPercent: (tJson['cpu_percent'] as num?)?.toDouble() ?? 0,
-        memoryUsedGb: (tJson['memory_used_gb'] as num?)?.toDouble() ?? 0,
-        memoryTotalGb: (tJson['memory_total_gb'] as num?)?.toDouble() ?? 12,
-        vpsDiskUsedGb: (tJson['disk_used_gb'] as num?)?.toDouble() ?? 0,
-        vpsDiskTotalGb: (tJson['disk_total_gb'] as num?)?.toDouble() ?? 145,
-        driveUsedTb: (tJson['drive_used_tb'] as num?)?.toDouble() ?? 0,
-        driveTotalTb: (tJson['drive_total_tb'] as num?)?.toDouble() ?? 5.0,
-        kvmRequired: tJson['kvm_required'] == true,
-        dataModeLabel: 'Live',
-      );
+      final rList = results[0] as List<Map<String, dynamic>>;
+      final lList = results[1] as List<Map<String, dynamic>>;
+      final bJson = results[2] as Map<String, dynamic>;
+      final mJson = results[3] as Map<String, dynamic>;
 
       final liveReleases = rList
           .map(
@@ -164,9 +183,6 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
 
       if (!mounted) return;
       setState(() {
-        _liveStats = liveStats;
-        _cpuHistory.add(liveStats.cpuPercent);
-        if (_cpuHistory.length > 24) _cpuHistory.removeAt(0);
         _liveReleases = liveReleases;
         _liveLogs = liveLogs;
         if (bJson.isNotEmpty) {
@@ -245,7 +261,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
     final logs = _liveLogs ?? widget.dataSource.recentLogs();
 
     return LayoutBuilder(
-      builder: (context, box) => ListView(
+      builder: (context, box) => HarrborPage(
       padding: HarrborWindow.contentPadding(box.maxWidth).copyWith(bottom: 36),
       children: [
         HarrborWindowHeader(
@@ -265,7 +281,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               if (widget.connection.isConnected)
                 HarrborIconButton(
                   label: 'Refresh',
-                  onPressed: _loading ? null : _refreshIfConnected,
+                  onPressed: _loading ? null : _onConnectionChanged,
                   icon: Icons.refresh_rounded,
                 ),
             ],
@@ -285,7 +301,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               HarrborMetricGaugeCard(
                 title: 'CPU',
                 value: '${stats.cpuPercent.toStringAsFixed(0)}%',
-                subtitle: 'Load average (1m)',
+                subtitle: 'Last 3 seconds',
                 progress: stats.cpuPercent / 100,
                 visual: _cpuHistory.length >= 2
                     ? HarrborMeterVisual.trend

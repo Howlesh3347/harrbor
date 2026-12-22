@@ -29,7 +29,7 @@ jobs:
 
       - name: Analyze & test packages
         run: |
-          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files packages/mod_portfolio; do
+          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files; do
             echo "=== $pkg ==="
             (cd "$pkg" && flutter pub get && flutter analyze && flutter test)
           done

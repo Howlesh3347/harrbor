@@ -312,11 +312,16 @@ class HarrborSegmented<T> extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.expand = false,
   });
 
   final List<HarrborOption<T>> options;
   final T value;
   final ValueChanged<T>? onChanged;
+
+  /// Fills the width it is given, sharing it equally. Otherwise the control is
+  /// as wide as its labels need, and never wider than the space there is.
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
@@ -336,8 +341,8 @@ class HarrborSegmented<T> extends StatelessWidget {
           color: t.tabBarFill,
           shape: const StadiumBorder(),
         ),
-        child: IntrinsicWidth(
-          child: Stack(
+        child: _maybeIntrinsic(
+          Stack(
             children: [
               if (selectedIndex >= 0)
                 Positioned.fill(
@@ -383,6 +388,9 @@ class HarrborSegmented<T> extends StatelessWidget {
       ),
     );
   }
+
+  Widget _maybeIntrinsic(Widget child) =>
+      expand ? child : IntrinsicWidth(child: child);
 }
 
 class _SegmentButton extends StatelessWidget {
@@ -479,7 +487,7 @@ class HarrborSelect<T> extends StatelessWidget {
 
     return MenuAnchor(
       style: MenuStyle(
-        backgroundColor: const WidgetStatePropertyAll(Color(0xF2141418)),
+        backgroundColor: WidgetStatePropertyAll(t.menuFill),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         elevation: const WidgetStatePropertyAll(12),
         shadowColor: const WidgetStatePropertyAll(Color(0x99000000)),

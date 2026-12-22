@@ -1,13 +1,13 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'controls.dart';
 import 'tokens.dart';
 
 /// Widths a [HarrborWindow] comes in. The look never changes, only the size.
 enum HarrborWindowSize {
-  /// Settings, Files, Portfolio, and windows opened from Settings.
+  /// Settings, Files, and windows opened from Settings.
   wide(1320, double.infinity),
 
   /// Smaller tools such as Live Usage.
@@ -31,7 +31,7 @@ class HarrborWindow extends StatelessWidget {
     required this.onClose,
     this.onTapOutside,
     this.size = HarrborWindowSize.wide,
-    this.blurBackground = false,
+    this.backdrop,
     this.overWindow = false,
     this.footer,
   });
@@ -50,7 +50,11 @@ class HarrborWindow extends StatelessWidget {
   /// Defaults to [onClose].
   final VoidCallback? onTapOutside;
   final HarrborWindowSize size;
-  final bool blurBackground;
+
+  /// Screen-sized picture seen through the card, normally the wallpaper with a
+  /// blur baked in. It lines up with the real wallpaper around the card, and
+  /// costs nothing extra while scrolling, unlike a live blur.
+  final Widget? backdrop;
 
   /// True when it opens on top of another window, which must not show through.
   final bool overWindow;
@@ -74,7 +78,10 @@ class HarrborWindow extends StatelessWidget {
     );
     final fill = overWindow
         ? t.windowFill.withAlpha(255)
-        : (blurBackground ? t.windowFillBlur : t.windowFill);
+        : t.windowFill;
+    final cardWidth = isDesktop
+        ? math.min(size.maxWidth, mq.size.width - 64)
+        : mq.size.width;
 
     final card = Container(
       constraints: BoxConstraints(
@@ -94,12 +101,13 @@ class HarrborWindow extends StatelessWidget {
         borderRadius: radius,
         child: Stack(
           children: [
-            if (blurBackground && !overWindow)
-              Positioned.fill(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                  child: const SizedBox.expand(),
-                ),
+            if (backdrop != null && !overWindow)
+              Positioned(
+                left: (cardWidth - mq.size.width) / 2,
+                top: -topGap,
+                width: mq.size.width,
+                height: mq.size.height,
+                child: IgnorePointer(child: backdrop),
               ),
             Positioned.fill(
               child: DecoratedBox(
@@ -171,6 +179,20 @@ class HarrborWindow extends StatelessWidget {
   }
 }
 
+/// Marks its content as a page inside a window. [HarrborWindowHeader] then
+/// shows a back arrow that calls [onBack].
+class HarrborSubpage extends InheritedWidget {
+  const HarrborSubpage({super.key, required this.onBack, required super.child});
+
+  final VoidCallback onBack;
+
+  static HarrborSubpage? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<HarrborSubpage>();
+
+  @override
+  bool updateShouldNotify(HarrborSubpage oldWidget) => false;
+}
+
 /// Title block at the top of every [HarrborWindow].
 class HarrborWindowHeader extends StatelessWidget {
   const HarrborWindowHeader({
@@ -191,20 +213,38 @@ class HarrborWindowHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
+    final page = HarrborSubpage.maybeOf(context);
+    final heading = Text(
+      title,
+      style: TextStyle(
+        color: t.textHeading,
+        fontSize: page == null ? 36 : 26,
+        fontWeight: FontWeight.w700,
+        letterSpacing: page == null ? -1.0 : -0.6,
+        height: 1.0,
+      ),
+    );
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: t.textHeading,
-            fontSize: 36,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -1.0,
-            height: 1.0,
+        if (page == null)
+          heading
+        else
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HarrborIconButton(
+                key: const ValueKey('page_back'),
+                icon: Icons.arrow_back_rounded,
+                label: 'Back',
+                variant: HarrborButtonVariant.secondary,
+                onPressed: page.onBack,
+              ),
+              const SizedBox(width: 12),
+              Flexible(child: heading),
+            ],
           ),
-        ),
         if (subtitle != null) ...[
           const SizedBox(height: 8),
           Text(subtitle!, style: TextStyle(color: t.textMuted, fontSize: 13)),

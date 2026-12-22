@@ -4,6 +4,7 @@
 * No console programs: each one opens its own terminal window on Windows.
 * One window style: only window.dart may build a window, and nothing dims the
   screen behind it.
+* Smooth scrolling: no live blur over content, one scrolling page.
 """
 
 import pathlib
@@ -29,6 +30,10 @@ def main() -> int:
         for m in re.finditer(r"barrierColor:\s*([^,\n]+)", text):
             if "transparent" not in m.group(1):
                 failures.append(f"{rel}: dims the screen (barrierColor {m.group(1)})")
+        if "BackdropFilter(" in text and not rel.endswith("half_dial.dart"):
+            failures.append(f"{rel}: live blur is redone on every frame; blur the wallpaper once with HarrborWallpaperBackdrop")
+        if "features/" in rel and re.search(r"\bListView[.(]", text):
+            failures.append(f"{rel}: use HarrborPage, which glides on the mouse wheel and builds rows as needed")
         if "features/" in rel or "/mod_" in rel:
             for m in re.finditer(r"\b(AlertDialog|SnackBar|showDialog|showModalBottomSheet)\(", text):
                 failures.append(f"{rel}: uses {m.group(1)} instead of the shared Harrbor one")

@@ -325,26 +325,6 @@ class HarrborApiClient {
     return _requestJson('POST', '/api/v1/fotosuper/jobs/clear-completed');
   }
 
-  Future<Map<String, dynamic>> fetchPortfolioConfig() {
-    return _requestJson('GET', '/api/v1/portfolio/config');
-  }
-
-  Future<Map<String, dynamic>> pushPortfolioConfig(Map<String, Object?> payload) {
-    return _requestJson('PUT', '/api/v1/portfolio/config', body: payload);
-  }
-
-  Future<Map<String, dynamic>> fetchPortfolioState() {
-    return _requestJson('GET', '/api/v1/portfolio/state');
-  }
-
-  Future<Map<String, dynamic>> pushPortfolioState(Map<String, Object?> payload) {
-    return _requestJson('PUT', '/api/v1/portfolio/state', body: payload);
-  }
-
-  Future<Map<String, dynamic>> fetchPortfolioQuotes() {
-    return _requestJson('GET', '/api/v1/portfolio/quotes');
-  }
-
   // --- Password & Optional TOTP 2FA Auth ---
 
   Future<Map<String, dynamic>> fetchAuthStatus() {

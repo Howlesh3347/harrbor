@@ -33,15 +33,14 @@ void main() {
     expect(find.text('Good morning, Howlesh.'), findsOneWidget);
 
     final search = find.descendant(
-      of: find.byKey(const ValueKey('settings_tab_bar')),
+      of: find.byKey(const ValueKey('settings_search')),
       matching: find.byType(TextField),
     );
     expect(tester.getRect(search).bottom, lessThan(300));
 
     await tester.enterText(search, 'backups');
     await tester.pumpAndSettle();
-    expect(find.text('Backups'), findsWidgets);
-    expect(tester.getRect(find.text('Backups').first).bottom, lessThan(500));
+    expect(tester.getRect(find.text('Backups').first).bottom, lessThan(300));
     // Typing must not rebuild the field and drop the keyboard.
     expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
   });
