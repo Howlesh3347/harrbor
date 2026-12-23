@@ -1,0 +1,6 @@
+{
+  "address": "wealthfolio",
+  "protect": true,
+  "must_protect": true,
+  "secret_files": ["data/secret.key"]
+}

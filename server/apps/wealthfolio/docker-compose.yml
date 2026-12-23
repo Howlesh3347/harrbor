@@ -1,0 +1,20 @@
+# Wealthfolio, unchanged from its makers. Our own edits come as a separate image
+# built on top of this version.
+services:
+  wealthfolio:
+    image: ghcr.io/wealthfolio/wealthfolio:3.14.1
+    environment:
+      WF_LISTEN_ADDR: 0.0.0.0:8088
+      WF_DB_PATH: /data/wealthfolio.db
+      WF_SECRET_KEY_FILE: /data/secret.key
+      WF_CORS_ALLOW_ORIGINS: https://wealthfolio.harrbor.com
+      # The Runtipi sign-in stands in front of it (see install.json), so there
+      # is no second password.
+      WF_AUTH_REQUIRED: "false"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    x-runtipi:
+      internal_port: 8088
+      is_main: true
+x-runtipi:
+  schema_version: 2

@@ -122,6 +122,14 @@ class RuntipiClient:
             return None
         return response.content if response.status_code == 200 else None
 
+    def upload_logo(self, urn: str, jpg: bytes) -> None:
+        response = self._http.post(
+            f"/api/mcp/images/{urn}",
+            headers={"Authorization": f"Bearer {self.key()}"},
+            files={"image": ("logo.jpg", jpg, "image/jpeg")},
+        )
+        response.raise_for_status()
+
 
 def _read_message(response: httpx.Response) -> dict[str, Any]:
     """The answer, sent as plain JSON or as a one-message event stream."""
