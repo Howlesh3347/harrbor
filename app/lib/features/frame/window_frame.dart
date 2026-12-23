@@ -69,6 +69,15 @@ class _WindowFrameState extends State<WindowFrame> {
     if (_shown) setState(() => _shown = false);
   }
 
+  /// Moves the window. The buttons are beside it, not on it: waiting for a
+  /// second click would slow them down.
+  late final Widget _handle = GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onPanStart: (_) => _call('drag'),
+    onDoubleTap: () => _call('maximise'),
+    child: const SizedBox.expand(),
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
@@ -84,45 +93,40 @@ class _WindowFrameState extends State<WindowFrame> {
             key: const ValueKey('window_frame'),
             onEnter: (_) => _show(),
             onExit: (_) => _hide(),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (_) => _call('drag'),
-              onDoubleTap: () => _call('maximise'),
-              child: !_shown
-                  ? const SizedBox.expand()
-                  : TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: 1),
-                      duration: t.motionFast,
-                      builder: (_, v, bar) => Opacity(opacity: v, child: bar),
-                      child: Material(
-                        color: t.windowFill.withAlpha(240),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Spacer(),
-                            _FrameButton(
-                              label: 'Minimise',
-                              icon: Icons.remove_rounded,
-                              onTap: () => _call('minimise'),
-                            ),
-                            _FrameButton(
-                              label: _maximised ? 'Restore' : 'Maximise',
-                              icon: _maximised
-                                  ? Icons.filter_none_rounded
-                                  : Icons.crop_square_rounded,
-                              onTap: () => _call('maximise'),
-                            ),
-                            _FrameButton(
-                              label: 'Close',
-                              icon: Icons.close_rounded,
-                              danger: true,
-                              onTap: () => _call('close'),
-                            ),
-                          ],
-                        ),
+            child: !_shown
+                ? _handle
+                : TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: t.motionFast,
+                    builder: (_, v, bar) => Opacity(opacity: v, child: bar),
+                    child: Material(
+                      color: t.windowFill.withAlpha(240),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: _handle),
+                          _FrameButton(
+                            label: 'Minimise',
+                            icon: Icons.remove_rounded,
+                            onTap: () => _call('minimise'),
+                          ),
+                          _FrameButton(
+                            label: _maximised ? 'Restore' : 'Maximise',
+                            icon: _maximised
+                                ? Icons.filter_none_rounded
+                                : Icons.crop_square_rounded,
+                            onTap: () => _call('maximise'),
+                          ),
+                          _FrameButton(
+                            label: 'Close',
+                            icon: Icons.close_rounded,
+                            danger: true,
+                            onTap: () => _call('close'),
+                          ),
+                        ],
                       ),
                     ),
-            ),
+                  ),
           ),
         ),
         if (!_maximised)
