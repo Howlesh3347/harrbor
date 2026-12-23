@@ -8,8 +8,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../bootstrap.dart';
 import '../../../services/wallpaper_manager.dart';
-import '../../look/look_controls.dart';
-import '../../look/look_editor.dart';
 import '../settings_page.dart';
 
 /// Gallery, rotation and look of the wallpaper.
