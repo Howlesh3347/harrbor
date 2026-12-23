@@ -130,6 +130,14 @@ class ServerAppsTests(unittest.TestCase):
             "exposed": True, "domain": "notes.example.com", "enableAuth": True})
         self.assertEqual(self.api.get(f"/api/v1/apps/operations/{OP}").json()["status"], "succeeded")
 
+    def test_apps_without_their_own_sign_in_are_always_protected(self) -> None:
+        self.connect()
+        for store, protect in (("shop", False), ("harrbor", True)):
+            self.assertIs(self.api.get(f"/api/v1/apps/notes:{store}").json()["must_protect"], protect)
+            self.api.post(f"/api/v1/apps/notes:{store}/install",
+                          json={"address": "notes", "protect": False, "values": {"NOTES_EMAIL": "a@b.c"}})
+            self.assertIs(self.fake.calls[-1][1]["form"]["enableAuth"], protect)
+
     def test_actions(self) -> None:
         self.connect()
         self.assertEqual(self.api.post("/api/v1/apps/notes:shop/uninstall").json(), {"operation": OP})

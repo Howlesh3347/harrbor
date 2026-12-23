@@ -26,6 +26,8 @@ OPERATION_PATTERN = re.compile(r"[a-fA-F0-9-]{36}")
 ADDRESS_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 # Addresses that already belong to something else.
 RESERVED = {"api", "mcp", "www", "runtipi", "harrbor", "office", "mail"}
+# Apps in Harrbor's own store have no sign-in of their own.
+OWN_STORE = "harrbor"
 ACTIONS = {"start", "stop", "restart", "update", "uninstall"}
 
 
@@ -121,14 +123,6 @@ class RuntipiClient:
         except httpx.HTTPError:
             return None
         return response.content if response.status_code == 200 else None
-
-    def upload_logo(self, urn: str, jpg: bytes) -> None:
-        response = self._http.post(
-            f"/api/mcp/transfers/images/{urn}",
-            headers={"Authorization": f"Bearer {self.key()}"},
-            files={"image": ("logo.jpg", jpg, "image/jpeg")},
-        )
-        response.raise_for_status()
 
 
 def _read_message(response: httpx.Response) -> dict[str, Any]:
@@ -296,6 +290,7 @@ def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
             "has_address": bool(info.get("exposable")) and not info.get("no_gui"),
             "address": re.sub(r"[^a-z0-9-]", "-", urn.split(":")[0].lower()).strip("-"),
             "domain": config.domain,
+            "must_protect": urn.endswith(f":{OWN_STORE}"),
             "status": app.get("status") if app else None,
             "url": (data.get("accessUrls") or {}).get("exposed"),
             "update_available": bool(app) and latest > (app.get("version") or 0),
@@ -319,7 +314,7 @@ def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
             dict(payload.get("values") or {}),
             address=str(payload.get("address") or "").strip().lower(),
             domain=config.domain,
-            protect=payload.get("protect") is not False,
+            protect=payload.get("protect") is not False or urn.endswith(f":{OWN_STORE}"),
         )
         started = client.call("install_app", {"urn": urn, "form": form})
         config.log_event("apps", "INFO", f"Installing {info.get('name') or urn}.")

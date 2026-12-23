@@ -41,7 +41,7 @@ entrance, so apps would be open to anyone. `harrbor.com` and
 `runtipi.harrbor.com` go to port 8180, which serves Runtipi itself. The sign-in
 page for apps is always at `harrbor.com/login`.
 
-Our own apps are in `server/apps`: run `prepare_app.sh`, then `add_app.py`.
+Our own apps are in `server/app-store`.
 
 ## Rules
 
