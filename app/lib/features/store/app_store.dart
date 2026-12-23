@@ -12,7 +12,6 @@ import '../settings/settings_page.dart' show SettingsBlock, SettingsGroup;
 /// Name to category, in the order they are shown. The first shows everything.
 const Map<String, String> kStoreCategories = {
   'All': '',
-  'Featured': 'featured',
   'Finance': 'finance',
   'Media': 'media',
   'Photos': 'photography',
