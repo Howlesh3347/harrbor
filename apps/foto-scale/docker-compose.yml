@@ -1,0 +1,19 @@
+# The browser extension reaches /api/ext/ with its own token, past the sign-in:
+# see server/runtipi/harrbor-routes.yml.
+services:
+  foto-scale:
+    image: ghcr.io/howlesh3347/foto-scale:0.3.0
+    environment:
+      FOTOSCALE_IMMICH_URL: http://immich_migrated-immich-1:2283
+      TZ: Asia/Karachi
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    # It runs a whole browser for Topaz.
+    shm_size: 1gb
+    mem_limit: 3g
+    cpus: 1.5
+    x-runtipi:
+      internal_port: 8765
+      is_main: true
+x-runtipi:
+  schema_version: 2
