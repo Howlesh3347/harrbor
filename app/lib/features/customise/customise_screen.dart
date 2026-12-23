@@ -4,10 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../bootstrap.dart';
 import '../hub/hub_screen.dart';
+import '../look/home_options.dart';
 import '../look/home_preview.dart';
 import '../look/look_editor.dart';
 import '../look/look_panel.dart';
-import '../settings/pages/themes_page.dart';
 
 /// Live editor: the real home screen for the desktop or the phone, scaled to
 /// fit, with the panel of whatever you tap beside it.
@@ -18,12 +18,14 @@ class CustomiseScreen extends StatefulWidget {
     required this.initialDevice,
     required this.onClose,
     required this.onOpenWallpapers,
+    required this.onPlayOpening,
   });
 
   final HarrborRuntime runtime;
   final DeviceKind initialDevice;
   final VoidCallback onClose;
   final VoidCallback onOpenWallpapers;
+  final VoidCallback onPlayOpening;
 
   @override
   State<CustomiseScreen> createState() => _CustomiseScreenState();
@@ -32,7 +34,7 @@ class CustomiseScreen extends StatefulWidget {
 class _CustomiseScreenState extends State<CustomiseScreen> {
   late DeviceKind _device = widget.initialDevice;
 
-  /// Null shows the themes.
+  /// Null shows what belongs to the whole home screen.
   HubTarget? _target;
   final List<Map<String, Object?>> _undo = [];
   final List<Map<String, Object?>> _redo = [];
@@ -95,7 +97,7 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
                     ),
                   ),
                 );
-                final side = _side(t);
+                final side = _side();
                 return Column(
                   children: [
                     _toolbar(t, wide),
@@ -216,7 +218,7 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
     );
   }
 
-  Widget _side(HarrborThemeTokens t) {
+  Widget _side() {
     final target = _target;
     if (target != null) {
       return LookPanel(
@@ -230,22 +232,16 @@ class _CustomiseScreenState extends State<CustomiseScreen> {
       );
     }
     return HarrborPanel(
-      title: 'Themes',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Tap the logo, greeting, dock button or wallpaper to change it. '
-            'Drag the greeting to move it.',
-            style: TextStyle(color: t.textMuted, fontSize: 12.5, height: 1.4),
-          ),
-          const SizedBox(height: 14),
-          ThemeGallery(
-            runtime: widget.runtime,
-            compact: true,
-            onBeforeApply: _remember,
-          ),
-        ],
+      key: const ValueKey('home_options'),
+      title: 'Home screen',
+      child: HomeOptions(
+        editor: _editor,
+        items: HomePreview.itemsFor(
+          widget.runtime,
+          _editor,
+          includeHidden: true,
+        ),
+        onPlayOpening: widget.onPlayOpening,
       ),
     );
   }

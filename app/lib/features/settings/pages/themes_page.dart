@@ -7,7 +7,8 @@ import '../../look/look_controls.dart';
 import '../../look/look_editor.dart';
 import '../settings_page.dart';
 
-/// Themes, day and night, and how see-through everything is.
+/// Themes, day and night, and how see-through windows and menus are. The dock
+/// and dial have their own panels on the home screen.
 class ThemesPage extends StatelessWidget {
   const ThemesPage({super.key, required this.runtime, this.beside = false});
 
@@ -32,7 +33,7 @@ class ThemesPage extends StatelessWidget {
             ThemeGallery(runtime: runtime),
             _DayAndNight(runtime: runtime),
             SettingsGroup(
-              title: 'Windows',
+              title: 'Windows and menus',
               children: [
                 HarrborSettingsRow(
                   icon: Icons.blur_on_outlined,
@@ -69,43 +70,8 @@ class ThemesPage extends StatelessWidget {
                     sliders: [
                       LookSliders.windowTransparency,
                       if (blurred) LookSliders.windowBlur,
+                      LookSliders.menuTransparency,
                     ],
-                  ),
-                ),
-              ],
-            ),
-            SettingsGroup(
-              title: 'Dock button',
-              children: [
-                SettingsBlock(
-                  child: LookSliderList(
-                    editor: editor,
-                    sliders: [
-                      LookSliders.dockTransparency,
-                      if (!look.isLite) LookSliders.dockBlur,
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            SettingsGroup(
-              title: 'Dial',
-              children: [
-                SettingsBlock(
-                  child: LookSliderList(
-                    editor: editor,
-                    sliders: const [LookSliders.dialTransparency],
-                  ),
-                ),
-              ],
-            ),
-            SettingsGroup(
-              title: 'Menus and panels',
-              children: [
-                SettingsBlock(
-                  child: LookSliderList(
-                    editor: editor,
-                    sliders: const [LookSliders.menuTransparency],
                   ),
                 ),
               ],
@@ -141,17 +107,9 @@ class ThemeGallery extends StatelessWidget {
   const ThemeGallery({
     super.key,
     required this.runtime,
-    this.compact = false,
-    this.onBeforeApply,
   });
 
   final HarrborRuntime runtime;
-
-  /// Only the cards, for the live editor's narrow side.
-  final bool compact;
-
-  /// Lets the editor record Undo.
-  final VoidCallback? onBeforeApply;
 
   LookThemes get _themes => LookThemes(runtime.settings);
 
@@ -240,8 +198,7 @@ class ThemeGallery extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!compact)
-                HarrborSectionHeader(
+              HarrborSectionHeader(
                   title: 'Themes',
                   trailing: HarrborButton(
                     key: const ValueKey('save_theme'),
@@ -261,11 +218,8 @@ class ThemeGallery extends StatelessWidget {
                       child: _ThemeCard(
                         runtime: runtime,
                         theme: theme,
-                        onApply: () {
-                          onBeforeApply?.call();
-                          _themes.apply(theme);
-                        },
-                        onMore: theme.isReadyMade || compact
+                        onApply: () => _themes.apply(theme),
+                        onMore: theme.isReadyMade
                             ? null
                             : (at) => _more(context, theme, at),
                       ),

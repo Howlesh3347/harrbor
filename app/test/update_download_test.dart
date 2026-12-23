@@ -92,4 +92,39 @@ void main() {
     expect(downloads, 2);
     expect(File('${tmp.path}/harrbor-v9.9.8-windows-x64.zip').existsSync(), isFalse);
   });
+
+  test('nothing of a finished update stays; an unfinished one keeps its download',
+      () async {
+    final work = Directory('${tmp.path}/update');
+    final install = Directory('${tmp.path}/app');
+    final zip = File('${work.path}/harrbor-v9.9.9-windows-x64.zip');
+    void leaveBehind() {
+      Directory('${work.path}/staging').createSync(recursive: true);
+      Directory('${install.path}/.harrbor-rollback').createSync(recursive: true);
+      zip.writeAsStringSync('zip');
+    }
+
+    Future<void> clean({required bool finished, required String running}) =>
+        cleanUpAfterUpdate(
+          workDir: work.path,
+          installDir: install.path,
+          finished: finished,
+          runningVersion: running,
+        );
+
+    leaveBehind();
+    await clean(finished: false, running: '9.9.8');
+    expect(zip.existsSync(), isTrue, reason: 'the next try uses it');
+    expect(work.listSync().length, 1);
+    expect(install.listSync(), isEmpty);
+
+    leaveBehind();
+    await clean(finished: false, running: '9.9.9');
+    expect(zip.existsSync(), isFalse, reason: 'already running it');
+
+    leaveBehind();
+    await clean(finished: true, running: '9.9.9');
+    expect(work.existsSync(), isFalse);
+    expect(install.listSync(), isEmpty);
+  });
 }

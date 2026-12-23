@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 enum SettingsPage {
   wallpaper('Wallpaper', Icons.wallpaper_outlined),
   themes('Themes and glass', Icons.palette_outlined),
-  home('Home screen', Icons.dashboard_customize_outlined),
   apps('Apps', Icons.apps_rounded),
   account('Account', Icons.lock_outline),
   backups('Backups', Icons.backup_outlined),
@@ -20,25 +19,27 @@ enum SettingsPage {
 }
 
 /// Everything that can be found by searching: the setting's name, extra words
-/// people might type, and the page it lives on.
-const List<(String, String, SettingsPage)> kSettingsIndex = [
+/// people might type, and the page it lives on, or null for the home screen
+/// editor.
+const List<(String, String, SettingsPage?)> kSettingsIndex = [
   ('Wallpaper gallery', 'background photo picture upload add delete', SettingsPage.wallpaper),
   ('Wallpaper rotation', 'rotate schedule interval timer minutes change', SettingsPage.wallpaper),
   ('Wallpaper collection', 'folder group album select choose tick', SettingsPage.wallpaper),
   ('Adjust a wallpaper', 'crop frame zoom position fit phone desktop', SettingsPage.wallpaper),
-  ('Dim and blur the wallpaper', 'dark brightness soft', SettingsPage.wallpaper),
+  ('Dim and blur the wallpaper', 'dark brightness soft', null),
   ('Themes', 'look preset save clear frosted midnight', SettingsPage.themes),
   ('Day and night themes', 'schedule time automatic dark evening', SettingsPage.themes),
   ('Window background', 'glass blur solid transparency opacity', SettingsPage.themes),
-  ('Dock, dial and menu transparency', 'glass opacity slider see-through', SettingsPage.themes),
+  ('Menu transparency', 'glass opacity slider see-through', SettingsPage.themes),
+  ('Dock and dial transparency', 'glass opacity slider see-through blur', null),
   ('Lighter effects', 'performance battery smooth speed lite', SettingsPage.themes),
-  ('Edit the home screen', 'customise customize live editor drag', SettingsPage.home),
-  ('Greeting', 'name text message hello display', SettingsPage.home),
-  ('Logo', 'mark brand icon umbrella anchor app launcher', SettingsPage.home),
-  ('Home style', 'dock menu dial grid layout', SettingsPage.home),
-  ('Dial', 'rings icon size spacing names vibrate button', SettingsPage.home),
-  ('Arrange apps', 'order hide show sort reorder', SettingsPage.home),
-  ('Opening animation', 'boot intro launch start splash', SettingsPage.home),
+  ('Edit the home screen', 'customise customize live editor drag', null),
+  ('Greeting', 'name text message hello display', null),
+  ('Logo', 'mark brand icon umbrella anchor app launcher', null),
+  ('Home style', 'dock menu dial grid layout', null),
+  ('Dial', 'rings icon size spacing names vibrate button', null),
+  ('Arrange apps', 'order hide show sort reorder', null),
+  ('Opening animation', 'boot intro launch start splash', null),
   ('Modules', 'files live usage enable disable remove', SettingsPage.apps),
   ('Your apps', 'add app launcher install apk desktop android', SettingsPage.apps),
   ('Sign in or out', 'login password session', SettingsPage.account),
@@ -48,7 +49,6 @@ const List<(String, String, SettingsPage)> kSettingsIndex = [
   ('Remote access', 'mcp claude token connection kill switch activity', SettingsPage.remoteAccess),
   ('App updates', 'version release install check download', SettingsPage.updates),
   ('Check for updates automatically', 'timer interval hourly daily', SettingsPage.updates),
-  ('Test builds', 'beta early prerelease', SettingsPage.updates),
   ('Server connection', 'url address token api sync', SettingsPage.advanced),
   ('Module checks', 'diagnostics health test', SettingsPage.advanced),
   ('Copy all settings', 'snapshot export json', SettingsPage.advanced),

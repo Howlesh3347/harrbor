@@ -246,21 +246,6 @@ class WallpaperPage extends StatelessWidget {
                     ],
                   ),
                 ),
-              const SizedBox(height: 6),
-              SettingsGroup(
-                title: 'On the home screen',
-                children: [
-                  SettingsBlock(
-                    child: LookSliderList(
-                      editor: LookEditor(
-                        settings: runtime.settings,
-                        device: runtime.defaultDeviceKind,
-                      ),
-                      sliders: HomeElement.wallpaper.sliders,
-                    ),
-                  ),
-                ],
-              ),
             ],
           );
         },

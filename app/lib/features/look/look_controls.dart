@@ -442,7 +442,7 @@ class AppArranger extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+          padding: const EdgeInsets.only(bottom: 6),
           child: LookLine(
             label: 'Order',
             control: HarrborSegmented<bool>(

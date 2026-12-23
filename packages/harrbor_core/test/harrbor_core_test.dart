@@ -403,19 +403,21 @@ void main() {
       expect(compareSemVer('0.10.0-beta.2', 'v0.10.0-beta.2+7'), 0);
     });
 
-    test('newestRelease skips drafts and releases still uploading', () {
-      Map<String, dynamic> r(String tag, {bool draft = false, int files = 1}) => {
+    test('newestRelease skips drafts, early versions and releases still uploading', () {
+      Map<String, dynamic> r(String tag, {bool draft = false, bool early = false, int files = 1}) => {
             'tag_name': tag,
             'draft': draft,
+            'prerelease': early,
             'assets': List.filled(files, <String, dynamic>{}),
           };
       final best = HarrborUpdateController.newestRelease([
         r('v0.9.0'),
-        r('v0.10.0-beta.2'),
-        r('v0.10.0-beta.3', files: 0),
+        r('v0.10.0'),
+        r('v0.11.0-beta.1', early: true),
+        r('v0.11.0', files: 0),
         r('v1.0.0', draft: true),
       ]);
-      expect(best['tag_name'], 'v0.10.0-beta.2');
+      expect(best['tag_name'], 'v0.10.0');
     });
 
     test('automatic checks follow the chosen interval and can be off', () async {
@@ -538,9 +540,6 @@ void main() {
       );
       expect(store.byId('app_custom_apk')?.isSupportedOn(DeviceKind.android), isTrue);
       expect(store.byId('app_custom_apk')?.isSupportedOn(DeviceKind.desktop), isFalse);
-
-      store.toggleInDial('app_custom_apk', false);
-      expect(store.dialApps.any((a) => a.id == 'app_custom_apk'), isFalse);
 
       store.removeApp('app_custom_apk');
       expect(store.byId('app_custom_apk'), isNull);

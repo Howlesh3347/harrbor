@@ -7,6 +7,31 @@ import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('signing in and syncing wait for the opening animation',
+      (tester) async {
+    final runtime = bootstrapHarrbor(deviceKind: DeviceKind.desktop);
+    addTearDown(runtime.dispose);
+    var opened = 0;
+    await tester.pumpWidget(
+      HarrborApp(runtime: runtime, onOpened: () => opened++),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(opened, 0);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(HarrborApp(
+      runtime: runtime,
+      showBootOverlay: false,
+      onOpened: () => opened++,
+    ));
+    await tester.pump();
+    expect(opened, 2, reason: 'at once when the animation is off');
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
       'Desktop Hub runs boot reveal, opens half dial, opens Settings sheet, and launches modules',
       (tester) async {
@@ -114,8 +139,6 @@ void main() {
     await tester.pumpAndSettle();
 
     await open('home');
-    await tester.tap(find.byKey(const ValueKey('open_customise_canvas')));
-    await tester.pumpAndSettle();
     expect(find.text('Edit home screen'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('customise_done')));
     await tester.pumpAndSettle();

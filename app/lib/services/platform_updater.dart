@@ -54,37 +54,68 @@ Future<UpdateOutcome?> takeLastUpdateOutcome() async {
       await file.delete();
     }
   } catch (_) {}
-  // The installer step may still be closing, so give it a moment. The
-  // downloaded package stays: if the update did not finish, trying again uses
-  // it. [keepOnlyPackage] removes it once a newer one is wanted.
-  Future<void>.delayed(const Duration(seconds: 8), () async {
-    final installDir = File(Platform.resolvedExecutable).parent.path;
-    final workDir = '${_harrborBaseDataDir()}\\update';
-    if (outcome?.ok ?? false) await keepOnlyPackage(workDir, null);
-    for (final dir in [
-      Directory('$workDir\\staging'),
-      Directory('$installDir\\$kRollbackFolder'),
-    ]) {
-      try {
-        if (await dir.exists()) await dir.delete(recursive: true);
-      } catch (_) {}
-    }
-  });
+  // The installer step may still be closing, so give it a moment.
+  Future<void>.delayed(
+    const Duration(seconds: 8),
+    () => cleanUpAfterUpdate(
+      workDir: '${_harrborBaseDataDir()}\\update',
+      installDir: File(Platform.resolvedExecutable).parent.path,
+      finished: outcome?.ok ?? false,
+      runningVersion: kHarrborAppVersion,
+    ),
+  );
   return outcome;
 }
 
-/// Frees the space of the package this version was installed from.
+/// Removes what an update leaves behind: the download, the unpacked files and
+/// the previous version kept for going back.
+///
+/// Only an update that did not finish keeps its download, so trying again is
+/// quick. There is never more than one.
+Future<void> cleanUpAfterUpdate({
+  required String workDir,
+  required String installDir,
+  required bool finished,
+  required String runningVersion,
+}) async {
+  final sep = Platform.pathSeparator;
+  Future<void> remove(FileSystemEntity entry) async {
+    try {
+      if (await entry.exists()) await entry.delete(recursive: true);
+    } on FileSystemException {
+      // Still in use; the next start removes it.
+    }
+  }
+
+  await remove(Directory('$installDir$sep$kRollbackFolder'));
+  final work = Directory(workDir);
+  if (finished) return remove(work);
+  await remove(Directory('$workDir${sep}staging'));
+  if (await work.exists()) {
+    await for (final entry in work.list()) {
+      final name = entry.uri.pathSegments.last;
+      if (entry is File && name.contains('v$runningVersion-')) {
+        await remove(entry);
+      }
+    }
+  }
+}
+
+/// Android: frees the space of the package this version came from.
 Future<void> _discardInstalledPackage() async {
   try {
     final dir =
         await _androidUpdaterChannel.invokeMethod<String>('getUpdateDir');
     if (dir == null || dir.isEmpty) return;
-    await for (final entry in Directory(dir).list()) {
-      final name = entry.uri.pathSegments.last;
-      if (entry is File && name.contains('v$kHarrborAppVersion-android')) {
-        await entry.delete();
-      }
-    }
+    await cleanUpAfterUpdate(
+      workDir: dir,
+      installDir: dir,
+      finished: false,
+      runningVersion: kHarrborAppVersion,
+    );
+    // An app you installed from a file; Android has its own copy by now.
+    final picked = File('$dir/picked.apk');
+    if (await picked.exists()) await picked.delete();
   } catch (_) {
     // Android clears this folder itself when space runs low.
   }

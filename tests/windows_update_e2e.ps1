@@ -38,9 +38,15 @@ function Fail($why) {
   throw $why
 }
 
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Harrbor.lnk'
+if (Test-Path $shortcut) { Remove-Item $shortcut }
+function ShortcutTarget { (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath }
+
 $old = Start-Process (Join-Path $target 'Harrbor.exe') -WorkingDirectory $target -PassThru
 Start-Sleep 8
 if ($old.HasExited) { Fail "Harrbor closed by itself with code $($old.ExitCode)" }
+if (-not (Test-Path $shortcut)) { Fail 'Harrbor is not in the Start menu, so Windows search cannot find it' }
+if ((ShortcutTarget) -ne (Join-Path $target 'Harrbor.exe')) { Fail "The Start menu opens $(ShortcutTarget)" }
 $before = Consoles
 
 $helper = Start-Process (Join-Path $staging 'Harrbor.exe') -ArgumentList '--apply-update', "`"$jobFile`"" -WorkingDirectory $staging -PassThru
@@ -66,6 +72,9 @@ Start-Sleep 5
 $reopened = Get-Process Harrbor -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$target*" }
 if (-not $reopened) { Fail 'Harrbor did not reopen after updating' }
 if (-not $helper.HasExited) { Fail 'The installer step is still running' }
+if ((ShortcutTarget) -ne (Join-Path $target 'Harrbor.exe')) { Fail 'The update changed the Start menu shortcut' }
+Start-Sleep 12
+if (Test-Path (Join-Path $target '.harrbor-rollback')) { Fail 'The previous version was not cleaned up' }
 if ($worst -gt $before) { Fail "Console windows appeared during the update ($before before, $worst during)" }
 $reopened | Stop-Process -Force
 Write-Host 'Update OK: waited, replaced the files, reopened, no console windows.'

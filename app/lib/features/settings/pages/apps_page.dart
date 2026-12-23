@@ -65,7 +65,6 @@ class _AppsPageState extends State<AppsPage> {
     final winCtrl = TextEditingController(text: existing?.windowsTarget ?? '');
     final andCtrl = TextEditingController(text: existing?.androidPackage ?? '');
     var iconKey = existing?.iconKey ?? 'apps';
-    var showInDial = existing?.showInDial ?? true;
 
     final saved = await showHarrborDialog<bool>(
       context: context,
@@ -116,13 +115,6 @@ class _AppsPageState extends State<AppsPage> {
                   onChanged: (v) => setDialogState(() => iconKey = v),
                 ),
               ),
-              HarrborSettingsRow(
-                title: 'Show in the dial',
-                trailing: Switch(
-                  value: showInDial,
-                  onChanged: (v) => setDialogState(() => showInDial = v),
-                ),
-              ),
             ],
           ),
         ),
@@ -145,7 +137,6 @@ class _AppsPageState extends State<AppsPage> {
         windowsTarget: winCtrl.text.trim(),
         androidPackage: andCtrl.text.trim(),
         iconKey: iconKey,
-        showInDial: showInDial,
       );
       if (existing == null) {
         widget.runtime.installedApps.addApp(entry);

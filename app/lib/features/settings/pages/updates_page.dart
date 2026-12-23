@@ -44,11 +44,6 @@ class UpdatesPage extends StatelessWidget {
           device: runtime.defaultDeviceKind,
           fallback: HarrborSettingKeys.defaultUpdateCheckMinutes,
         );
-        final testBuilds = settings.resolve<bool>(
-          HarrborSettingKeys.updateTestBuilds,
-          device: runtime.defaultDeviceKind,
-          fallback: HarrborSettingKeys.defaultUpdateTestBuilds,
-        );
         final working = updater.status == HarrborUpdateStatus.downloading ||
             updater.status == HarrborUpdateStatus.installing;
         final checking = updater.status == HarrborUpdateStatus.checking;
@@ -133,25 +128,6 @@ class UpdatesPage extends StatelessWidget {
                       HarrborSettingKeys.updateCheckMinutes,
                       v,
                     ),
-                  ),
-                ),
-                HarrborSettingsRow(
-                  icon: Icons.science_outlined,
-                  title: 'Test builds',
-                  subtitle: 'Also offer early versions that are still being tested.',
-                  trailing: Switch(
-                    key: const ValueKey('update_test_builds'),
-                    value: testBuilds,
-                    onChanged: busy
-                        ? null
-                        : (v) {
-                            settings.setShared<bool>(
-                              HarrborSettingKeys.updateTestBuilds,
-                              v,
-                            );
-                            updater.includeTestBuilds = v;
-                            updater.checkForUpdates();
-                          },
                   ),
                 ),
               ],

@@ -40,6 +40,10 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   late final AnimationController _controller;
   bool _notified = false;
 
+  /// How far the circle has opened. Kept apart from the logo so the full-screen
+  /// background is painted once and then only while it opens.
+  final _reveal = ValueNotifier<double>(0);
+
   @override
   void initState() {
     super.initState();
@@ -49,7 +53,12 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
       // Without this, Windows' "Animation effects: off" and Android's "Remove
       // animations" play the whole thing in a twentieth of the time.
       animationBehavior: AnimationBehavior.preserve,
-    )..addStatusListener((status) {
+    )
+      ..addListener(() {
+        _reveal.value = const Cubic(0.6, 0, 0.2, 1)
+            .transform(((_controller.value - 0.70) / 0.30).clamp(0.0, 1.0));
+      })
+      ..addStatusListener((status) {
         if (status == AnimationStatus.completed) _finish();
       });
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
@@ -75,6 +84,7 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   @override
   void dispose() {
     _controller.dispose();
+    _reveal.dispose();
     super.dispose();
   }
 
@@ -83,80 +93,89 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _finish,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final v = _controller.value;
-          final draw =
-              Curves.easeInOutCubic.transform((v / 0.58).clamp(0.0, 1.0));
-          final reveal = const Cubic(0.6, 0, 0.2, 1)
-              .transform(((v - 0.70) / 0.30).clamp(0.0, 1.0));
-          final markFade = 1.0 - ((v - 0.66) / 0.14).clamp(0.0, 1.0);
-          return ClipPath(
-            clipper: _InverseCircleRevealClipper(progress: reveal),
-            child: _backdrop(draw: draw, markOpacity: markFade),
-          );
-        },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          RepaintBoundary(child: CustomPaint(painter: _CurtainPainter(_reveal))),
+          Center(
+            child: RepaintBoundary(
+              child: AnimatedBuilder(animation: _controller, builder: _logo),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _backdrop({required double draw, required double markOpacity}) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          radius: 0.95,
-          colors: [Color(0xFF1D1630), Color(0xFF0C0B12), Color(0xFF07070A)],
-          stops: [0.0, 0.60, 1.0],
+  /// Fades by colour: an Opacity layer costs an extra full pass per frame.
+  Widget _logo(BuildContext context, Widget? _) {
+    final v = _controller.value;
+    final draw = Curves.easeInOutCubic.transform((v / 0.58).clamp(0.0, 1.0));
+    final shown = 1.0 - ((v - 0.66) / 0.14).clamp(0.0, 1.0);
+    final label = (draw * 1.4 - 0.3).clamp(0.0, 1.0) * shown;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        HarrborBrandMark(
+          markId: widget.markId,
+          size: 72,
+          progress: draw,
+          color: Colors.white.withValues(alpha: shown),
         ),
-      ),
-      child: Center(
-        child: Opacity(
-          opacity: markOpacity,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              HarrborBrandMark(markId: widget.markId, size: 72, progress: draw),
-              const SizedBox(height: 18),
-              Opacity(
-                opacity: (draw * 1.4 - 0.3).clamp(0.0, 1.0),
-                child: Text(
-                  widget.label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ),
-            ],
+        const SizedBox(height: 18),
+        Text(
+          widget.label,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: label),
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
           ),
         ),
-      ),
+      ],
     );
   }
 }
 
-class _InverseCircleRevealClipper extends CustomClipper<Path> {
-  const _InverseCircleRevealClipper({required this.progress});
+/// The dark background with a growing round hole in it.
+///
+/// Drawn as one ring shape, which graphics cards handle directly. Clipping the
+/// whole screen to a new path on every frame is far slower on large windows.
+class _CurtainPainter extends CustomPainter {
+  _CurtainPainter(this.reveal) : super(repaint: reveal);
 
-  final double progress;
+  final ValueNotifier<double> reveal;
+
+  static const _gradient = RadialGradient(
+    radius: 0.95,
+    colors: [Color(0xFF1D1630), Color(0xFF0C0B12), Color(0xFF07070A)],
+    stops: [0.0, 0.60, 1.0],
+  );
 
   @override
-  Path getClip(Size size) {
-    final full = Path()..addRect(Offset.zero & size);
-    if (progress <= 0.001) return full;
-    final maxR =
+  void paint(Canvas canvas, Size size) {
+    final all = Offset.zero & size;
+    final paint = Paint()..shader = _gradient.createShader(all);
+    final open = reveal.value;
+    if (open <= 0.001) {
+      canvas.drawRect(all, paint);
+      return;
+    }
+    if (open >= 1) return;
+    final full =
         math.sqrt(size.width * size.width + size.height * size.height) * 0.55;
-    final hole = Path()
-      ..addOval(
-        Rect.fromCircle(center: size.center(Offset.zero), radius: maxR * progress),
-      );
-    return Path.combine(PathOperation.difference, full, hole);
+    final hole = Rect.fromCircle(center: all.center, radius: full * open);
+    canvas
+      ..save()
+      ..clipRect(all)
+      ..drawDRRect(
+        RRect.fromRectAndRadius(all.inflate(full), Radius.zero),
+        RRect.fromRectAndRadius(hole, Radius.circular(full * open)),
+        paint,
+      )
+      ..restore();
   }
 
   @override
-  bool shouldReclip(covariant _InverseCircleRevealClipper old) =>
-      old.progress != progress;
+  bool shouldRepaint(covariant _CurtainPainter old) => old.reveal != reveal;
 }

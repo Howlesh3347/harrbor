@@ -57,7 +57,6 @@ class HarrborAppRelease {
     this.windowsAssetUrl,
     this.androidAssetUrl,
     this.checksumsUrl,
-    this.isTestBuild = false,
     this.publishedAt,
   });
 
@@ -70,7 +69,6 @@ class HarrborAppRelease {
 
   /// SHA256SUMS.txt published with the release, if any.
   final String? checksumsUrl;
-  final bool isTestBuild;
   final DateTime? publishedAt;
 
   factory HarrborAppRelease.fromGitHubJson(Map<String, dynamic> json) {
@@ -121,7 +119,6 @@ class HarrborAppRelease {
       windowsAssetUrl: windowsUrl,
       androidAssetUrl: androidUrl,
       checksumsUrl: checksumsUrl,
-      isTestBuild: json['prerelease'] == true,
       publishedAt: DateTime.tryParse('${json['published_at'] ?? ''}'),
     );
   }
@@ -175,9 +172,6 @@ class HarrborUpdateController extends ChangeNotifier {
   final Duration timeout;
   final HarrborUpdateInstallCallback? installer;
 
-  /// Also offer test builds (GitHub pre-releases).
-  bool includeTestBuilds = false;
-
   HarrborUpdateStatus _status = HarrborUpdateStatus.idle;
   HarrborAppRelease? _availableRelease;
   double? _progress;
@@ -221,17 +215,13 @@ class HarrborUpdateController extends ChangeNotifier {
 
   Uri get _latestReleaseUri =>
       latestReleaseUriOverride ??
-      Uri.parse(
-        includeTestBuilds
-            ? 'https://api.github.com/repos/$repoSlug/releases?per_page=20'
-            : 'https://api.github.com/repos/$repoSlug/releases/latest',
-      );
+      Uri.parse('https://api.github.com/repos/$repoSlug/releases?per_page=20');
 
   /// The newest usable release in a GitHub release list.
   static Map<String, dynamic> newestRelease(List<dynamic> releases) {
     Map<String, dynamic>? best;
     for (final r in releases.whereType<Map<String, dynamic>>()) {
-      if (r['draft'] == true) continue;
+      if (r['draft'] == true || r['prerelease'] == true) continue;
       // A release appears before its files finish uploading.
       if (r['assets'] is! List || (r['assets'] as List).isEmpty) continue;
       if (best == null ||

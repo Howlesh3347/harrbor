@@ -3,6 +3,21 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-23
+
+The first regular version since 0.8.0. It includes everything listed under 0.9.0 and its test builds.
+
+### Added
+- Harrbor adds itself to the Start menu, so Windows search finds it.
+
+### Changed
+- **Opening animation:** the background is drawn far more cheaply, and signing in, syncing and loading pictures wait until it is over.
+- **Settings:** anything you can change by holding or right-clicking it on the home screen is gone from Settings. Style, app order, hidden parts and the opening animation moved into the home screen editor.
+- **Updates:** there is one kind of version. The Test builds switch is gone.
+
+### Fixed
+- Everything an update downloads or unpacks is removed once it is installed. An update that did not finish keeps its one download for the next try.
+
 ## [0.9.1-beta.3] - 2026-12-22
 
 ### Changed

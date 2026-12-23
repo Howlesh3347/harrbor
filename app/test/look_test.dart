@@ -5,7 +5,6 @@ import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/features/hub/hub_screen.dart';
 import 'package:harrbor_app/features/look/look_editor.dart';
 import 'package:harrbor_app/features/settings/pages/apps_page.dart';
-import 'package:harrbor_app/features/settings/pages/home_page.dart';
 import 'package:harrbor_app/features/settings/pages/wallpaper_page.dart';
 import 'package:harrbor_app/main.dart';
 import 'package:harrbor_core/harrbor_core.dart';
@@ -37,12 +36,14 @@ Future<void> _dragKnob(WidgetTester tester, Finder slider, Offset by) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _openHomePage(WidgetTester tester) async {
+Future<void> _openEditor(WidgetTester tester) => _openSettingsRow(tester, 'home');
+
+Future<void> _openSettingsRow(WidgetTester tester, String name) async {
   await tester.tap(find.byKey(const ValueKey('dock_dial_trigger')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('half_dial__settings')));
   await tester.pumpAndSettle();
-  final row = find.byKey(const ValueKey('open_home'));
+  final row = find.byKey(ValueKey('open_$name'));
   await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).last);
   await tester.pumpAndSettle();
   await tester.tap(row);
@@ -208,17 +209,14 @@ void main() {
       }
     });
 
-    testWidgets('the Home screen page keeps only what the home screen cannot do',
+    testWidgets('the editor brings hidden parts back and arranges apps',
         (tester) async {
       final runtime = await _hub(tester);
       final editor = LookEditor(settings: runtime.settings, device: DeviceKind.android)
         ..write(HarrborSettingKeys.hubShowLogo, false)
         ..write(HarrborSettingKeys.hubGreetingMode, 'hidden');
       await tester.pumpAndSettle();
-      await _openHomePage(tester);
-      final page = find.byType(HomeScreenPage);
-      expect(find.descendant(of: page, matching: find.byType(Slider)), findsNothing);
-
+      await _openEditor(tester);
       // A hidden part cannot be held, so it comes back from here.
       for (final part in ['logo', 'greeting']) {
         await tester.tap(find.byKey(ValueKey('show_$part')));
@@ -227,6 +225,40 @@ void main() {
       }
       expect(editor.look.showLogo, isTrue);
       expect(editor.look.greetingMode, HubGreetingMode.timeOfDay);
+
+      final style = find.byKey(const ValueKey('style_grid'));
+      await tester.ensureVisible(style);
+      await tester.tap(style);
+      await tester.pumpAndSettle();
+      expect(editor.look.layout, HubLauncherLayout.grid);
+      final toggle = find.descendant(
+        of: find.byKey(const ValueKey('arrange_mod_files')),
+        matching: find.byType(Switch),
+      );
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(editor.look.hiddenItems, contains('mod_files'));
+      expect(toggle, findsOneWidget, reason: 'still listed, to bring it back');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Settings has no slider that a home screen panel also has',
+        (tester) async {
+      final onHome = {
+        for (final e in HomeElement.values)
+          for (final s in e.sliders) 'slider_${s.key}',
+      };
+      for (final page in ['wallpaper', 'themes']) {
+        await _hub(tester, size: const Size(1440, 2400), device: DeviceKind.desktop);
+        await _openSettingsRow(tester, page);
+        for (final e in find.byType(HarrborSlider).evaluate()) {
+          final key = (e.widget.key! as ValueKey<String>).value;
+          expect(onHome, isNot(contains(key)), reason: 'on the $page page');
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('right-clicking the logo changes it everywhere', (tester) async {
@@ -332,7 +364,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('half_dial__settings')));
         await tester.pumpAndSettle();
-        for (final page in ['wallpaper', 'themes', 'home', 'apps', 'account', 'updates', 'advanced']) {
+        for (final page in ['wallpaper', 'themes', 'apps', 'account', 'updates', 'advanced']) {
           final row = find.byKey(ValueKey('open_$page'));
           for (var i = 0; i < 20 && row.evaluate().isEmpty; i++) {
             await tester.drag(find.byType(Scrollable).last, const Offset(0, -200));

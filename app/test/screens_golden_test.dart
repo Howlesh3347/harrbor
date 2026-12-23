@@ -91,7 +91,7 @@ void main() {
         await _expectGolden('settings', size);
       });
 
-      for (final page in ['wallpaper', 'themes', 'home', 'updates', 'advanced']) {
+      for (final page in ['wallpaper', 'themes', 'updates', 'advanced']) {
         testWidgets('settings $page', (tester) async {
           await _openHub(tester, size);
           await _openSettingsPage(tester, page);
@@ -102,8 +102,6 @@ void main() {
       testWidgets('customise', (tester) async {
         await _openHub(tester, size);
         await _openSettingsPage(tester, 'home');
-        await tester.tap(find.byKey(const ValueKey('open_customise_canvas')));
-        await tester.pumpAndSettle();
         await _expectGolden('customise', size);
       });
 

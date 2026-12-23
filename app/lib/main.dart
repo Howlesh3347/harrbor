@@ -38,8 +38,11 @@ Future<void> main(List<String> args) async {
   await runtime
       .loadLocal()
       .timeout(const Duration(seconds: 2), onTimeout: () {});
-  unawaited(runtime.connect());
-  runApp(HarrborApp(runtime: runtime, checkForUpdates: true));
+  runApp(HarrborApp(
+    runtime: runtime,
+    checkForUpdates: true,
+    onOpened: () => unawaited(runtime.connect()),
+  ));
 }
 
 class HarrborApp extends StatelessWidget {
@@ -48,10 +51,15 @@ class HarrborApp extends StatelessWidget {
     required this.runtime,
     this.showBootOverlay = true,
     this.checkForUpdates = false,
+    this.onOpened,
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
+
+  /// Called once, when the opening animation is over or was not shown. Work
+  /// that redraws the app waits for this, so the animation stays smooth.
+  final VoidCallback? onOpened;
 
   /// Off in tests, which must not reach GitHub.
   final bool checkForUpdates;
@@ -85,6 +93,7 @@ class HarrborApp extends StatelessWidget {
             runtime: runtime,
             showBootOverlay: showBootOverlay,
             checkForUpdates: checkForUpdates,
+            onOpened: onOpened,
           ),
         );
       },
@@ -100,11 +109,13 @@ class HarrborShell extends StatefulWidget {
     required this.runtime,
     this.showBootOverlay = true,
     this.checkForUpdates = false,
+    this.onOpened,
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
   final bool checkForUpdates;
+  final VoidCallback? onOpened;
 
   @override
   State<HarrborShell> createState() => _HarrborShellState();
@@ -155,6 +166,18 @@ class _HarrborShellState extends State<HarrborShell>
           Timer(const Duration(seconds: 5), _checkForUpdatesIfDue);
     }
     _loadApprovedLaunchers();
+    if (!_bootVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _opened());
+    }
+  }
+
+  bool _hasOpened = false;
+
+  /// The home screen is in view: start everything that is not needed for it.
+  void _opened() {
+    if (_hasOpened || !mounted) return;
+    _hasOpened = true;
+    widget.onOpened?.call();
     _reportLastUpdate();
     widget.runtime.settings.addListener(_matchAppIcon);
     _matchAppIcon();
@@ -220,11 +243,6 @@ class _HarrborShellState extends State<HarrborShell>
     if (!widget.checkForUpdates) return;
     final settings = widget.runtime.settings;
     final updater = widget.runtime.updater;
-    updater.includeTestBuilds = settings.resolve<bool>(
-      HarrborSettingKeys.updateTestBuilds,
-      device: _device,
-      fallback: HarrborSettingKeys.defaultUpdateTestBuilds,
-    );
     final minutes = settings.resolve<int>(
       HarrborSettingKeys.updateCheckMinutes,
       device: _device,
@@ -431,7 +449,7 @@ class _HarrborShellState extends State<HarrborShell>
     if (id == HubItem.settingsId) {
       _openSettings();
     } else if (id.startsWith('app:')) {
-      for (final app in widget.runtime.installedApps.dialApps) {
+      for (final app in widget.runtime.installedApps.apps) {
         if ('app:${app.id}' == id) unawaited(_openCustomApp(app));
       }
     } else {
@@ -607,7 +625,7 @@ class _HarrborShellState extends State<HarrborShell>
     final look = HomeLook.of(runtime.settings, _device);
     final items = hubItems(
       modules: registry.enabledModulesFor(_device),
-      apps: runtime.installedApps.dialApps,
+      apps: runtime.installedApps.apps,
       look: look,
     );
     final active = _activeModuleId == null ? null : registry.byId(_activeModuleId!);
@@ -691,7 +709,6 @@ class _HarrborShellState extends State<HarrborShell>
                 initialPage: _settingsPage,
                 onLaunchApp: _openCustomApp,
                 onOpenEditor: _openCustomise,
-                onPlayOpening: _previewBootAnimation,
                 onOpenSignIn: _openSignIn,
               ),
             ),
@@ -702,6 +719,7 @@ class _HarrborShellState extends State<HarrborShell>
               initialDevice: _device,
               onClose: _returnToHub,
               onOpenWallpapers: () => _openSettings(SettingsPage.wallpaper),
+              onPlayOpening: _previewBootAnimation,
             ),
           if (_overlay == _OverlayMode.signIn)
             SignInScreen(
@@ -721,6 +739,7 @@ class _HarrborShellState extends State<HarrborShell>
                 if (!mounted) return;
                 setState(() => _bootVisible = false);
                 runtime.notifications.suspended = false;
+                _opened();
               },
             ),
         ],

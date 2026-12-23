@@ -45,11 +45,16 @@ class HomePreview extends StatelessWidget {
         : (phone ? const Size(390, 844) : const Size(1440, 900));
   }
 
-  static List<HubItem> itemsFor(HarrborRuntime runtime, LookEditor editor) =>
+  static List<HubItem> itemsFor(
+    HarrborRuntime runtime,
+    LookEditor editor, {
+    bool includeHidden = false,
+  }) =>
       hubItems(
         modules: runtime.registry.enabledModulesFor(editor.device),
-        apps: runtime.installedApps.dialApps,
+        apps: runtime.installedApps.apps,
         look: editor.look,
+        includeHidden: includeHidden,
       );
 
   @override

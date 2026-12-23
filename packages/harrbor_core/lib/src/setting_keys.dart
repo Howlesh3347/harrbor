@@ -78,7 +78,6 @@ class HarrborSettingKeys {
   /// Read once to turn the fixed groups of 0.9.0 into a collection.
   static const String oldWallpaperGroup = 'look.wallpaper_group';
   static const String updateCheckMinutes = 'updates.check_minutes';
-  static const String updateTestBuilds = 'updates.test_builds';
   static const String syncServerUrl = 'sync.server_url';
   static const String syncEnabled = 'sync.enabled';
 
@@ -97,7 +96,6 @@ class HarrborSettingKeys {
   static const String defaultHiddenItems = '[]';
   static const int defaultWallpaperRotationMinutes = 30;
   static const int defaultUpdateCheckMinutes = 360;
-  static const bool defaultUpdateTestBuilds = false;
   static const String defaultSyncServerUrl = 'https://api.harrbor.com';
   static const bool defaultSyncEnabled = false;
 }

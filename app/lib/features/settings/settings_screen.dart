@@ -11,7 +11,6 @@ import 'mcp_control_sheet.dart';
 import 'pages/account_page.dart';
 import 'pages/advanced_page.dart';
 import 'pages/apps_page.dart';
-import 'pages/home_page.dart';
 import 'pages/themes_page.dart';
 import 'pages/updates_page.dart';
 import 'pages/wallpaper_page.dart';
@@ -26,7 +25,6 @@ class SettingsScreen extends StatefulWidget {
     required this.runtime,
     required this.onLaunchApp,
     required this.onOpenEditor,
-    required this.onPlayOpening,
     required this.onOpenSignIn,
     this.initialPage,
   });
@@ -34,7 +32,6 @@ class SettingsScreen extends StatefulWidget {
   final HarrborRuntime runtime;
   final ValueChanged<InstalledAppEntry> onLaunchApp;
   final VoidCallback onOpenEditor;
-  final VoidCallback onPlayOpening;
   final VoidCallback onOpenSignIn;
 
   /// Opens straight on a page, for links from elsewhere in the app.
@@ -176,12 +173,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onDone: _back,
             ),
       SettingsPage.themes => ThemesPage(runtime: runtime, beside: beside),
-      SettingsPage.home => HomeScreenPage(
-          runtime: runtime,
-          beside: beside,
-          onOpenEditor: widget.onOpenEditor,
-          onPlayOpening: widget.onPlayOpening,
-        ),
       SettingsPage.apps => AppsPage(
           runtime: runtime,
           beside: beside,
@@ -285,10 +276,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Themes, day and night, transparency',
             value: look.blurWindows ? 'Soft blur' : 'Dark',
           ),
-          _row(
-            SettingsPage.home,
-            'Greeting, logo, dock and apps',
+          HarrborSettingsRow(
+            key: const ValueKey('open_home'),
+            icon: Icons.dashboard_customize_outlined,
+            title: 'Edit home screen',
+            subtitle: 'Style and apps, for desktop and phone',
             value: look.layout == HubLauncherLayout.dial ? 'Dock' : 'Menu',
+            opensPage: true,
+            onTap: widget.onOpenEditor,
           ),
         ],
       ),
@@ -327,7 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final found = [
       for (final entry in kSettingsIndex)
         if (words.every(
-          '${entry.$1} ${entry.$2} ${entry.$3.title}'.toLowerCase().contains,
+          '${entry.$1} ${entry.$2} ${entry.$3?.title ?? 'home screen'}'.toLowerCase().contains,
         ))
           entry,
     ];
@@ -350,11 +345,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           for (final (title, _, page) in found)
             HarrborSettingsRow(
-              icon: page.icon,
+              icon: page?.icon ?? Icons.dashboard_customize_outlined,
               title: title,
-              subtitle: page.title == title ? null : page.title,
+              subtitle: page == null
+                  ? 'Home screen editor'
+                  : (page.title == title ? null : page.title),
               opensPage: true,
-              onTap: () => _open(page),
+              onTap: page == null ? widget.onOpenEditor : () => _open(page),
             ),
         ],
       ),
