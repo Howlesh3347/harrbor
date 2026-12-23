@@ -26,9 +26,13 @@ for entry in trusted.split(","):
     network = ipaddress.ip_network(entry.strip())
     assert network.is_private and network.num_addresses == 1, f"{entry} trusts too much"
 routes = (ROOT / "server/runtipi/harrbor-routes.yml").read_text()
-rule = re.search(r"rule: (.*)", routes).group(1)
-assert rule.startswith('"Host(`harrbor.com`) && (Path(') and "PathPrefix" not in rule, (
+rules = dict(re.findall(r"^    ([\w-]+):\n      rule: \"(.*)\"", routes, re.M))
+assert set(rules) == {"harrbor-retired-worker", "foto-scale-extension"}, "every route here skips the sign-in"
+old = rules["harrbor-retired-worker"]
+assert old.startswith("Host(`harrbor.com`) && (Path(") and "PathPrefix" not in old, (
     "only the old script's exact addresses may skip Runtipi"
 )
+# Foto Scale checks its own token on everything under this path (its own tests).
+assert rules["foto-scale-extension"] == "Host(`foto-scale.harrbor.com`) && PathPrefix(`/api/ext/`)"
 assert "path: /retired-worker.js" in routes
 print("Runtipi setup OK")
