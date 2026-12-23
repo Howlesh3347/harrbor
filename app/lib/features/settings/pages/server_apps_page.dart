@@ -226,8 +226,6 @@ class _ServerAppsPageState extends State<ServerAppsPage> {
     );
     final address = form.address.text.trim();
     final values = form.values();
-    // After the closing animation, which still shows the fields.
-    Future<void>.delayed(const Duration(milliseconds: 400), form.dispose);
     if (go != true) return;
     try {
       await _store.install(
@@ -546,6 +544,13 @@ class InstallFormView extends StatefulWidget {
 }
 
 class _InstallFormViewState extends State<InstallFormView> {
+  @override
+  void dispose() {
+    // Here, not when a button is pressed: the closing window still shows it.
+    widget.form.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final form = widget.form;
