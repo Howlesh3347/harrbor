@@ -103,14 +103,14 @@ class LookSliders {
       min: 0, max: 30, fallback: 0, unit: LookUnit.pixels);
 
   static const windowTransparency = LookSlider(
-      'look.window_opacity', 'Transparency',
+      'look.window_opacity', 'Window transparency',
       min: 0.3, max: 1, fallback: 0.95, inverted: true);
-  static const windowBlur = LookSlider(HarrborSettingKeys.hubGlassBlur, 'Blur',
+  static const windowBlur = LookSlider(HarrborSettingKeys.hubGlassBlur, 'Window blur',
       min: 0,
       max: 40,
       fallback: HarrborSettingKeys.defaultGlassBlur,
       unit: LookUnit.pixels);
-  static const menuTransparency = LookSlider('look.menu_opacity', 'Transparency',
+  static const menuTransparency = LookSlider('look.menu_opacity', 'Menu transparency',
       min: 0.3, max: 1, fallback: 0.98, inverted: true);
 }
 

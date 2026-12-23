@@ -108,6 +108,8 @@ class HarrborPanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 8, 8, 0),
             child: Row(
               children: [
+                // The same height with or without buttons.
+                const SizedBox(height: 40),
                 Expanded(
                   child: Text(
                     title,
