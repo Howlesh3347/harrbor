@@ -32,6 +32,17 @@ Harrbor, which keeps it in `data/runtipi_key`. Keys last up to 365 days.
 
 Apps are installed without open ports, at `<name>.harrbor.com`.
 
+## Addresses
+
+The tunnel sends `*.harrbor.com` to `https://127.0.0.1:8543`, Runtipi's secure
+entrance, with origin name `tipi.local` and CA `/etc/harrbor/runtipi-ca.pem`.
+**Never point it at port 8180**: Runtipi only asks for its sign-in on the secure
+entrance, so apps would be open to anyone. `harrbor.com` and
+`runtipi.harrbor.com` go to port 8180, which serves Runtipi itself. The sign-in
+page for apps is always at `harrbor.com/login`.
+
+Our own apps are in `server/apps`: run `prepare_app.sh`, then `add_app.py`.
+
 ## Rules
 
 - Ports stay on `127.0.0.1` (`user-config/tipi-compose.yml`). `tests/test_runtipi_setup.py`

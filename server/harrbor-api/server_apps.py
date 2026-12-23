@@ -124,7 +124,7 @@ class RuntipiClient:
 
     def upload_logo(self, urn: str, jpg: bytes) -> None:
         response = self._http.post(
-            f"/api/mcp/images/{urn}",
+            f"/api/mcp/transfers/images/{urn}",
             headers={"Authorization": f"Bearer {self.key()}"},
             files={"image": ("logo.jpg", jpg, "image/jpeg")},
         )

@@ -5,3 +5,6 @@ services:
     restart: unless-stopped
     network_mode: host
     command: tunnel --no-autoupdate --protocol http2 run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    volumes:
+      # Lets the tunnel check Runtipi's own certificate.
+      - /opt/harrbor/runtipi/traefik/tls/ca.pem:/etc/harrbor/runtipi-ca.pem:ro
