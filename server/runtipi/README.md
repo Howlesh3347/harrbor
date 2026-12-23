@@ -12,6 +12,14 @@ Installs and runs ready-made server apps for Harrbor. It lives in
    `.docker/cli-plugins/docker-compose`.
 4. `chmod +x runtipi-cli tipi .docker/cli-plugins/docker-compose && chmod 750 .`
 5. `./tipi start --env-file ./harrbor.env`
+6. Copy `trusted-proxy.json` to `state/settings.json`, then `./tipi restart`.
+   Without it, Runtipi refuses every change made through Cloudflare's tunnel.
+   The address is the gateway of Runtipi's Docker network. Check it with
+   `docker network inspect runtipi_tipi_main_network`. The value is text, not
+   a list: a list stops Runtipi from starting.
+
+Its address is `runtipi.harrbor.com`. Each server app uses its own name the same
+way, such as `wealthfolio.harrbor.com`.
 
 Always use `./tipi`, never `./runtipi-cli` directly.
 

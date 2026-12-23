@@ -1,5 +1,7 @@
 """Runtipi must stay private to the server, limited in memory, and backed up."""
 
+import ipaddress
+import json
 import re
 from pathlib import Path
 
@@ -16,4 +18,10 @@ services = re.findall(r"^  (runtipi[\w-]*):", compose, re.M)
 assert set(services) == {"runtipi", "runtipi-db", "runtipi-queue", "runtipi-reverse-proxy"}
 assert compose.count("mem_limit:") == len(services), "every service needs a limit"
 assert "pg_dump -U tipi tipi" in backup and "/opt/harrbor/runtipi \\" in backup
+settings = json.loads((ROOT / "server/runtipi/trusted-proxy.json").read_text())
+trusted = settings["trustedProxyIps"]
+assert isinstance(trusted, str), "a list stops Runtipi from starting"
+for entry in trusted.split(","):
+    network = ipaddress.ip_network(entry.strip())
+    assert network.is_private and network.num_addresses == 1, f"{entry} trusts too much"
 print("Runtipi setup OK")
