@@ -118,7 +118,10 @@ void main() {
       });
 
       testWidgets('a server app', (tester) async {
-        await _openHub(tester, size, connection: FakeServerApps().connection);
+        final runtime =
+            await _openHub(tester, size, connection: FakeServerApps().connection);
+        await runtime.serverApps.refresh();
+        await tester.pumpAndSettle();
         await _openFromDial(tester, 'half_dial_server:notes:shop');
         await _expectGolden('web_app', size);
       });

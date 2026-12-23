@@ -136,7 +136,6 @@ class _WindowFrameState extends State<WindowFrame> {
             right: 0,
             height: 3,
             child: MouseRegion(
-              opaque: false,
               cursor: SystemMouseCursors.resizeUpDown,
               child: Listener(
                 key: const ValueKey('window_resize_top'),
