@@ -1,0 +1,20 @@
+# Copy to traefik/dynamic/. Replaces the background script the previous
+# dashboard left in browsers with one that removes itself (harrbor-api).
+http:
+  routers:
+    harrbor-retired-worker:
+      rule: "Host(`harrbor.com`) && (Path(`/sw.js`) || Path(`/service-worker.js`) || Path(`/studio/sw.js`))"
+      entryPoints:
+        - web
+      middlewares:
+        - harrbor-retired-worker
+      service: harrbor-api
+  middlewares:
+    harrbor-retired-worker:
+      replacePath:
+        path: /retired-worker.js
+  services:
+    harrbor-api:
+      loadBalancer:
+        servers:
+          - url: "http://harrbor-api:8080"

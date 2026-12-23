@@ -34,13 +34,24 @@ class AppStoreView extends StatefulWidget {
     super.key,
     required this.runtime,
     this.openAddress = openWebAddress,
+    this.openApp,
   });
 
   final HarrborRuntime runtime;
   final Future<bool> Function(String address) openAddress;
 
+  /// Opens an app in a Harrbor window. Null opens its address instead.
+  final ValueChanged<ServerApp>? openApp;
+
+  void open(ServerApp app) =>
+      openApp == null ? openAddress(app.url) : openApp!(app);
+
   /// Where the access key is made.
-  static const String runtipiAddress = 'https://runtipi.harrbor.com';
+  static const ServerApp runtipi = ServerApp(
+    urn: '_runtipi',
+    name: 'Runtipi',
+    url: 'https://runtipi.harrbor.com',
+  );
 
   @override
   State<AppStoreView> createState() => _AppStoreViewState();
@@ -390,7 +401,7 @@ class _AppStoreViewState extends State<AppStoreView> {
                     label: 'Open Runtipi',
                     icon: Icons.open_in_new_rounded,
                     onPressed: () =>
-                        widget.openAddress(AppStoreView.runtipiAddress),
+                        widget.open(AppStoreView.runtipi),
                   ),
                 ],
               ),
@@ -559,7 +570,7 @@ class _AppStoreViewState extends State<AppStoreView> {
                 icon: Icons.open_in_new_rounded,
                 compact: true,
                 variant: HarrborButtonVariant.ghost,
-                onPressed: () => widget.openAddress(AppStoreView.runtipiAddress),
+                onPressed: () => widget.open(AppStoreView.runtipi),
               ),
               HarrborButton(
                 label: 'Disconnect the store',
@@ -611,7 +622,7 @@ class _AppStoreViewState extends State<AppStoreView> {
       busy: busy,
       onPressed: busy || (app.isRunning && app.url.isEmpty)
           ? null
-          : () => app.isRunning ? widget.openAddress(app.url) : _act(app, 'start'),
+          : () => app.isRunning ? widget.open(app) : _act(app, 'start'),
     );
   }
 

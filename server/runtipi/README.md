@@ -18,6 +18,8 @@ Installs and runs ready-made server apps for Harrbor. It lives in
    `docker network inspect runtipi_tipi_main_network`. The value is text, not
    a list: a list stops Runtipi from starting.
 
+7. Copy `harrbor-routes.yml` to `traefik/dynamic/`. It is picked up at once.
+
 Its address is `runtipi.harrbor.com`. Each server app uses its own name the same
 way, such as `wealthfolio.harrbor.com`.
 

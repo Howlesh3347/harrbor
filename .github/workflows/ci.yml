@@ -132,6 +132,19 @@ jobs:
         timeout-minutes: 5
         run: ./tests/windows_update_e2e.ps1 -Release app/build/windows/x64/runner/Release -Zip harrbor-windows-x64.zip
 
+      - name: Window screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-screenshots
+          path: ${{ runner.temp }}/harrbor-shots/*.png
+          if-no-files-found: ignore
+
+      - name: Show a web page inside Harrbor
+        working-directory: app
+        timeout-minutes: 15
+        run: flutter test integration_test -d windows
+
       - uses: actions/upload-artifact@v4
         with:
           name: harrbor-windows-x64

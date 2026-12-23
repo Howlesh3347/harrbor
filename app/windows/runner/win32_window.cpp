@@ -4,6 +4,7 @@
 #include <flutter_windows.h>
 
 #include "resource.h"
+#include "window_placement.h"
 
 namespace {
 
@@ -51,6 +52,16 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
     enable_non_client_dpi_scaling(hwnd);
   }
   FreeLibrary(user32_module);
+}
+
+constexpr UINT_PTR kSavePlacementTimer = 0x4842;
+
+// Width of the invisible border Windows keeps for resizing.
+int FrameSize(HWND hwnd) {
+  const UINT dpi =
+      FlutterDesktopGetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+  return GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) +
+         GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
 }  // namespace
@@ -146,11 +157,41 @@ bool Win32Window::Create(const std::wstring& title,
 
   UpdateTheme(window);
 
+  // Take the final size before Flutter starts, so its first picture fits.
+  placement_ = LoadWindowPlacement(window);
+  if (placement_.showCmd == SW_SHOWMAXIMIZED) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfo(MonitorFromRect(&placement_.rcNormalPosition,
+                                   MONITOR_DEFAULTTONEAREST),
+                   &info);
+    const RECT& work = info.rcWork;
+    const int frame = FrameSize(window);
+    SetWindowPos(window, nullptr, work.left - frame, work.top,
+                 work.right - work.left + 2 * frame,
+                 work.bottom - work.top + frame,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  } else {
+    WINDOWPLACEMENT hidden = placement_;
+    hidden.showCmd = SW_HIDE;
+    SetWindowPlacement(window, &hidden);
+    SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                     SWP_FRAMECHANGED);
+  }
+
   return OnCreate();
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  SetWindowPlacement(window_handle_, &placement_);
+  // Whoever started Harrbor may have asked for a minimised first window.
+  if (IsIconic(window_handle_) || !IsWindowVisible(window_handle_)) {
+    ShowWindow(window_handle_, placement_.showCmd);
+  }
+  SetForegroundWindow(window_handle_);
+  remember_placement_ = true;
+  return true;
 }
 
 // static
@@ -179,6 +220,49 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    // No title bar: Harrbor draws up to the top edge. The other borders stay,
+    // so Windows still resizes, snaps, animates and shades the window.
+    case WM_NCCALCSIZE:
+      if (wparam) {
+        auto* sizes = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        const LONG top = sizes->rgrc[0].top;
+        const LRESULT result = DefWindowProc(hwnd, message, wparam, lparam);
+        // A maximised window reaches past the screen by its border.
+        sizes->rgrc[0].top = top + (IsZoomed(hwnd) ? FrameSize(hwnd) : 0);
+        return result;
+      }
+      break;
+
+    case WM_GETMINMAXINFO: {
+      const double scale =
+          FlutterDesktopGetDpiForMonitor(
+              MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) /
+          96.0;
+      auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+      limits->ptMinTrackSize = {Scale(400, scale), Scale(480, scale)};
+      return 0;
+    }
+
+    // Saved shortly after the last change. An update ends the program at once,
+    // so waiting for it to close would be too late.
+    case WM_WINDOWPOSCHANGED:
+      if (remember_placement_) {
+        SetTimer(hwnd, kSavePlacementTimer, 300, nullptr);
+      }
+      break;
+
+    case WM_TIMER:
+      if (wparam == kSavePlacementTimer) {
+        KillTimer(hwnd, kSavePlacementTimer);
+        SaveWindowPlacement(hwnd);
+        return 0;
+      }
+      break;
+
+    case WM_CLOSE:
+      if (remember_placement_) SaveWindowPlacement(hwnd);
+      break;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
@@ -218,7 +302,7 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
   }
 
-  return DefWindowProc(window_handle_, message, wparam, lparam);
+  return DefWindowProc(hwnd, message, wparam, lparam);
 }
 
 void Win32Window::Destroy() {

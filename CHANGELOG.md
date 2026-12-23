@@ -3,6 +3,19 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-23
+
+### Added
+- **Server apps open inside Harrbor**, in their own window, on Windows and Android. The sign-in is kept, an app you leave open is still there when you return, and links to other sites open in the browser.
+- The message after an update says in a few words what is new.
+
+### Changed
+- **Windows:** the title bar is gone. Move the mouse to the top edge to show the window buttons and to drag the window.
+
+### Fixed
+- **Windows:** Harrbor opens with the size, position and state it had last time, also after an update.
+- `harrbor.com` no longer shows the previous dashboard's stored pages in browsers that had it open before.
+
 ## [0.11.0] - 2026-12-23
 
 ### Added

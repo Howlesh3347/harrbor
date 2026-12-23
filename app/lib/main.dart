@@ -10,17 +10,21 @@ import 'package:material_ui/material_ui.dart';
 import 'bootstrap.dart';
 import 'features/auth/sign_in_screen.dart';
 import 'features/customise/customise_screen.dart';
+import 'features/frame/window_frame.dart';
 import 'features/hub/hub_screen.dart';
 import 'features/look/look_editor.dart';
 import 'features/look/look_panel.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/store/app_store.dart';
+import 'features/web/web_app_view.dart';
+import 'features/web/web_page.dart';
 import 'services/app_icon.dart';
 import 'services/app_launcher.dart';
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
 import 'services/update_apply.dart';
+import 'version.dart';
 
 Future<void> main(List<String> args) async {
   // A freshly downloaded update starts itself this way to replace the old copy.
@@ -53,10 +57,19 @@ class HarrborApp extends StatelessWidget {
     this.showBootOverlay = true,
     this.checkForUpdates = false,
     this.onOpened,
+    this.webPages,
+    this.windowFrame,
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
+
+  /// Makes the pages server apps are shown in. Null opens them in the browser
+  /// where Harrbor cannot show them itself.
+  final WebPageMaker? webPages;
+
+  /// Whether Harrbor draws its own window buttons. Defaults to Windows only.
+  final bool? windowFrame;
 
   /// Called once, when the opening animation is over or was not shown. Work
   /// that redraws the app waits for this, so the animation stays smooth.
@@ -82,19 +95,25 @@ class HarrborApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           theme: HarrborTheme.dark(tokens),
           themeAnimationDuration: const Duration(milliseconds: 180),
-          builder: (context, child) => HarrborToastScope(
-            controller: runtime.notifications,
-            // Above the navigator, so messages show over viewers and dialogs.
-            child: HarrborToastHost(
+          builder: (context, child) {
+            final app = HarrborToastScope(
               controller: runtime.notifications,
-              child: child ?? const SizedBox.shrink(),
-            ),
-          ),
+              // Above the navigator, so messages show over viewers and dialogs.
+              child: HarrborToastHost(
+                controller: runtime.notifications,
+                child: child ?? const SizedBox.shrink(),
+              ),
+            );
+            return windowFrame ?? Platform.isWindows
+                ? WindowFrame(child: app)
+                : app;
+          },
           home: HarrborShell(
             runtime: runtime,
             showBootOverlay: showBootOverlay,
             checkForUpdates: checkForUpdates,
             onOpened: onOpened,
+            webPages: webPages ?? (canShowWebPages ? makeWebPage : null),
           ),
         );
       },
@@ -111,9 +130,11 @@ class HarrborShell extends StatefulWidget {
     this.showBootOverlay = true,
     this.checkForUpdates = false,
     this.onOpened,
+    this.webPages,
   });
 
   final HarrborRuntime runtime;
+  final WebPageMaker? webPages;
   final bool showBootOverlay;
   final bool checkForUpdates;
   final VoidCallback? onOpened;
@@ -127,6 +148,9 @@ class _HarrborShellState extends State<HarrborShell>
   _OverlayMode _overlay = _OverlayMode.none;
   String? _activeModuleId;
   final List<String> _openModuleIds = [];
+
+  /// Server apps that are open, by the same ids as [_openModuleIds].
+  final Map<String, ({ServerApp app, WebPage page})> _webApps = {};
   bool _dialOpen = false;
   late final DeviceKind _device = widget.runtime.defaultDeviceKind;
   late bool _bootVisible;
@@ -224,6 +248,9 @@ class _HarrborShellState extends State<HarrborShell>
     widget.runtime.settings.removeListener(_matchAppIcon);
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
+    for (final open in _webApps.values) {
+      open.page.dispose();
+    }
     super.dispose();
   }
 
@@ -279,7 +306,7 @@ class _HarrborShellState extends State<HarrborShell>
       title: outcome.ok
           ? 'Updated to v${outcome.version}'
           : 'Update to v${outcome.version} did not finish',
-      message: outcome.message,
+      message: outcome.ok ? kWhatsNew.text : outcome.message,
       icon: outcome.ok ? Icons.check_circle_outline : Icons.error_outline,
       actionLabel: outcome.ok ? null : 'Settings',
       onAction: outcome.ok ? null : () => _openSettings(SettingsPage.updates),
@@ -325,13 +352,21 @@ class _HarrborShellState extends State<HarrborShell>
         _openModuleIds.remove(moduleId);
         _openModuleIds.add(moduleId);
         if (_openModuleIds.length > 3) {
-          _openModuleIds.removeAt(0);
+          _forgetWebApp(_openModuleIds.removeAt(0));
         }
       }
     });
   }
 
+  /// Closes the page of a server app, once its window is gone.
+  void _forgetWebApp(String id) {
+    final open = _webApps.remove(id);
+    if (open == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => open.page.dispose());
+  }
+
   void _closeModule(String moduleId) {
+    _forgetWebApp(moduleId);
     setState(() {
       _openModuleIds.remove(moduleId);
       if (_activeModuleId == moduleId) {
@@ -438,6 +473,16 @@ class _HarrborShellState extends State<HarrborShell>
         actionLabel: 'Open',
         onAction: _openStore,
       );
+      return;
+    }
+    final url = Uri.tryParse(app.url);
+    if (widget.webPages != null && url?.scheme == 'https') {
+      final id = '${HubItem.serverPrefix}${app.urn}';
+      if (_webApps[id]?.page.home != url) {
+        _forgetWebApp(id);
+        _webApps[id] = (app: app, page: widget.webPages!(url!));
+      }
+      _openModule(id);
       return;
     }
     if (!await openWebAddress(app.url)) {
@@ -671,9 +716,17 @@ class _HarrborShellState extends State<HarrborShell>
     );
     final active = _activeModuleId == null ? null : registry.byId(_activeModuleId!);
     final backdrop = _overlay == _OverlayMode.none ? null : _windowBackdrop(look);
+    final webApp = _webApps[_activeModuleId];
     final chips = [
       for (final id in _openModuleIds)
-        if (registry.byId(id) != null)
+        if (_webApps[id] case final open?)
+          HarrborOpenModuleChip(
+            id: id,
+            label: open.app.name,
+            icon: Icons.public_outlined,
+            isActive: id == _activeModuleId,
+          )
+        else if (registry.byId(id) != null)
           HarrborOpenModuleChip(
             id: id,
             label: registry.byId(id)!.displayName,
@@ -681,6 +734,16 @@ class _HarrborShellState extends State<HarrborShell>
             isActive: id == _activeModuleId,
           ),
     ];
+
+    // Only needed to switch between several open modules.
+    final openModules = chips.length > 1 && _activeModuleId != 'mod_system'
+        ? HarrborOpenModulesBar(
+            chips: chips,
+            onHome: _returnToHub,
+            onSelect: _openModule,
+            onClose: _closeModule,
+          )
+        : null;
 
     return Scaffold(
       resizeToAvoidBottomInset: _overlay != _OverlayMode.none || _editing != null,
@@ -720,15 +783,7 @@ class _HarrborShellState extends State<HarrborShell>
                   : () => _closeModule(active.id),
               onTapOutside: _returnToHub,
               backdrop: backdrop,
-              // Only needed to switch between several open modules.
-              footer: chips.length > 1 && active.id != 'mod_system'
-                  ? HarrborOpenModulesBar(
-                      chips: chips,
-                      onHome: _returnToHub,
-                      onSelect: _openModule,
-                      onClose: _closeModule,
-                    )
-                  : null,
+              footer: openModules,
               child: active.buildHome(
                 context,
                 ModuleHost(
@@ -738,6 +793,23 @@ class _HarrborShellState extends State<HarrborShell>
                   openModule: _openModule,
                   connection: runtime.connection,
                 ),
+              ),
+            ),
+          if (_overlay == _OverlayMode.module && webApp != null)
+            HarrborWindow(
+              key: ValueKey('window_$_activeModuleId'),
+              size: HarrborWindowSize.large,
+              onClose: () => _closeModule(_activeModuleId!),
+              onTapOutside: _returnToHub,
+              backdrop: backdrop,
+              footer: openModules,
+              child: WebAppView(
+                key: ObjectKey(webApp.page),
+                name: webApp.app.name,
+                page: webApp.page,
+                logo: webApp.app.urn.startsWith('_')
+                    ? null
+                    : runtime.serverLogo(webApp.app),
               ),
             ),
           if (_overlay == _OverlayMode.settings)
@@ -758,7 +830,7 @@ class _HarrborShellState extends State<HarrborShell>
               key: const ValueKey('window_store'),
               onClose: _returnToHub,
               backdrop: backdrop,
-              child: AppStoreView(runtime: runtime),
+              child: AppStoreView(runtime: runtime, openApp: _openServerApp),
             ),
           if (_overlay == _OverlayMode.customise)
             CustomiseScreen(

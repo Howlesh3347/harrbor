@@ -14,6 +14,8 @@ Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are 
 | `open_filex` | `mod_files` | Opening a file in another app on Android |
 | `crypto` | `mod_files`, `app` | Stable cache keys for recently opened files; checking update downloads |
 | `archive` | `app` | Unpacking updates inside the app, without starting a console tool |
+| `webview_flutter`, `webview_flutter_android` | `app` | Server apps in a Harrbor window on Android |
+| `webview_flutter_windows` | `app` | The same on Windows, with the WebView2 engine Windows includes |
 | `ffi` | `harrbor_core` | Calling the Windows shell to open files and programs without a console window |
 
 ## Server (harrbor-api)

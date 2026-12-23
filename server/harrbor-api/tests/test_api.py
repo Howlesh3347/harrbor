@@ -44,6 +44,12 @@ class HarrborApiV3Tests(unittest.TestCase):
             self.assertTrue(health["ok"])
             self.assertEqual(health["version"], "0.9.0")
             self.assertTrue(health["db_ok"])
+
+            # Browsers only accept a replacement script that is JavaScript.
+            worker = api.retired_worker()
+            self.assertTrue(worker.media_type == "text/javascript")
+            self.assertIn(b"registration.unregister()", worker.body)
+            self.assertEqual(worker.headers["cache-control"], "no-store")
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
 

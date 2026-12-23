@@ -32,7 +32,7 @@ from typing import Any
 from urllib import request as urlrequest
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 try:
     from PIL import Image
@@ -984,6 +984,30 @@ def health() -> dict[str, Any]:
         "immich_required": False,
         "db_ok": _db_ok(),
     }
+
+
+# The previous dashboard at harrbor.com left a background script in browsers
+# that keeps showing its stored pages. Browsers look for a newer copy at the same
+# address on every visit; this one clears those pages and removes itself.
+RETIRED_WORKER = """\
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => event.waitUntil((async () => {
+  for (const name of await caches.keys()) await caches.delete(name);
+  await self.registration.unregister();
+  for (const page of await self.clients.matchAll({ type: 'window' })) {
+    await page.navigate(page.url).catch(() => {});
+  }
+})()));
+"""
+
+
+@app.get("/retired-worker.js", include_in_schema=False)
+def retired_worker() -> Response:
+    return Response(
+        RETIRED_WORKER,
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-store", "Service-Worker-Allowed": "/"},
+    )
 
 
 @app.get("/api/v1/settings", dependencies=[Depends(require_auth)])

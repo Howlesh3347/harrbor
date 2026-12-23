@@ -7,6 +7,9 @@ import 'tokens.dart';
 
 /// Widths a [HarrborWindow] comes in. The look never changes, only the size.
 enum HarrborWindowSize {
+  /// Server apps, which bring a whole page of their own.
+  large(1800, double.infinity),
+
   /// Settings, Files, and windows opened from Settings.
   wide(1320, double.infinity),
 

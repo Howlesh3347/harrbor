@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mod_files/mod_files.dart';
 
 import 'support/fake_server_apps.dart';
+import 'support/fake_web_page.dart';
 
 Future<HarrborRuntime> _openHub(
   WidgetTester tester,
@@ -36,7 +37,11 @@ Future<HarrborRuntime> _openHub(
   );
   addTearDown(runtime.dispose);
 
-  await tester.pumpWidget(HarrborApp(runtime: runtime, showBootOverlay: false));
+  await tester.pumpWidget(HarrborApp(
+    runtime: runtime,
+    showBootOverlay: false,
+    webPages: FakeWebPage.new,
+  ));
   await tester.pumpAndSettle();
   return runtime;
 }
@@ -110,6 +115,12 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('listing_photos:shop')));
         await tester.pumpAndSettle();
         await _expectGolden('store_app', size);
+      });
+
+      testWidgets('a server app', (tester) async {
+        await _openHub(tester, size, connection: FakeServerApps().connection);
+        await _openFromDial(tester, 'half_dial_server:notes:shop');
+        await _expectGolden('web_app', size);
       });
 
       testWidgets('customise', (tester) async {

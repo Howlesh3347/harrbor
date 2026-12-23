@@ -24,4 +24,10 @@ assert isinstance(trusted, str), "a list stops Runtipi from starting"
 for entry in trusted.split(","):
     network = ipaddress.ip_network(entry.strip())
     assert network.is_private and network.num_addresses == 1, f"{entry} trusts too much"
+routes = (ROOT / "server/runtipi/harrbor-routes.yml").read_text()
+rule = re.search(r"rule: (.*)", routes).group(1)
+assert rule.startswith('"Host(`harrbor.com`) && (Path(') and "PathPrefix" not in rule, (
+    "only the old script's exact addresses may skip Runtipi"
+)
+assert "path: /retired-worker.js" in routes
 print("Runtipi setup OK")
