@@ -1,0 +1,38 @@
+{
+  "$schema": "../app-info-schema.json",
+  "id": "wealthfolio",
+  "name": "Wealthfolio",
+  "available": true,
+  "exposable": true,
+  "dynamic_config": true,
+  "port": 8788,
+  "tipi_version": 1,
+  "version": "3.14.1",
+  "categories": [
+    "finance"
+  ],
+  "short_desc": "Portfolio tracker for stocks, crypto and gold",
+  "description": "A portfolio tracker that keeps your data on your own server.",
+  "author": "Wealthfolio",
+  "source": "https://github.com/wealthfolio/wealthfolio",
+  "website": "https://wealthfolio.app",
+  "uid": 1000,
+  "gid": 1000,
+  "form_fields": [
+    {
+      "type": "random",
+      "label": "Secret key",
+      "min": 32,
+      "encoding": "base64",
+      "required": true,
+      "env_variable": "WEALTHFOLIO_SECRET_KEY"
+    }
+  ],
+  "supported_architectures": [
+    "arm64",
+    "amd64"
+  ],
+  "min_tipi_version": "4.13.0",
+  "created_at": 1798027200000,
+  "updated_at": 1798027200000
+}
