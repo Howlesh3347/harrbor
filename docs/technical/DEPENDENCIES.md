@@ -8,7 +8,7 @@ Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are 
 | `cupertino_icons` | `app` | Icon font required by the Flutter template |
 | `media_kit`, `media_kit_video`, `media_kit_libs_video` | `mod_files` | Video and audio playback with streaming and seeking (libmpv) |
 | `pdfrx` | `mod_files` | PDF viewing, and read-only previews of Office files converted to PDF |
-| `flutter_markdown_plus` | `mod_files` | Rendering Markdown files |
+| `flutter_markdown_plus` | `mod_files`, `app` | Rendering Markdown files and app descriptions |
 | `file_picker` | `mod_files` | Choosing files to upload |
 | `desktop_drop` | `mod_files` | Drag-and-drop upload on Windows |
 | `open_filex` | `mod_files` | Opening a file in another app on Android |

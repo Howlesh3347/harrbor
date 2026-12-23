@@ -511,29 +511,7 @@ class _AppStoreViewState extends State<AppStoreView> {
         ]),
         const SizedBox(height: 14),
       ],
-      SizedBox(
-        height: 40,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          children: [
-            for (final c in kStoreCategories.entries)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Center(
-                  child: HarrborButton(
-                    key: ValueKey('category_${c.value}'),
-                    label: c.key,
-                    compact: true,
-                    variant: c.value == _category
-                        ? HarrborButtonVariant.secondary
-                        : HarrborButtonVariant.ghost,
-                    onPressed: () => _pick(c.value),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+      _categories(width),
       const SizedBox(height: 14),
       if (_searchError != null)
         HarrborEmptyState(
@@ -600,6 +578,28 @@ class _AppStoreViewState extends State<AppStoreView> {
           ),
         ),
     ];
+  }
+
+  /// All categories at once where there is room, one sideways strip on a phone.
+  Widget _categories(double width) {
+    final buttons = [
+      for (final c in kStoreCategories.entries)
+        HarrborButton(
+          key: ValueKey('category_${c.value}'),
+          label: c.key,
+          compact: true,
+          variant: c.value == _category
+              ? HarrborButtonVariant.secondary
+              : HarrborButtonVariant.ghost,
+          onPressed: () => _pick(c.value),
+        ),
+    ];
+    return width >= 640
+        ? Wrap(spacing: 4, runSpacing: 4, children: buttons)
+        : SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 4, children: buttons),
+          );
   }
 
   /// Open, or Start when it is stopped.
