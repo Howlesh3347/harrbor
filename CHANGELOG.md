@@ -3,6 +3,11 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] - 2026-12-23
+
+### Fixed
+- Video and sound controls sit above the bottom edge of the screen, with a larger knob and a seek bar that is easy to grab.
+
 ## [0.9.1] - 2026-12-23
 
 The first regular version since 0.8.0. It includes everything listed under 0.9.0 and its test builds.
