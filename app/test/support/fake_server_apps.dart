@@ -101,7 +101,13 @@ class FakeServerApps {
 
 class _Connection extends HarrborConnectionController {
   _Connection(this.fake)
-      : super(initialHealth: const HarrborApiHealth(ok: true, version: '1', dbOk: true));
+      : super(initialHealth: const HarrborApiHealth(
+          ok: true,
+          version: '1',
+          kvmRequired: false,
+          immichRequired: false,
+          dbOk: true,
+        ));
 
   final FakeServerApps fake;
 
