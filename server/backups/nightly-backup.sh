@@ -129,7 +129,7 @@ payload = {
     "last_error": last_error,
     "last_duration_seconds": duration,
     "included_items": [
-        "Google Drive: personal Harrbor files",
+        "Google Drive: personal Harrbor files, with Immich photos & database copies",
         "Google Drive: team files",
         "Strata uploads, templates & downloads",
         "Nextcloud database, settings & apps",
@@ -298,6 +298,7 @@ for item in \
   /etc/systemd/system/rclone-gdrive.service \
   /etc/systemd/system/rclone-work-data.service \
   /etc/systemd/system/rclone-backup-personal.service \
+  /etc/systemd/system/rclone-immich.service \
   /opt/harrbor/bin \
   /opt/harrbor/runtipi \
   /etc/systemd/system/harrbor-mcp.service \
@@ -321,6 +322,7 @@ RC=0
   --exclude='/opt/harrbor/harrbor-mcp/.venv' \
   --exclude='/opt/harrbor/runtipi/repos' --exclude='/opt/harrbor/runtipi/logs' \
   --exclude='/opt/harrbor/runtipi/data/postgres' \
+  --exclude='/opt/harrbor/runtipi/app-data/migrated/immich/data/db' \
   --exclude='__pycache__' --exclude='.pytest_cache' \
   "${BACKUP_PATHS[@]}" || RC=$?
 if [[ "$RC" -eq 3 ]]; then

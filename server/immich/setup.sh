@@ -1,0 +1,17 @@
+#!/bin/bash
+# Prepares the server for Immich. Run once, before installing it from the App
+# store. Safe to run again.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+RUNTIPI=/opt/harrbor/runtipi
+
+sudo install -d /opt/harrbor/immich/{thumbs,encoded-video,profile}
+sudo install -d -o ubuntu -g ubuntu /var/cache/rclone-immich
+mountpoint -q /mnt/immich || sudo install -d -o ubuntu -g ubuntu /mnt/immich
+rclone --config=/home/ubuntu/.config/rclone/rclone.conf mkdir gdrive-crypt:Personal-Harrbor/Immich
+sudo install -m 644 "$HERE/rclone-immich.service" /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now rclone-immich.service
+sudo install -d "$RUNTIPI/user-config/migrated/immich"
+sudo install -m 644 "$HERE/../runtipi/user-config/migrated/immich/docker-compose.yml" "$RUNTIPI/user-config/migrated/immich/"
+mountpoint /mnt/immich

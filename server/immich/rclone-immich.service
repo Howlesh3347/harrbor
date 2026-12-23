@@ -1,0 +1,29 @@
+[Unit]
+Description=Google Drive folder for Immich's original photos (encrypted)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=ubuntu
+ExecStart=/opt/harrbor/bin/rclone mount gdrive-crypt:Personal-Harrbor/Immich /mnt/immich \
+  --config=/home/ubuntu/.config/rclone/rclone.conf \
+  --cache-dir=/var/cache/rclone-immich \
+  --allow-other --allow-non-empty --umask=002 \
+  --vfs-cache-mode=full \
+  --vfs-cache-max-size=20G \
+  --vfs-cache-max-age=720h \
+  --vfs-write-back=5s \
+  --dir-cache-time=12h \
+  --poll-interval=30s \
+  --log-level=NOTICE
+# Immich holds on to the old link when this restarts, so it has to restart too.
+ExecStartPost=-+/bin/sh -c 'docker ps -aq --filter name=^immich_migrated-immich-1$ | xargs -r docker restart'
+ExecStop=/bin/fusermount3 -uz /mnt/immich
+Restart=always
+RestartSec=10
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
