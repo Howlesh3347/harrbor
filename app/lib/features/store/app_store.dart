@@ -623,7 +623,7 @@ class _AppStoreViewState extends State<AppStoreView> {
     final busy = _store.busyWith(listing.urn);
     final by = [
       if (details != null && details.author.isNotEmpty) 'By ${details.author}',
-      if (details != null && details.version.isNotEmpty) 'Version ${details.version}',
+      if (details != null && details.version.isNotEmpty) 'version ${details.version}',
     ].join(', ');
     return _frame(
       pad,
@@ -721,21 +721,42 @@ class _AppStoreViewState extends State<AppStoreView> {
             ),
           )
         else if (details != null)
-          MarkdownBody(
-            data: details.description,
-            onTapLink: (_, href, __) => widget.openAddress(href ?? ''),
-            // Pictures would be fetched from anywhere on the internet.
-            imageBuilder: (_, __, ___) => const SizedBox.shrink(),
-            styleSheet: MarkdownStyleSheet(
-              p: TextStyle(color: t.textSecondary, fontSize: 14, height: 1.5),
-              listBullet: TextStyle(color: t.textSecondary, fontSize: 14),
-              h1: TextStyle(color: t.textTitle, fontSize: 19, fontWeight: FontWeight.w700),
-              h2: TextStyle(color: t.textTitle, fontSize: 16.5, fontWeight: FontWeight.w600),
-              h3: TextStyle(color: t.textTitle, fontSize: 15, fontWeight: FontWeight.w600),
-              a: TextStyle(color: t.brandLightest),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: _description(details.description),
             ),
           ),
       ],
+    );
+  }
+
+  Widget _description(String text) {
+    final t = HarrborTheme.tokensOf(context);
+    final theme = Theme.of(context);
+    final body = theme.textTheme.bodyMedium!
+        .copyWith(color: t.textSecondary, fontSize: 14, height: 1.5);
+    TextStyle heading(double size) => body.copyWith(
+          color: t.textTitle,
+          fontSize: size,
+          fontWeight: FontWeight.w600,
+        );
+    return MarkdownBody(
+      data: text,
+      onTapLink: (_, href, __) => widget.openAddress(href ?? ''),
+      // Pictures would be fetched from anywhere on the internet.
+      imageBuilder: (_, __, ___) => const SizedBox.shrink(),
+      styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+        p: body,
+        listBullet: body,
+        em: body.copyWith(fontStyle: FontStyle.italic),
+        strong: body.copyWith(fontWeight: FontWeight.w600),
+        h1: heading(19),
+        h2: heading(16.5),
+        h3: heading(15),
+        a: body.copyWith(color: t.brandLightest),
+      ),
     );
   }
 

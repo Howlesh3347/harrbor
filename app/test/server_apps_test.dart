@@ -85,7 +85,7 @@ void main() {
       await tester.scrollUntilVisible(listing, 200, scrollable: find.byType(Scrollable).first);
       await tester.tap(listing);
       await tester.pumpAndSettle();
-      expect(find.text('By Someone, Version 2.0'), findsOneWidget);
+      expect(find.text('By Someone, version 2.0'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('store_install')));
       await tester.pumpAndSettle();
       expect(find.text('Opens at photos.example.com'), findsOneWidget);
