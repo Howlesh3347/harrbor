@@ -2,7 +2,7 @@
 # Run that first: the image exists only on this server.
 services:
   wealthfolio:
-    image: harrbor/wealthfolio:3.14.1-h1
+    image: harrbor/wealthfolio:3.14.1-h2
     # Built on this server and never published.
     pull_policy: never
     environment:
