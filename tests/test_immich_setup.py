@@ -16,6 +16,7 @@ assert set(volumes) == {f"{location}/{d}" for d in ("thumbs", "encoded-video", "
 )
 assert all(path.startswith("/opt/harrbor/immich/") for path in volumes.values())
 assert "image:" not in compose, "versions come from the store"
+assert 'IMMICH_MACHINE_LEARNING_ENABLED: "false"' in compose, "it would look for a service that is off"
 assert "ports:" not in compose
 for service in ("immich", "immich-redis", "immich-db"):
     block = re.search(rf"^  {service}:\n((?:    .*\n|\n)+)", compose, re.M).group(1)
