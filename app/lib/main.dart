@@ -21,6 +21,7 @@ import 'features/web/web_app_view.dart';
 import 'features/web/web_page.dart';
 import 'services/app_icon.dart';
 import 'services/app_launcher.dart';
+import 'services/notices.dart';
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
 import 'services/update_apply.dart';
@@ -204,8 +205,54 @@ class _HarrborShellState extends State<HarrborShell>
     _hasOpened = true;
     widget.onOpened?.call();
     _reportLastUpdate();
+    if (widget.checkForUpdates) _startNotices();
     widget.runtime.settings.addListener(_matchAppIcon);
     _matchAppIcon();
+  }
+
+  NoticeWatcher? _notices;
+
+  /// Messages from server apps, such as price alerts.
+  void _startNotices() {
+    const system = SystemNotices();
+    system.onOpened(_openNoticeApp);
+    if (Platform.isAndroid) {
+      unawaited(system.takeOpened().then((app) {
+        if (app != null) _openNoticeApp(app);
+      }));
+      widget.runtime.serverApps.addListener(_watchOnPhone);
+      _watchOnPhone();
+      return;
+    }
+    if (!Platform.isWindows) return;
+    _notices = NoticeWatcher(
+      seenFile: noticesSeenFile(),
+      fetch: () async =>
+          await widget.runtime.connection.client?.notices() ?? const [],
+      show: (notice) async {
+        if (await system.show(notice) || !mounted) return;
+        widget.runtime.notifications.show(
+          title: notice.title,
+          message: notice.message,
+          icon: Icons.trending_down_rounded,
+          actionLabel: 'Open',
+          onAction: () => _openNoticeApp(notice.app),
+        );
+      },
+    )..start();
+  }
+
+  /// Only once there is an app that could have something to say, so the phone
+  /// does not ask for permission without a reason.
+  void _watchOnPhone() {
+    if (widget.runtime.serverApps.apps.isEmpty) return;
+    widget.runtime.serverApps.removeListener(_watchOnPhone);
+    unawaited(const SystemNotices().watchOnPhone());
+  }
+
+  void _openNoticeApp(String urn) {
+    final app = widget.runtime.serverApps.byUrn(urn);
+    if (app != null && mounted) unawaited(_openServerApp(app));
   }
 
   void _matchAppIcon() => unawaited(
@@ -248,6 +295,8 @@ class _HarrborShellState extends State<HarrborShell>
     widget.runtime.settings.removeListener(_matchAppIcon);
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
+    _notices?.dispose();
+    widget.runtime.serverApps.removeListener(_watchOnPhone);
     for (final open in _webApps.values) {
       open.page.dispose();
     }

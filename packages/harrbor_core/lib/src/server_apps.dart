@@ -38,6 +38,36 @@ class ServerApp {
       {'urn': urn, 'name': name, 'status': status, 'url': url};
 }
 
+/// A message from an app on the server, such as a price alert.
+@immutable
+class ServerNotice {
+  const ServerNotice({
+    required this.id,
+    required this.app,
+    required this.title,
+    required this.message,
+    required this.at,
+  });
+
+  factory ServerNotice.fromJson(Map<String, dynamic> j) => ServerNotice(
+        id: '${j['id'] ?? ''}',
+        app: '${j['app'] ?? ''}',
+        title: '${j['title'] ?? ''}',
+        message: '${j['message'] ?? ''}',
+        at: '${j['at'] ?? ''}',
+      );
+
+  final String id;
+
+  /// The app it came from, as in [ServerApp.urn].
+  final String app;
+  final String title;
+  final String message;
+
+  /// When, in a fixed form that sorts as text.
+  final String at;
+}
+
 /// One app that can be installed.
 @immutable
 class ServerAppListing {

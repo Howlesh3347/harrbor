@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -36,6 +37,14 @@ class FlutterWindow : public Win32Window {
   bool maximised_ = false;
 
   void ConnectWindowButtons();
+
+  // Windows notifications for messages from server apps.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> notices_;
+  std::string notice_app_;
+
+  void ConnectNotices();
+  bool ShowNotice(const std::string& title, const std::string& message);
+  void RemoveNotice();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

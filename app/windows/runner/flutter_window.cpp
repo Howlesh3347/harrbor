@@ -2,9 +2,38 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include <shellapi.h>
+
+#include <algorithm>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "resource.h"
+
+namespace {
+
+constexpr UINT kNoticeMessage = WM_APP + 1;
+constexpr UINT kNoticeIcon = 1;
+
+// Copies UTF-8 text into a fixed Windows field, cut to fit.
+template <size_t N>
+void CopyText(wchar_t (&field)[N], const std::string& text) {
+  wchar_t wide[1024] = {};
+  const int size = static_cast<int>((std::min)(text.size(), size_t{1000}));
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), size, wide, 1023);
+  wcsncpy_s(field, wide, _TRUNCATE);
+}
+
+std::string TextIn(const flutter::EncodableValue* arguments, const char* key) {
+  const auto* map = std::get_if<flutter::EncodableMap>(arguments);
+  if (!map) return "";
+  const auto found = map->find(flutter::EncodableValue(key));
+  if (found == map->end()) return "";
+  const auto* text = std::get_if<std::string>(&found->second);
+  return text ? *text : "";
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -28,6 +57,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   ConnectWindowButtons();
+  ConnectNotices();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -72,7 +102,59 @@ void FlutterWindow::ConnectWindowButtons() {
   });
 }
 
+void FlutterWindow::ConnectNotices() {
+  notices_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(),
+      "com.harrbor.harrbor_app/notices",
+      &flutter::StandardMethodCodec::GetInstance());
+  notices_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "show") {
+      notice_app_ = TextIn(call.arguments(), "app");
+      result->Success(flutter::EncodableValue(
+          ShowNotice(TextIn(call.arguments(), "title"),
+                     TextIn(call.arguments(), "message"))));
+    } else if (call.method_name() == "takeOpened") {
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
+}
+
+bool FlutterWindow::ShowNotice(const std::string& title,
+                               const std::string& message) {
+  const HWND window = GetHandle();
+  // In front, Harrbor shows the message itself.
+  if (GetForegroundWindow() == window && !IsIconic(window)) return false;
+  NOTIFYICONDATAW icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = window;
+  icon.uID = kNoticeIcon;
+  icon.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+  icon.uCallbackMessage = kNoticeMessage;
+  icon.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
+  wcscpy_s(icon.szTip, L"Harrbor");
+  // The icon by the clock stays only as long as the notification.
+  Shell_NotifyIconW(NIM_ADD, &icon);
+  icon.uFlags |= NIF_INFO;
+  icon.dwInfoFlags = NIIF_USER;
+  icon.hBalloonIcon = icon.hIcon;
+  CopyText(icon.szInfoTitle, title);
+  CopyText(icon.szInfo, message);
+  return Shell_NotifyIconW(NIM_MODIFY, &icon) != FALSE;
+}
+
+void FlutterWindow::RemoveNotice() {
+  NOTIFYICONDATAW icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = GetHandle();
+  icon.uID = kNoticeIcon;
+  Shell_NotifyIconW(NIM_DELETE, &icon);
+}
+
 void FlutterWindow::OnDestroy() {
+  RemoveNotice();
+  notices_ = nullptr;
   channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -96,6 +178,22 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case kNoticeMessage: {
+      const UINT event = LOWORD(lparam);
+      if (event == NIN_BALLOONUSERCLICK || event == WM_LBUTTONUP) {
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
+        if (notices_) {
+          notices_->InvokeMethod(
+              "opened", std::make_unique<flutter::EncodableValue>(notice_app_));
+        }
+      }
+      if (event == NIN_BALLOONUSERCLICK || event == NIN_BALLOONTIMEOUT ||
+          event == WM_LBUTTONUP) {
+        RemoveNotice();
+      }
+      return 0;
+    }
     case WM_SIZE:
       if (channel_ && wparam != SIZE_MINIMIZED &&
           maximised_ != (wparam == SIZE_MAXIMIZED)) {

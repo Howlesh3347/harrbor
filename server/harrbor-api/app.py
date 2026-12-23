@@ -1959,6 +1959,12 @@ app.include_router(
     )
 )
 
+# --- Messages from server apps ---
+
+from notices import NoticesConfig, create_notices_router  # noqa: E402
+
+app.include_router(create_notices_router(NoticesConfig(require_auth=require_auth)))
+
 # --- Scoped Remote Access (harrbor-mcp) Control Bridge ---
 
 

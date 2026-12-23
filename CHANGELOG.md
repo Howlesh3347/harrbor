@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-23
+
+### Added
+- **Notifications from server apps**, starting with Wealthfolio's dip alerts. The phone checks about every 15 minutes, also with Harrbor closed. The PC checks every 5 minutes while Harrbor is open or minimised. Tapping one opens the app it came from.
+- **Harrbor's features for Wealthfolio**, in its own Settings under Harrbor features, each with a switch: gold by the tola with a local adjustment, dip alerts, a monthly deposit split in the rebalancing worksheet, and price updates every few minutes.
+
 ## [0.12.0] - 2026-12-23
 
 ### Added

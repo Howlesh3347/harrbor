@@ -46,6 +46,37 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private var notices: MethodChannel? = null
+
+    /** App whose message was tapped, until Harrbor asks for it. */
+    private var openedApp: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeApp(intent)?.let { notices?.invokeMethod("opened", it) }
+    }
+
+    private fun takeApp(intent: Intent?): String? {
+        val app = intent?.getStringExtra(NoticeJob.EXTRA_APP)
+        // Once only: Android hands the same intent back after a rotation.
+        intent?.removeExtra(NoticeJob.EXTRA_APP)
+        return app
+    }
+
+    private fun watchNotices() {
+        NoticeJob.schedule(applicationContext)
+        val permission = "android.permission.POST_NOTIFICATIONS"
+        val asked = getSharedPreferences("notices", MODE_PRIVATE)
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+            !asked.getBoolean("asked", false)
+        ) {
+            asked.edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(permission), 1)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         pendingLogo?.let { applyLauncherIcon(it) }
@@ -98,6 +129,27 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        openedApp = takeApp(intent)
+        notices = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.harrbor.harrbor_app/notices",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "watch" -> {
+                        watchNotices()
+                        result.success(null)
+                    }
+
+                    "takeOpened" -> {
+                        result.success(openedApp)
+                        openedApp = null
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.harrbor.harrbor_app/updater",

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import 'server_apps.dart';
 import 'settings_store.dart';
 
 /// Connection details for a self-hosted `harrbor-api` instance.
@@ -214,6 +215,15 @@ class HarrborApiClient {
         timeout: Duration(seconds: method == 'GET' ? 20 : 60),
         maxAttempts: method == 'GET' ? 2 : 1,
       )._requestJson(method, '/api/v1/apps$path', body: body);
+
+  /// Messages from server apps, newest first.
+  Future<List<ServerNotice>> notices() async {
+    final json = await _requestJson('GET', '/api/v1/notices');
+    return [
+      for (final n in (json['notices'] as List? ?? const []).whereType<Map>())
+        ServerNotice.fromJson(Map<String, dynamic>.from(n)),
+    ];
+  }
 
   /// Pulls the synced preference snapshot into [store].
   Future<void> pullSettingsInto(SettingsStore store) async {
