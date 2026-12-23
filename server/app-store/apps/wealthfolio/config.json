@@ -6,8 +6,8 @@
   "exposable": true,
   "dynamic_config": true,
   "port": 8788,
-  "tipi_version": 2,
-  "version": "3.14.1-h1",
+  "tipi_version": 3,
+  "version": "3.14.1-h2",
   "categories": [
     "finance"
   ],
