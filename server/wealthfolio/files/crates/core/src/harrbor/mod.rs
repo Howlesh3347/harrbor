@@ -8,6 +8,7 @@ pub mod dips;
 pub mod features;
 pub mod gold;
 pub mod live_prices;
+pub mod psx;
 
 use serde::{de::DeserializeOwned, Serialize};
 

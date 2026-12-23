@@ -5,7 +5,7 @@ import { profileFetch } from "@/features/profiles/session";
  * the official Wealthfolio.
  */
 export type HarrborFeatureId =
-  "live_prices" | "gold_tola" | "dip_alerts" | "deposit_split";
+  "live_prices" | "psx_prices" | "gold_tola" | "dip_alerts" | "deposit_split";
 
 export interface HarrborFeature {
   id: HarrborFeatureId;

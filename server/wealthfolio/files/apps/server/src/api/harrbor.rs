@@ -22,6 +22,7 @@ use wealthfolio_core::{
         features::{self, FeatureStatus, OffEffect},
         gold,
         live_prices::{self, LivePrices},
+        psx,
     },
     portfolio::coordinator::JobObserver,
     quotes::MarketSyncMode,
@@ -64,7 +65,49 @@ async fn switch_feature(
     if gold_source(&state)?.is_some_and(|source| source.enabled != runs) {
         update_gold_source(&state, Some(runs), None).await?;
     }
+    keep_psx_source(&state).await?;
     Ok(Json(features::statuses(settings)?))
+}
+
+/// The PSX price source is there while its feature is on, and disabled when it
+/// is off. Its items then keep their last price.
+async fn keep_psx_source(state: &AppState) -> ApiResult<()> {
+    let runs = features::is_running(state.settings_service.as_ref(), features::PSX_PRICES);
+    let service = &state.custom_provider_service;
+    let current = service
+        .get_all()?
+        .into_iter()
+        .find(|p| p.id == psx::PROVIDER_CODE);
+    match current {
+        None if runs => {
+            let source = NewCustomProvider {
+                code: psx::PROVIDER_CODE.to_string(),
+                name: psx::PROVIDER_NAME.to_string(),
+                enabled: Some(true),
+                description: Some(
+                    "Pakistan Stock Exchange. Data by PSX Lens (psxlens.com)".to_string(),
+                ),
+                priority: None,
+                use_as_fallback: Some(false),
+                sources: psx::sources(),
+            };
+            service.create(source).await?;
+        }
+        Some(source) if source.enabled != runs => {
+            let update = UpdateCustomProvider {
+                name: None,
+                description: None,
+                enabled: Some(runs),
+                priority: None,
+                use_as_fallback: None,
+                sources: None,
+                public_only: false,
+            };
+            service.update(psx::PROVIDER_CODE, update).await?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 async fn off_effect(Extension(state): State, Path(id): Path<String>) -> ApiResult<Json<OffEffect>> {
@@ -323,6 +366,9 @@ async fn sync(state: &Arc<AppState>, mode: MarketSyncMode) {
 pub fn spawn_worker(state: Arc<AppState>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let settings = state.settings_service.clone();
+        if let Err(err) = keep_psx_source(&state).await {
+            warn!("The PSX price source could not be set up: {err}");
+        }
         let mut refreshed = tokio::time::Instant::now();
         let mut looked: Option<tokio::time::Instant> = None;
         loop {

@@ -9,6 +9,11 @@ export const FEATURE_TEXT: Record<
     about:
       "Refreshes prices every few minutes. Without it, prices refresh every six hours.",
   },
+  psx_prices: {
+    name: "Pakistan Stock Exchange",
+    about:
+      "Finds PSX companies in the search and follows their prices, with a delay. Data by PSX Lens (psxlens.com).",
+  },
   gold_tola: {
     name: "Gold by the tola",
     about:
@@ -26,4 +31,6 @@ export const FEATURE_TEXT: Record<
 };
 
 export const namesOf = (ids: HarrborFeatureId[]) =>
-  ids.map((id) => FEATURE_TEXT[id]?.name ?? id).join(" and ");
+  new Intl.ListFormat("en").format(
+    ids.map((id) => FEATURE_TEXT[id]?.name ?? id),
+  );

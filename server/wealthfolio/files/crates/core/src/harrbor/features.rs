@@ -10,6 +10,7 @@ use crate::settings::SettingsServiceTrait;
 const KEY: &str = "harrbor_features";
 
 pub const LIVE_PRICES: &str = "live_prices";
+pub const PSX_PRICES: &str = "psx_prices";
 pub const GOLD_TOLA: &str = "gold_tola";
 pub const DIP_ALERTS: &str = "dip_alerts";
 pub const DEPOSIT_SPLIT: &str = "deposit_split";
@@ -30,6 +31,11 @@ pub const FEATURES: &[Feature] = &[
         better_with: &[],
     },
     Feature {
+        id: PSX_PRICES,
+        needs: &[],
+        better_with: &[LIVE_PRICES],
+    },
+    Feature {
         id: GOLD_TOLA,
         needs: &[],
         better_with: &[],
@@ -37,7 +43,7 @@ pub const FEATURES: &[Feature] = &[
     Feature {
         id: DIP_ALERTS,
         needs: &[],
-        better_with: &[LIVE_PRICES, GOLD_TOLA],
+        better_with: &[LIVE_PRICES, PSX_PRICES, GOLD_TOLA],
     },
     Feature {
         id: DEPOSIT_SPLIT,

@@ -10,8 +10,9 @@ public.
 | Feature | What it does | Where |
 |---|---|---|
 | `live_prices` | Refreshes prices every 5 minutes to 6 hours | background work |
+| `psx_prices` | Pakistan Stock Exchange: company search, delayed prices and history from [PSX Lens](https://psxlens.com) (CC BY 4.0, keep the credit on the settings page) | a price source, the search, and the exchange list |
 | `gold_tola` | Gold by the tola: world price, exchange rate, local adjustment | a price source, and the weight units |
-| `dip_alerts` | Alerts below the recent high; works better with the two above | background work |
+| `dip_alerts` | Alerts below the recent high; works better with the ones above; bonus shares on PSX are not a dip | background work |
 | `deposit_split` | Keeps a share of a monthly deposit for dips | the rebalancing worksheet |
 
 All switches and settings are in Wealthfolio under **Settings > Harrbor

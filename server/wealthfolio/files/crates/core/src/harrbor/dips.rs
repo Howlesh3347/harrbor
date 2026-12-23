@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 
-use super::{features, gold};
+use super::{features, gold, psx};
 use crate::assets::{custom_provider_code, Asset, AssetServiceTrait, InstrumentType, QuoteMode};
 use crate::errors::Result;
 use crate::quotes::QuoteServiceTrait;
@@ -198,6 +198,16 @@ fn group_of(asset: &Asset) -> Option<Group> {
     }
 }
 
+/// The same position from prices without bonus shares and dividends, where
+/// there are any.
+async fn without_bonus(asset: &Asset, since: NaiveDate, today: NaiveDate) -> Option<Position> {
+    if custom_provider_code(asset).as_deref() != Some(psx::PROVIDER_CODE) {
+        return None;
+    }
+    let days = psx::adjusted_closes(asset.instrument_symbol.as_deref()?).await?;
+    position(&days, since, today, Group::Stocks)
+}
+
 fn name_of(asset: &Asset) -> String {
     [&asset.name, &asset.display_code, &asset.instrument_symbol]
         .into_iter()
@@ -302,7 +312,15 @@ impl DipCheck<'_> {
             }
             let levels = settings.levels.get(&item.group).map_or(&[][..], |l| l);
             let last = state.alerts.iter().find(|alert| alert.asset_id == id);
-            if let Some(level) = new_level(&position, levels, last) {
+            let mut found = new_level(&position, levels, last);
+            if found.is_some() {
+                // Looks like a dip. Bonus shares lower a price too, so look again
+                // at prices without them before saying so.
+                if let Some(checked) = without_bonus(&item.asset, state.since[&id], today).await {
+                    found = new_level(&checked, levels, last);
+                }
+            }
+            if let Some(level) = found {
                 fresh.push(DipAlert {
                     id: format!("{}-{id}-{level}", now.timestamp()),
                     name: name_of(&item.asset),
