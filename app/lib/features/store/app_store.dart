@@ -734,8 +734,7 @@ class _AppStoreViewState extends State<AppStoreView> {
 
   Widget _description(String text) {
     final t = HarrborTheme.tokensOf(context);
-    final theme = Theme.of(context);
-    final body = theme.textTheme.bodyMedium!
+    final body = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: t.textSecondary, fontSize: 14, height: 1.5);
     TextStyle heading(double size) => body.copyWith(
           color: t.textTitle,
@@ -747,7 +746,7 @@ class _AppStoreViewState extends State<AppStoreView> {
       onTapLink: (_, href, __) => widget.openAddress(href ?? ''),
       // Pictures would be fetched from anywhere on the internet.
       imageBuilder: (_, __, ___) => const SizedBox.shrink(),
-      styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+      styleSheet: MarkdownStyleSheet(
         p: body,
         listBullet: body,
         em: body.copyWith(fontStyle: FontStyle.italic),
@@ -755,6 +754,10 @@ class _AppStoreViewState extends State<AppStoreView> {
         h1: heading(19),
         h2: heading(16.5),
         h3: heading(15),
+        h4: heading(14),
+        code: body.copyWith(color: t.textPrimary),
+        blockquote: body,
+        blockSpacing: 10,
         a: body.copyWith(color: t.brandLightest),
       ),
     );
