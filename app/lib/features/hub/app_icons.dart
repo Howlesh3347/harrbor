@@ -63,6 +63,7 @@ class HubItem {
 
   static const String serverPrefix = 'server:';
   static const String settingsId = '_settings';
+  static const String storeId = '_store';
 
   final String id;
   final String label;
@@ -138,6 +139,7 @@ List<HubItem> hubItems({
       inner: true,
       canHide: false,
     ),
+    make(HubItem.storeId, 'App store', Icons.storefront_outlined, inner: true),
     for (final a in apps)
       make(
         'app:${a.id}',

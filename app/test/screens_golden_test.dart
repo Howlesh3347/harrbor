@@ -103,10 +103,13 @@ void main() {
         });
       }
 
-      testWidgets('server apps', (tester) async {
+      testWidgets('app store', (tester) async {
         await _openHub(tester, size, connection: FakeServerApps().connection);
-        await _openSettingsPage(tester, 'serverApps');
-        await _expectGolden('settings_server_apps', size);
+        await _openFromDial(tester, 'half_dial__store');
+        await _expectGolden('store', size);
+        await tester.tap(find.byKey(const ValueKey('listing_photos:shop')));
+        await tester.pumpAndSettle();
+        await _expectGolden('store_app', size);
       });
 
       testWidgets('customise', (tester) async {

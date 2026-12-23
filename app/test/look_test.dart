@@ -420,15 +420,16 @@ void main() {
           apps: const [],
           look: editor.look,
         );
-    expect(items().map((i) => i.id), ['mod_system', 'mod_files', '_settings']);
+    expect(items().map((i) => i.id), ['mod_system', 'mod_files', '_settings', '_store']);
     editor.moveItem([for (final i in items()) i.id], '_settings', -1);
-    expect(items().map((i) => i.id), ['mod_system', '_settings', 'mod_files']);
+    expect(items().map((i) => i.id), ['mod_system', '_settings', 'mod_files', '_store']);
     editor.setItemStyle('mod_files', const ItemStyle(icon: 'star', color: '2F6FDE'));
-    expect(items().last.icon, iconForAppKey('star'));
-    expect(items().last.color, const Color(0xFF2F6FDE));
+    final files = items().firstWhere((i) => i.id == 'mod_files');
+    expect(files.icon, iconForAppKey('star'));
+    expect(files.color, const Color(0xFF2F6FDE));
     editor.setHidden('mod_files', true);
     editor.setHidden('_settings', true);
-    expect(items().map((i) => i.id), ['mod_system', '_settings'],
+    expect(items().map((i) => i.id), ['mod_system', '_settings', '_store'],
         reason: 'Settings can never be hidden');
   });
 }

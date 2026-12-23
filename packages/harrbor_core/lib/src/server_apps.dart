@@ -105,6 +105,9 @@ class ServerAppDetails {
         hasAddress = j['has_address'] == true,
         address = '${j['address'] ?? ''}',
         domain = '${j['domain'] ?? ''}',
+        mustProtect = j['must_protect'] == true,
+        description = '${j['description'] ?? ''}',
+        website = '${j['website'] ?? ''}',
         updateAvailable = j['update_available'] == true,
         newVersion = '${j['new_version'] ?? ''}',
         fields = [
@@ -123,6 +126,12 @@ class ServerAppDetails {
   /// Suggested first part of its address: the app's own name.
   final String address;
   final String domain;
+  /// True for an app with no sign-in of its own.
+  final bool mustProtect;
+
+  /// Markdown, as its makers wrote it.
+  final String description;
+  final String website;
   final bool updateAvailable;
   final String newVersion;
   final List<ServerAppField> fields;
@@ -304,10 +313,11 @@ class ServerAppsStore extends ChangeNotifier {
   Future<({List<ServerAppListing> apps, String cursor})> search(
     String query, {
     String cursor = '',
+    String category = '',
   }) async {
     final q = Uri.encodeQueryComponent(query);
     final c = Uri.encodeQueryComponent(cursor);
-    final json = await _call('GET', '/search?q=$q&cursor=$c');
+    final json = await _call('GET', '/search?q=$q&cursor=$c&category=$category');
     return (
       apps: [
         for (final m in (json['apps'] as List? ?? const []).whereType<Map>())

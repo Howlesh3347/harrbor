@@ -11,7 +11,6 @@ import 'mcp_control_sheet.dart';
 import 'pages/account_page.dart';
 import 'pages/advanced_page.dart';
 import 'pages/apps_page.dart';
-import 'pages/server_apps_page.dart';
 import 'pages/themes_page.dart';
 import 'pages/updates_page.dart';
 import 'pages/wallpaper_page.dart';
@@ -179,8 +178,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           beside: beside,
           onLaunchApp: widget.onLaunchApp,
         ),
-      SettingsPage.serverApps =>
-        ServerAppsPage(runtime: runtime, beside: beside),
       SettingsPage.account => AccountPage(
           runtime: runtime,
           beside: beside,
@@ -294,7 +291,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: 'Apps and account',
         children: [
           _row(SettingsPage.apps, 'Built-in modules and your own apps'),
-          _row(SettingsPage.serverApps, 'Install and manage apps on your server'),
           _row(
             SettingsPage.account,
             'Sign-in, two-factor codes, devices',

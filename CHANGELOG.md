@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-23
+
+### Added
+- **App store:** its own window, opened from the dial. Search, browse by category, and open a page for each app to install, start, stop, update or remove it. It replaces the Server apps page in Settings.
+- Harrbor's own app store for Runtipi, with Wealthfolio.
+
 ## [0.10.0] - 2026-12-23
 
 ### Added

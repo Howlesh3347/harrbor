@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/features/hub/hub_screen.dart';
-import 'package:harrbor_app/features/settings/pages/server_apps_page.dart';
+import 'package:harrbor_app/features/store/app_store.dart';
 import 'package:harrbor_app/services/app_launcher.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -32,7 +32,7 @@ void main() {
         child: HarrborToastHost(controller: runtime.notifications, child: child!),
       ),
       home: Scaffold(
-        body: ServerAppsPage(
+        body: AppStoreView(
           runtime: runtime,
           openAddress: (a) async {
             opened.add(a);
@@ -83,20 +83,21 @@ void main() {
       await open(tester, size: size);
       final listing = find.byKey(const ValueKey('listing_photos:shop'));
       await tester.scrollUntilVisible(listing, 200, scrollable: find.byType(Scrollable).first);
-      final button = find.descendant(of: listing, matching: find.text('Install'));
-      await tester.ensureVisible(button);
+      await tester.tap(listing);
       await tester.pumpAndSettle();
-      await tester.tap(button);
+      expect(find.text('By Someone, Version 2.0'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('store_install')));
       await tester.pumpAndSettle();
       expect(find.text('Opens at photos.example.com'), findsOneWidget);
+      expect(find.byKey(const ValueKey('install_protect')), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('install_address')), 'pics');
       await tester.pump();
       expect(find.text('Opens at pics.example.com'), findsOneWidget);
-      final mail = find.descendant(
+      final fields = find.descendant(
         of: find.byType(InstallFormView),
         matching: find.byType(TextField),
       );
-      await tester.enterText(mail.at(1), 'me@example.com');
+      await tester.enterText(fields.at(1), 'me@example.com');
       await tester.tap(find.widgetWithText(HarrborButton, 'Install').last);
       await tester.pump(const Duration(milliseconds: 500));
       await finish(tester);
@@ -106,27 +107,54 @@ void main() {
         'values': {'MAIL': 'me@example.com', 'DARK': true, 'SIZE': 'm'},
       });
       expect(runtime.serverApps.byUrn('photos:shop')?.url, 'https://pics.example.com');
+      expect(find.widgetWithText(HarrborButton, 'Open'), findsOneWidget,
+          reason: 'its page now opens it');
       await tester.pumpAndSettle(const Duration(seconds: 1));
     });
   }
 
+  testWidgets('categories and search ask the server', (tester) async {
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey('category_finance')));
+    await tester.pumpAndSettle();
+    expect(server.calls.last, 'GET /search?q=&cursor=&category=finance');
+    expect(find.text('ON YOUR SERVER'), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('server_app_search')), 'two words');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(server.calls.last, 'GET /search?q=two+words&cursor=&category=finance');
+  });
+
   testWidgets('an app that needs a newer Runtipi cannot be installed', (tester) async {
     await open(tester);
-    final button = tester.widget<HarrborButton>(find.descendant(
-      of: find.byKey(const ValueKey('listing_old:shop')),
-      matching: find.byType(HarrborButton),
+    await tester.tap(find.byKey(const ValueKey('listing_old:shop')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<HarrborButton>(find.byKey(const ValueKey('store_install'))).onPressed, isNull);
+    expect(find.text('This app needs a newer Runtipi.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page_back')));
+    await tester.pumpAndSettle();
+    expect(find.text('App store'), findsOneWidget);
+  });
+
+  testWidgets('no sign-in switch for an app without a sign-in of its own', (tester) async {
+    await open(tester);
+    final form = InstallForm(await runtime.serverApps.details('notes:shop'));
+    await tester.pumpWidget(MaterialApp(
+      theme: HarrborTheme.dark(HarrborThemeTokens.darkDefaults),
+      home: Scaffold(body: InstallFormView(form: form)),
     ));
-    expect(button.onPressed, isNull);
+    expect(find.byKey(const ValueKey('install_address')), findsOneWidget);
+    expect(find.byKey(const ValueKey('install_protect')), findsNothing);
   });
 
   testWidgets('removing asks first', (tester) async {
     await open(tester);
+    await tester.tap(find.byKey(const ValueKey('installed_notes:shop')));
+    await tester.pumpAndSettle();
     Future<void> remove(String answer) async {
-      await tester.tap(find.byTooltip('More for Notes'));
+      await tester.tap(find.widgetWithText(HarrborButton, 'Remove').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(HarrborButton, answer));
+      await tester.tap(find.widgetWithText(HarrborButton, answer).last);
       await tester.pump(const Duration(milliseconds: 500));
     }
 

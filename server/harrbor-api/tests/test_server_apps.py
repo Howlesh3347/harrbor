@@ -109,7 +109,10 @@ class ServerAppsTests(unittest.TestCase):
             self.assertEqual(self.api.get("/api/v1/apps").json()["apps"],
                              [{"urn": "notes:shop", "name": "Notes", "status": "running", "url": "https://notes.example.com"}])
         self.assertTrue(self.api.get("/api/v1/apps/search", params={"q": "no"}).json()["apps"][0]["compatible"])
-        self.assertEqual(self.fake.calls[-1], ("search_apps", {"pageSize": 30, "query": "no"}))
+        self.assertEqual(self.fake.calls[-1], ("search_apps", {"pageSize": 36, "query": "no"}))
+        self.api.get("/api/v1/apps/search", params={"category": "finance"})
+        self.assertEqual(self.fake.calls[-1], ("search_apps", {"pageSize": 36, "category": "finance"}))
+        self.assertEqual(self.api.get("/api/v1/apps/search", params={"category": "../x"}).status_code, 400)
         d = self.api.get("/api/v1/apps/notes:shop").json()
         self.assertEqual([f["id"] for f in d["fields"]], ["NOTES_EMAIL", "NOTES_LIMIT"])
         self.assertEqual((d["address"], d["update_available"], d["new_version"]), ("notes", True, "2.1"))

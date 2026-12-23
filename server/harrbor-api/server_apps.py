@@ -245,12 +245,16 @@ def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
         }
 
     @router.get("/search")
-    def search(q: str = "", cursor: str = "") -> dict[str, Any]:
-        args: dict[str, Any] = {"pageSize": 30}
+    def search(q: str = "", cursor: str = "", category: str = "") -> dict[str, Any]:
+        args: dict[str, Any] = {"pageSize": 36}
         if q.strip():
             args["query"] = q.strip()[:80]
         if cursor:
             args["cursor"] = cursor
+        if category:
+            if not re.fullmatch(r"[a-z]{2,20}", category):
+                raise _fail(400, "invalid", "Unknown category.")
+            args["category"] = category
         found = client.call("search_apps", args)
         return {
             "apps": [

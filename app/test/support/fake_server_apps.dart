@@ -75,7 +75,16 @@ class FakeServerApps {
     }
     return {
       'urn': path.substring(1),
-      'name': 'Photos',
+      'name': switch (path) {
+        '/notes:shop' => 'Notes',
+        '/old:shop' => 'Old',
+        _ => 'Photos',
+      },
+      'compatible': path != '/old:shop',
+      'must_protect': path == '/notes:shop',
+      'description': '# About\n\nKeeps things on *your* server.\n\n![x](https://example.com/x.png)',
+      'author': 'Someone',
+      'version': '2.0',
       'summary': 'Your pictures, on your own server',
       'has_address': true,
       'address': 'photos',

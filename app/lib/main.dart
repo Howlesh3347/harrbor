@@ -15,6 +15,7 @@ import 'features/look/look_editor.dart';
 import 'features/look/look_panel.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/store/app_store.dart';
 import 'services/app_icon.dart';
 import 'services/app_launcher.dart';
 import 'services/platform_updater.dart';
@@ -101,7 +102,7 @@ class HarrborApp extends StatelessWidget {
   }
 }
 
-enum _OverlayMode { none, settings, module, customise, signIn }
+enum _OverlayMode { none, settings, store, module, customise, signIn }
 
 class HarrborShell extends StatefulWidget {
   const HarrborShell({
@@ -420,16 +421,22 @@ class _HarrborShellState extends State<HarrborShell>
     );
   }
 
+  void _openStore() => setState(() {
+        _overlay = _OverlayMode.store;
+        _dialOpen = false;
+        _editing = null;
+      });
+
   Future<void> _openServerApp(ServerApp app) async {
     setState(() => _dialOpen = false);
     final notifications = widget.runtime.notifications;
     if (!app.isRunning) {
       notifications.show(
         title: '${app.name} is not running',
-        message: 'Start it in Server apps.',
+        message: 'Start it in the app store.',
         icon: Icons.dns_outlined,
         actionLabel: 'Open',
-        onAction: () => _openSettings(SettingsPage.serverApps),
+        onAction: _openStore,
       );
       return;
     }
@@ -473,6 +480,8 @@ class _HarrborShellState extends State<HarrborShell>
   void _openItem(String id) {
     if (id == HubItem.settingsId) {
       _openSettings();
+    } else if (id == HubItem.storeId) {
+      _openStore();
     } else if (id.startsWith('app:')) {
       for (final app in widget.runtime.installedApps.apps) {
         if ('app:${app.id}' == id) unawaited(_openCustomApp(app));
@@ -743,6 +752,13 @@ class _HarrborShellState extends State<HarrborShell>
                 onOpenEditor: _openCustomise,
                 onOpenSignIn: _openSignIn,
               ),
+            ),
+          if (_overlay == _OverlayMode.store)
+            HarrborWindow(
+              key: const ValueKey('window_store'),
+              onClose: _returnToHub,
+              backdrop: backdrop,
+              child: AppStoreView(runtime: runtime),
             ),
           if (_overlay == _OverlayMode.customise)
             CustomiseScreen(
