@@ -1,0 +1,24 @@
+# Runtipi: the server app engine
+
+Installs and runs ready-made server apps for Harrbor. It lives in
+`/opt/harrbor/runtipi` on harrbor-oci and only answers on that server.
+
+## Set up on a new server
+
+1. Create `/opt/harrbor/runtipi` and copy this folder into it.
+2. Download `runtipi-cli-linux-aarch64.tar.gz` from Runtipi's GitHub release,
+   check its SHA-256 against the release page, and unpack it as `runtipi-cli`.
+3. Put the official `docker-compose-linux-aarch64` (checked the same way) at
+   `.docker/cli-plugins/docker-compose`.
+4. `chmod +x runtipi-cli tipi .docker/cli-plugins/docker-compose && chmod 750 .`
+5. `./tipi start --env-file ./harrbor.env`
+
+Always use `./tipi`, never `./runtipi-cli` directly.
+
+## Rules
+
+- Ports stay on `127.0.0.1` (`user-config/tipi-compose.yml`). `tests/test_runtipi_setup.py`
+  checks this.
+- Create the owner account before giving it a public address: whoever registers
+  first owns it.
+- The nightly backup holds its database dump, settings and app data.

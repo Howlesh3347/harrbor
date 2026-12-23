@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Runs Runtipi's own command with the official Docker Compose kept in this
+# folder. Ubuntu's build of Compose has a version number Runtipi cannot read.
+cd /opt/harrbor/runtipi
+exec sudo DOCKER_CONFIG=/opt/harrbor/runtipi/.docker ./runtipi-cli "$@"

@@ -1,0 +1,16 @@
+# Harrbor's changes to Runtipi's own services.
+services:
+  runtipi-reverse-proxy:
+    # Only reachable from this server. Cloudflare's tunnel and Harrbor's API
+    # connect from here; nothing is open to the internet.
+    ports: !override
+      - 127.0.0.1:8180:80
+      - 127.0.0.1:8543:443
+    mem_limit: 256m
+  # Limits, so apps cannot crowd out the team's Nextcloud.
+  runtipi-db:
+    mem_limit: 512m
+  runtipi-queue:
+    mem_limit: 512m
+  runtipi:
+    mem_limit: 1g
