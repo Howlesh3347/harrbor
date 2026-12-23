@@ -20,6 +20,7 @@ class HarrborHalfDialItem {
     this.iconBgColor,
     this.isExternal = false,
     this.isSupportedHere = true,
+    this.image,
   });
 
   final String id;
@@ -30,6 +31,9 @@ class HarrborHalfDialItem {
   final Color? iconBgColor;
   final bool isExternal;
   final bool isSupportedHere;
+
+  /// The app's own logo, shown instead of [icon].
+  final ImageProvider? image;
 }
 
 /// Size, spacing and glass of the dock button and its dial.
@@ -471,6 +475,7 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                   round: widget.style.round,
                   highlighted: hovered,
                   supported: item.isSupportedHere,
+                  image: item.image,
                 ),
               ),
               if (widget.style.nameUnderIcons)
@@ -575,6 +580,7 @@ class HarrborAppIcon extends StatelessWidget {
     this.round = true,
     this.highlighted = false,
     this.supported = true,
+    this.image,
   });
 
   final IconData icon;
@@ -588,6 +594,10 @@ class HarrborAppIcon extends StatelessWidget {
   /// False for an app that only runs on the other device.
   final bool supported;
 
+  /// The app's own logo. It fills the shape; [icon] stands in until it is
+  /// loaded, or when it cannot be.
+  final ImageProvider? image;
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
@@ -599,9 +609,11 @@ class HarrborAppIcon extends StatelessWidget {
       color: highlighted ? t.brandLightest : t.borderStrong,
       width: highlighted ? 1.8 : 0.9,
     );
+    final logo = image;
     return Container(
       width: size,
       height: size,
+      clipBehavior: logo == null ? Clip.none : Clip.antiAlias,
       decoration: ShapeDecoration(
         color: own ?? t.appIconFill,
         shape: round
@@ -620,6 +632,20 @@ class HarrborAppIcon extends StatelessWidget {
               color: supported ? symbol : symbol.withAlpha(136),
             ),
           ),
+          if (logo != null)
+            Positioned.fill(
+              child: Image(
+                image: ResizeImage.resizeIfNeeded(
+                  (size * MediaQuery.devicePixelRatioOf(context) * 1.15).ceil(),
+                  null,
+                  logo,
+                ),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
           if (!supported)
             Positioned(
               right: size * 0.05,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -23,6 +24,7 @@ class HarrborRuntime {
     required this.connection,
     required this.updater,
     required this.installedApps,
+    required this.serverApps,
     required this.wallpapers,
     required this.notifications,
     required this.defaultDeviceKind,
@@ -44,6 +46,7 @@ class HarrborRuntime {
   final HarrborConnectionController connection;
   final HarrborUpdateController updater;
   final InstalledAppsStore installedApps;
+  final ServerAppsStore serverApps;
   final WallpaperManager wallpapers;
   final HarrborNotificationController notifications;
   final DeviceKind defaultDeviceKind;
@@ -54,6 +57,14 @@ class HarrborRuntime {
   Timer? _syncTimer;
   bool _isPullingSettings = false;
   bool _initialLoadDone = false;
+
+  /// Logo of a server app, from the server.
+  ImageProvider serverLogo(ServerApp app) => serverLogoFor(app.urn);
+
+  ImageProvider serverLogoFor(String urn) => NetworkImage(
+        '${serverApps.logoUri(urn)}',
+        headers: connection.authHeaders,
+      );
 
   SettingsPersistence? get _activePersistence => _resolvedPersistence ?? persistence;
 
@@ -148,6 +159,7 @@ class HarrborRuntime {
     _initialLoadDone = true;
     // After settings are up to date, so an old schedule is not applied.
     themeClock.start();
+    if (connection.isConnected) unawaited(serverApps.refresh());
   }
 
   void dispose() {
@@ -160,6 +172,7 @@ class HarrborRuntime {
     themeClock.dispose();
     wallpapers.dispose();
     installedApps.dispose();
+    serverApps.dispose();
     notifications.dispose();
     updater.dispose();
     connection.dispose();
@@ -229,13 +242,16 @@ HarrborRuntime bootstrapHarrbor({
   SessionPersistence? sessionPersistence,
   HarrborUpdateController? updater,
   DriveRepository offlineFiles = const SignedOutDriveRepository(),
+  HarrborConnectionController? connection,
 }) {
   final kind = deviceKind ?? detectDeviceKind();
   final settings = SettingsStore();
   final registry = ModuleRegistry(settings: settings);
   const storage = SystemFallbackStorageProvider();
-  final connection = HarrborConnectionController();
+  connection ??= HarrborConnectionController();
   final installedApps = InstalledAppsStore(settings: settings);
+  final serverApps =
+      ServerAppsStore(settings: settings, connection: connection);
   final wallpapers = WallpaperManager(
     settings: settings,
     connection: connection,
@@ -266,6 +282,7 @@ HarrborRuntime bootstrapHarrbor({
     connection: connection,
     updater: appUpdater,
     installedApps: installedApps,
+    serverApps: serverApps,
     wallpapers: wallpapers,
     notifications: notifications,
     defaultDeviceKind: kind,

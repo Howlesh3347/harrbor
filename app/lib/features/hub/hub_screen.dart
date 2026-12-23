@@ -378,6 +378,7 @@ class HubScreen extends StatelessWidget {
                           color: item.color,
                           round: look.roundIcons,
                           supported: item.isSupportedHere,
+                          image: item.image,
                         ),
                         if (look.iconNames) ...[
                           const SizedBox(height: 8),

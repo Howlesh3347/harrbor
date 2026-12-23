@@ -178,6 +178,23 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "openWeb" -> {
+                    val uri = Uri.parse(call.argument<String>("url") ?: "")
+                    if (uri.scheme != "https") {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW, uri)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                        result.success(true)
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
+
                 "canLaunchApp" -> {
                     val pkg = call.argument<String>("package")?.trim()
                     if (pkg.isNullOrEmpty()) {

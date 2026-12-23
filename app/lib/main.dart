@@ -232,7 +232,10 @@ class _HarrborShellState extends State<HarrborShell>
       final client = widget.runtime.connection.client;
       if (client != null) {
         unawaited(
-          widget.runtime.pullSettingsQuietly(client).catchError((_) {}),
+          widget.runtime
+              .pullSettingsQuietly(client)
+              .then((_) => widget.runtime.serverApps.refresh())
+              .catchError((_) {}),
         );
       }
       _checkForUpdatesIfDue();
@@ -417,6 +420,28 @@ class _HarrborShellState extends State<HarrborShell>
     );
   }
 
+  Future<void> _openServerApp(ServerApp app) async {
+    setState(() => _dialOpen = false);
+    final notifications = widget.runtime.notifications;
+    if (!app.isRunning) {
+      notifications.show(
+        title: '${app.name} is not running',
+        message: 'Start it in Server apps.',
+        icon: Icons.dns_outlined,
+        actionLabel: 'Open',
+        onAction: () => _openSettings(SettingsPage.serverApps),
+      );
+      return;
+    }
+    if (!await openWebAddress(app.url)) {
+      notifications.show(
+        title: app.name,
+        message: 'Could not open ${app.url}',
+        icon: Icons.info_outline,
+      );
+    }
+  }
+
   /// Closes whatever is on top: submenu, window, panel, dial. False when only
   /// the home screen is left.
   bool _handleBack() {
@@ -452,6 +477,10 @@ class _HarrborShellState extends State<HarrborShell>
       for (final app in widget.runtime.installedApps.apps) {
         if ('app:${app.id}' == id) unawaited(_openCustomApp(app));
       }
+    } else if (id.startsWith(HubItem.serverPrefix)) {
+      final app = widget.runtime.serverApps
+          .byUrn(id.substring(HubItem.serverPrefix.length));
+      if (app != null) unawaited(_openServerApp(app));
     } else {
       _openModule(id);
     }
@@ -608,6 +637,7 @@ class _HarrborShellState extends State<HarrborShell>
                 runtime.settings,
                 runtime.updater,
                 runtime.installedApps,
+                runtime.serverApps,
                 runtime.wallpapers,
                 runtime.connection,
               ]),
@@ -626,6 +656,8 @@ class _HarrborShellState extends State<HarrborShell>
     final items = hubItems(
       modules: registry.enabledModulesFor(_device),
       apps: runtime.installedApps.apps,
+      serverApps: runtime.serverApps.apps,
+      serverLogo: runtime.serverLogo,
       look: look,
     );
     final active = _activeModuleId == null ? null : registry.byId(_activeModuleId!);

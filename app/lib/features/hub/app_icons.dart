@@ -58,8 +58,10 @@ class HubItem {
     this.isInner = false,
     this.isSupportedHere = true,
     this.canHide = true,
+    this.image,
   });
 
+  static const String serverPrefix = 'server:';
   static const String settingsId = '_settings';
 
   final String id;
@@ -72,6 +74,9 @@ class HubItem {
   final bool isSupportedHere;
   final bool canHide;
 
+  /// The logo of a server app.
+  final ImageProvider? image;
+
   HarrborHalfDialItem toDialItem() => HarrborHalfDialItem(
         id: id,
         label: label,
@@ -79,6 +84,7 @@ class HubItem {
         icon: icon,
         iconBgColor: color,
         isSupportedHere: isSupportedHere,
+        image: image,
       );
 }
 
@@ -88,6 +94,8 @@ List<HubItem> hubItems({
   required Iterable<HarrborModule> modules,
   required Iterable<InstalledAppEntry> apps,
   required HomeLook look,
+  Iterable<ServerApp> serverApps = const [],
+  ImageProvider Function(ServerApp app)? serverLogo,
   bool includeHidden = false,
 }) {
   final styles = look.itemStyles;
@@ -99,6 +107,7 @@ List<HubItem> hubItems({
     bool inner = false,
     bool supported = true,
     bool canHide = true,
+    ImageProvider? image,
   }) {
     final style = styles[id] ?? const ItemStyle();
     return HubItem(
@@ -109,6 +118,8 @@ List<HubItem> hubItems({
       isInner: inner,
       isSupportedHere: supported,
       canHide: canHide,
+      // Picking another icon in the editor replaces the logo.
+      image: style.icon == null ? image : null,
     );
   }
 
@@ -134,6 +145,14 @@ List<HubItem> hubItems({
         iconForAppKey(a.iconKey),
         supported: a.isSupportedOn(look.device),
       ),
+    for (final a in serverApps)
+      if (a.url.isNotEmpty)
+        make(
+          '${HubItem.serverPrefix}${a.urn}',
+          a.name,
+          Icons.apps_rounded,
+          image: serverLogo?.call(a),
+        ),
   ];
   return look
       .arrange(all, id: (i) => i.id, name: (i) => i.label)

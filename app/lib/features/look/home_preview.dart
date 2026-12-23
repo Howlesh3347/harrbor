@@ -53,6 +53,8 @@ class HomePreview extends StatelessWidget {
       hubItems(
         modules: runtime.registry.enabledModulesFor(editor.device),
         apps: runtime.installedApps.apps,
+        serverApps: runtime.serverApps.apps,
+        serverLogo: runtime.serverLogo,
         look: editor.look,
         includeHidden: includeHidden,
       );

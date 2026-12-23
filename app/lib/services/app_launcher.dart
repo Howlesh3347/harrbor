@@ -108,6 +108,21 @@ Future<AppLaunchOutcome> launchInstalledApp(
   }
 }
 
+/// Opens a secure web address in the browser. Anything else is refused: the
+/// address comes from the server.
+Future<bool> openWebAddress(String address) async {
+  final uri = Uri.tryParse(address);
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
+  if (Platform.isWindows) return openWithWindowsShell('$uri');
+  if (!Platform.isAndroid) return true;
+  try {
+    return await _nativeChannel.invokeMethod<bool>('openWeb', {'url': '$uri'}) ??
+        false;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Opens Android's own installer for an APK picked on this phone.
 Future<AppLaunchOutcome> installLocalApk(String apkPath) async {
   if (!Platform.isAndroid) {

@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-23
+
+### Added
+- **Server apps:** install, open, start, stop, update and remove the apps on your server from Settings. They appear on the home screen with their own logos, and each one opens at its own name, such as `wealthfolio.harrbor.com`.
+- New apps ask for the Runtipi sign-in first, so nobody else can reach them. No ports are opened on the server.
+
 ## [0.9.2] - 2026-12-23
 
 ### Fixed

@@ -202,6 +202,19 @@ class HarrborApiClient {
     }
   }
 
+  /// Calls the server apps part of the API. Sent once and given time: starting
+  /// an install twice would be worse than reporting a slow answer.
+  Future<Map<String, dynamic>> serverApps(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) =>
+      HarrborApiClient(
+        config: config,
+        timeout: Duration(seconds: method == 'GET' ? 20 : 60),
+        maxAttempts: method == 'GET' ? 2 : 1,
+      )._requestJson(method, '/api/v1/apps$path', body: body);
+
   /// Pulls the synced preference snapshot into [store].
   Future<void> pullSettingsInto(SettingsStore store) async {
     final json = await _requestJson('GET', '/api/v1/settings');

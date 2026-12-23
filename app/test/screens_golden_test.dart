@@ -15,10 +15,13 @@ import 'package:harrbor_design/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mod_files/mod_files.dart';
 
+import 'support/fake_server_apps.dart';
+
 Future<HarrborRuntime> _openHub(
   WidgetTester tester,
-  HarrborGoldenSize size,
-) async {
+  HarrborGoldenSize size, {
+  HarrborConnectionController? connection,
+}) async {
   tester.view.physicalSize = size.size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -29,6 +32,7 @@ Future<HarrborRuntime> _openHub(
         : DeviceKind.android,
     // Sample files so the screenshots show a populated list.
     offlineFiles: const SampleDriveRepository(),
+    connection: connection,
   );
   addTearDown(runtime.dispose);
 
@@ -98,6 +102,12 @@ void main() {
           await _expectGolden('settings_$page', size);
         });
       }
+
+      testWidgets('server apps', (tester) async {
+        await _openHub(tester, size, connection: FakeServerApps().connection);
+        await _openSettingsPage(tester, 'serverApps');
+        await _expectGolden('settings_server_apps', size);
+      });
 
       testWidgets('customise', (tester) async {
         await _openHub(tester, size);

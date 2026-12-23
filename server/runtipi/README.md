@@ -23,6 +23,15 @@ way, such as `wealthfolio.harrbor.com`.
 
 Always use `./tipi`, never `./runtipi-cli` directly.
 
+## How Harrbor uses it
+
+`server/harrbor-api/server_apps.py` calls Runtipi's agent interface at
+`http://runtipi:3000/api/mcp` over the private Docker network. The owner makes
+the access key in Runtipi (Settings > Security > Agent access) and pastes it in
+Harrbor, which keeps it in `data/runtipi_key`. Keys last up to 365 days.
+
+Apps are installed without open ports, at `<name>.harrbor.com`.
+
 ## Rules
 
 - Ports stay on `127.0.0.1` (`user-config/tipi-compose.yml`). `tests/test_runtipi_setup.py`

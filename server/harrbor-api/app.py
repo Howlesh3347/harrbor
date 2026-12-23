@@ -1918,6 +1918,23 @@ files_router, files_index = create_files_router(
 )
 app.include_router(files_router)
 
+
+# --- Server apps: Runtipi ---
+
+from server_apps import ServerAppsConfig, create_server_apps_router  # noqa: E402
+
+app.include_router(
+    create_server_apps_router(
+        ServerAppsConfig(
+            require_auth=require_auth,
+            log_event=_log_event,
+            data_dir=DB_FILE.parent,
+            base_url=os.environ.get("HARRBOR_RUNTIPI_URL", "http://runtipi:3000"),
+            domain=os.environ.get("HARRBOR_APPS_DOMAIN", "harrbor.com"),
+        )
+    )
+)
+
 # --- Scoped Remote Access (harrbor-mcp) Control Bridge ---
 
 
