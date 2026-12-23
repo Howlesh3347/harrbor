@@ -3,6 +3,95 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-23
+
+The first regular version since 0.8.0. It includes everything listed under 0.9.0 and its test builds.
+
+### Added
+- Harrbor adds itself to the Start menu, so Windows search finds it.
+
+### Changed
+- **Opening animation:** the background is drawn far more cheaply, and signing in, syncing and loading pictures wait until it is over.
+- **Settings:** anything you can change by holding or right-clicking it on the home screen is gone from Settings. Style, app order, hidden parts and the opening animation moved into the home screen editor.
+- **Updates:** there is one kind of version. The Test builds switch is gone.
+
+### Fixed
+- Everything an update downloads or unpacks is removed once it is installed. An update that did not finish keeps its one download for the next try.
+
+## [0.9.1-beta.3] - 2026-12-22
+
+### Changed
+- **Home screen page:** only what the home screen itself cannot do is left: style, app order, hidden parts, the opening animation and the editor for the other device. Everything else is changed by holding a part, or right-clicking it on desktop.
+- **Install APK** opens the phone's file picker.
+
+## [0.9.1-beta.2] - 2026-12-22
+
+### Added
+- **Wallpaper collections:** make a collection, name it, and tick the pictures that belong to it. The fixed Yours and Umbrel groups are gone; the one in use becomes your first collection.
+- **Home screen page:** a live preview stays on top. Tap or hold a part of it and its sliders appear right below.
+
+### Fixed
+- Windows updates stopped after the download with a long technical error. They now install and reopen Harrbor.
+- An update that did not finish keeps its download, and the next try uses it after checking it.
+- Update details sit in a small log window instead of stretching the page.
+- On the phone, touching a slider while scrolling past no longer changes it. This had moved the dock button.
+
+## [0.9.1-beta.1] - 2026-12-22
+
+First test build offered by the built-in updater. Same features as 0.9.0 below.
+
+### Changed
+- Edit panels are solid, so the thing being changed no longer shows through them.
+- Wallpaper names leave out the file numbering and codes.
+
+## [0.9.0] - 2026-12-22
+
+### Added
+- **Change anything where it is:** right-click, or press and hold, the logo, greeting, dock button, an app or the wallpaper to open its panel. The full editor shows the real home screen for the desktop or the phone, with Undo and Redo.
+- **Wallpaper page:** gallery, upload, delete, rotation every 1 to 10,080 minutes, dim and blur, and Adjust to choose the visible part for the desktop and the phone.
+- **Themes:** save, rename and update your own, four ready-made ones, and a day and night theme with times.
+- Transparency for windows, menus, dock button and dial; blur for windows and dock button; Lighter effects for the phone or everywhere.
+- Dial rings, apps per ring, spacing, position, names and vibration. A symbol and colour for each app, round or square icons, and your own order.
+- The app icon follows the logo chosen in Settings.
+- **Updates from inside the app:** choose how often Harrbor checks (off, hourly, 6 hours, daily, weekly) or press Check now. Downloads are verified against the published checksum. Test builds can be switched on.
+- **Files is a full file manager:** built-in viewers for images, video, audio, PDF, Word/Excel/PowerPoint (converted by Gotenberg), text, Markdown, CSV and archives; thumbnails; upload with resume and drag-and-drop; rename, move, copy; search across all files; Trash with 30-day restore and Undo.
+- Files API in `harrbor-api` (`files_api.py`) with every write to the Work root refused.
+- Shared controls (`HarrborButton`, `HarrborSegmented`, `HarrborSelect`, `HarrborField`, dialogs, toasts) used across the app, with golden screenshot tests at phone, tablet and desktop sizes.
+- CI runs server tests, Windows and Android builds on every working branch.
+
+### Changed
+- **One window for everything:** Settings, Live Usage, Files, Backups and Remote access share the same card, rising from the bottom.
+- Opening a window, dialog or the dial no longer darkens the wallpaper.
+- Logs share one black panel. It only scrolls after a click and shows an accent border while active.
+- Storage is drawn as a ring and CPU load as a trend line.
+- Signed out, Files says "Sign in to see your files" instead of listing sample files.
+- **Settings is a short list of pages** that open inside the window. Search finds a setting on any page.
+- Server meters refresh every 3 seconds, and CPU shows what is happening now instead of a one-minute average.
+- Undo messages stay up for 10 seconds.
+
+### Removed
+- The Portfolio module and its server endpoints.
+
+### Fixed
+- The back button closes the submenu, window or dial instead of the app.
+- Wallpapers no longer swap while they download, and are shown in original quality.
+- The opening animation waits for the first frame and the wallpaper, and plays when the system has animations turned off.
+- Text in Settings no longer breaks into one letter per line beside wide controls.
+- Smoother scrolling: the mouse wheel glides, long pages build as you scroll, blur is made once, and Android runs at the screen's full refresh rate.
+- **Windows updates** no longer open a stream of console windows and hang. The new version replaces the old one by itself and puts it back if anything goes wrong.
+- Settings showed "—" for server memory, disk and CPU while online.
+- Opening a file or program no longer flashes a console window.
+- Test APKs are signed with the release key, so they can update an installed Harrbor.
+- Android uses the Harrbor launcher icon at full size.
+- The greeting in the Settings and Customise previews follows the time of day.
+- The home greeting no longer shows through open windows.
+- Messages such as "Saved to Downloads" and errors show above file viewers and dialogs instead of behind them.
+
+## [0.8.0] - 2026-12-21
+
+### Added
+- Remote access: `harrbor-mcp` server and the in-app panel to turn it on or off, create and revoke tokens, and view activity.
+
 ## [0.7.0] - 2026-12-20
 
 ### Security & Data Safety

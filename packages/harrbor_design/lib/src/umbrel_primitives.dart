@@ -1,16 +1,16 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'surfaces.dart';
 import 'tokens.dart';
 
 /// Selectable geometric brand marks mirroring Studio's opening-animation marks.
 class HarrborBrandMark extends StatelessWidget {
   const HarrborBrandMark({
     super.key,
-    this.markId = 'umbrella',
+    this.markId = 'night',
     this.size = 48,
     this.color = Colors.white,
     this.progress = 1.0,
@@ -30,8 +30,33 @@ class HarrborBrandMark extends StatelessWidget {
     ('compass', 'Compass'),
     ('wave', 'Wave'),
     ('sail', 'Sail'),
-    ('monogram', 'Gold H'),
+    ('monogram', 'Monogram H'),
   ];
+
+  /// Paints the app icon for a logo: the mark on the Harrbor gradient. The
+  /// Android and .exe icons come from tools/make_icons.py and look the same.
+  static void paintAppIcon(Canvas canvas, Size size, String markId) {
+    final s = size.width;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(s * 0.22)),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF17304F), Color(0xFF117C84)],
+        ).createShader(Offset.zero & size),
+    );
+    canvas
+      ..save()
+      ..translate(0, s * 0.22);
+    _BrandMarkPainter(
+      markId: markId,
+      color: Colors.white,
+      progress: 1,
+      strokeWidth: s * 0.062,
+    ).paint(canvas, Size(s, s * 0.56));
+    canvas.restore();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,15 +79,17 @@ class _BrandMarkPainter extends CustomPainter {
     required this.markId,
     required this.color,
     required this.progress,
+    this.strokeWidth,
   });
 
   final String markId;
   final Color color;
   final double progress;
+  final double? strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final strokeW = (size.height * 0.11).clamp(2.5, 6.0);
+    final strokeW = strokeWidth ?? math.max(1.6, size.height * 0.11);
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -194,72 +221,7 @@ class _BrandMarkPainter extends CustomPainter {
   }
 }
 
-/// Umbrel's signature "edge material" card (white 3% fill, 0.5px border,
-/// inner 1px top highlight and inner 1px bottom shade, 24px corners).
-class HarrborEdgeCard extends StatelessWidget {
-  const HarrborEdgeCard({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(16),
-    this.borderRadius,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final double? borderRadius;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-    final radius = BorderRadius.circular(borderRadius ?? t.radiusWindow);
-    return Container(
-      decoration: BoxDecoration(
-        color: t.edgeFill,
-        borderRadius: radius,
-        border: Border.all(color: const Color(0x0AFFFFFF), width: 0.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1A000000),
-            blurRadius: 8,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Stack(
-          children: [
-            Padding(padding: padding, child: child),
-            const Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: ColoredBox(
-                  color: Color(0x14FFFFFF),
-                  child: SizedBox(height: 1),
-                ),
-              ),
-            ),
-            const Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: ColoredBox(
-                  color: Color(0x1F000000),
-                  child: SizedBox(height: 1),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Grouped Settings list container (white 4% fill, 24px radius).
+/// A [HarrborCard] holding a list of rows with thin dividers between them.
 class HarrborGroupedCard extends StatelessWidget {
   const HarrborGroupedCard({
     super.key,
@@ -271,25 +233,17 @@ class HarrborGroupedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final radius = BorderRadius.circular(t.radiusWindow);
-    return Container(
-      decoration: BoxDecoration(
-        color: t.groupFill,
-        borderRadius: radius,
-        border: Border.all(color: const Color(0x0DFFFFFF), width: 0.5),
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < children.length; i++) ...[
-              if (i > 0)
-                Divider(height: 0.5, thickness: 0.5, color: t.borderSubtle),
-              children[i],
-            ],
+    return HarrborCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Divider(height: 0.5, thickness: 0.5, color: t.borderSubtle),
+            children[i],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -324,267 +278,6 @@ class HarrborIconTile extends StatelessWidget {
         icon,
         size: 15,
         color: highlighted ? t.brandLightest : Colors.white,
-      ),
-    );
-  }
-}
-
-/// Full-height bottom-anchored Umbrel sheet (Settings, Files).
-class HarrborSheetScaffold extends StatelessWidget {
-  const HarrborSheetScaffold({
-    super.key,
-    required this.child,
-    required this.onClose,
-    this.blurBackground = false,
-  });
-
-  final Widget child;
-  final VoidCallback onClose;
-  final bool blurBackground;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-    final mq = MediaQuery.of(context);
-    final isDesktop = mq.size.width >= HarrborTheme.desktopBreakpoint;
-    final topGap = isDesktop ? 48.0 : (mq.size.height * 0.025).clamp(14.0, 28.0);
-    final topRadius = isDesktop ? t.radiusSheet : t.radiusWindow;
-
-    Widget sheet = Container(
-      constraints: BoxConstraints(
-        maxWidth: isDesktop ? 1320 : double.infinity,
-      ),
-      decoration: BoxDecoration(
-        color: blurBackground ? const Color(0xAD090A0D) : const Color(0xDF090A0D),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius)),
-        border: Border.all(color: const Color(0x18FFFFFF), width: 0.8),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xCC000000),
-            blurRadius: 64,
-            offset: Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius)),
-        child: Stack(
-          children: [
-            if (blurBackground)
-              Positioned.fill(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            child,
-            Positioned(
-              top: isDesktop ? 18 : 12,
-              right: isDesktop ? 18 : 12,
-              child: _RoundCloseButton(
-                onTap: onClose,
-                tooltip: 'Close',
-                size: 32,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onClose,
-            child: ColoredBox(color: t.scrim),
-          ),
-        ),
-        Positioned.fill(
-          top: topGap,
-          left: isDesktop ? 32 : 0,
-          right: isDesktop ? 32 : 0,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.0, end: 1.0),
-              duration: t.motionNormal,
-              curve: const Cubic(0.23, 1, 0.32, 1),
-              builder: (context, v, content) {
-                return Opacity(
-                  opacity: (v / 0.45).clamp(0.0, 1.0),
-                  child: Transform.translate(
-                    offset: Offset(0, (1 - v) * 28),
-                    child: Transform.scale(
-                      scale: 0.94 + (0.06 * v),
-                      alignment: Alignment.bottomCenter,
-                      child: content,
-                    ),
-                  ),
-                );
-              },
-              child: sheet,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Centered wide modal window (System / Live Usage) with floating 44px round close button.
-class HarrborModalWindow extends StatelessWidget {
-  const HarrborModalWindow({
-    super.key,
-    required this.child,
-    required this.onClose,
-    this.maxWidth = 960,
-    this.maxHeight = 800,
-    this.blurBackground = false,
-  });
-
-  final Widget child;
-  final VoidCallback onClose;
-  final double maxWidth;
-  final double maxHeight;
-  final bool blurBackground;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-    final mq = MediaQuery.of(context);
-    final isDesktop = mq.size.width >= HarrborTheme.desktopBreakpoint;
-    final radius = BorderRadius.circular(isDesktop ? t.radiusSheet : t.radiusWindow);
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onClose,
-            child: ColoredBox(color: t.scrim),
-          ),
-        ),
-        SafeArea(
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                isDesktop ? 24 : 14,
-                isDesktop ? 20 : 12,
-                isDesktop ? 24 : 14,
-                isDesktop ? 28 : 20,
-              ),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0.0, end: 1.0),
-                duration: t.motionNormal,
-                curve: const Cubic(0.23, 1, 0.32, 1),
-                builder: (context, v, content) => Opacity(
-                  opacity: (v / 0.45).clamp(0.0, 1.0),
-                  child: Transform.translate(
-                    offset: Offset(0, (1 - v) * 28),
-                    child: Transform.scale(
-                      scale: 0.94 + (0.06 * v),
-                      child: content,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Container(
-                        constraints: BoxConstraints(
-                          maxWidth: maxWidth,
-                          maxHeight: math.min(maxHeight, mq.size.height - 120),
-                        ),
-                        decoration: BoxDecoration(
-                          color: blurBackground
-                              ? const Color(0xAD0A0A0D)
-                              : const Color(0xE00A0A0D),
-                          borderRadius: radius,
-                          border: Border.all(
-                            color: const Color(0x1AFFFFFF),
-                            width: 0.8,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0xCC000000),
-                              blurRadius: 64,
-                              offset: Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: radius,
-                          child: Stack(
-                            children: [
-                              if (blurBackground)
-                                Positioned.fill(
-                                  child: BackdropFilter(
-                                    filter: ImageFilter.blur(
-                                      sigmaX: 16,
-                                      sigmaY: 16,
-                                    ),
-                                    child: const SizedBox.expand(),
-                                  ),
-                                ),
-                              child,
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _RoundCloseButton(
-                      onTap: onClose,
-                      tooltip: 'Close',
-                      size: 44,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RoundCloseButton extends StatelessWidget {
-  const _RoundCloseButton({
-    required this.onTap,
-    required this.tooltip,
-    required this.size,
-  });
-
-  final VoidCallback onTap;
-  final String tooltip;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: const Color(0xB80C0C10),
-        shape: const CircleBorder(
-          side: BorderSide(color: Color(0x33FFFFFF), width: 0.8),
-        ),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              Icons.close_rounded,
-              color: Colors.white,
-              size: size * 0.48,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -743,14 +436,26 @@ class HarrborNotificationController extends ChangeNotifier {
 
   List<HarrborToastMessage> get toasts => List.unmodifiable(_toasts);
 
+  /// While true the deck stays hidden (used during the opening animation).
+  bool get suspended => _suspended;
+  bool _suspended = false;
+  set suspended(bool value) {
+    if (_suspended == value) return;
+    _suspended = value;
+    // Only toasts already waiting need a repaint.
+    if (_toasts.isNotEmpty) notifyListeners();
+  }
+
   void show({
     required String title,
     required String message,
     IconData icon = Icons.notifications_outlined,
     String? actionLabel,
     VoidCallback? onAction,
-    Duration autoDismiss = const Duration(seconds: 6),
+    Duration? autoDismiss,
   }) {
+    // Toasts with an action (such as Undo) stay up longer so there is time to use it.
+    autoDismiss ??= Duration(seconds: actionLabel == null ? 6 : 10);
     final id = 'toast_${++_seq}';
     _toasts.insert(
       0,
@@ -802,6 +507,37 @@ class HarrborNotificationController extends ChangeNotifier {
   }
 }
 
+/// Draws the toast deck above [child], including any page, viewer or dialog
+/// [child] opens. Use it in `MaterialApp.builder`, around the navigator.
+class HarrborToastHost extends StatelessWidget {
+  const HarrborToastHost({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
+
+  final HarrborNotificationController controller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        // Taps outside a toast fall through to the app below.
+        Positioned.fill(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Stack(
+              children: [HarrborNotificationDeck(controller: controller)],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Non-overlapping toast deck anchored top-right on desktop / top-center on phone.
 class HarrborNotificationDeck extends StatefulWidget {
   const HarrborNotificationDeck({
@@ -830,7 +566,9 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
       listenable: widget.controller,
       builder: (context, _) {
         final items = widget.controller.toasts;
-        if (items.isEmpty) return const SizedBox.shrink();
+        if (items.isEmpty || widget.controller.suspended) {
+          return const SizedBox.shrink();
+        }
 
         final visible = _expanded ? items : items.take(3).toList();
         return Positioned(

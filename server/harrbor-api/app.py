@@ -1,9 +1,9 @@
-"""Lean no-KVM backend service for Harrbor Native (v0.8.0).
+"""Lean no-KVM backend service for Harrbor Native (v0.9.0).
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
 (replacing Immich Server), cross-platform Foto Scale job queueing, zero-custody
-portfolio config/state + live BTC/USD/PKR/Gold quotes, host telemetry, logs,
+host telemetry, logs,
 and upstream Umbrel release/commit tracking.
 """
 
@@ -17,6 +17,7 @@ import io
 import json
 import os
 import platform
+import re
 import secrets
 import shutil
 import socket
@@ -38,7 +39,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore[assignment]
 
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 DB_FILE = Path(os.environ.get("HARRBOR_DB_FILE", "/data/harrbor.db"))
 BACKUP_STATUS_FILE = DB_FILE.parent / "backup_status.json"
 BACKUP_POLICY_FILE = DB_FILE.parent / "backup_policy.json"
@@ -58,9 +59,6 @@ GDRIVE_WORK_PATH = Path(
 )
 API_TOKEN = os.environ.get("HARRBOR_API_TOKEN", "")
 RELEASE_CACHE_TTL_SECONDS = int(os.environ.get("HARRBOR_RELEASE_CACHE_TTL", "21600"))
-QUOTES_CACHE_TTL_SECONDS = int(os.environ.get("HARRBOR_QUOTES_CACHE_TTL", "300"))
-TOLA_GRAMS = 11.6638
-TROY_OUNCE_GRAMS = 31.1034768
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 DOC_EXTS = {".md", ".txt", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".csv"}
 ARCHIVE_EXTS = {".zip", ".tar", ".gz", ".7z", ".rar"}
@@ -68,8 +66,10 @@ ARCHIVE_EXTS = {".zip", ".tar", ".gz", ".7z", ".rar"}
 _STARTED_AT = time.time()
 _db_lock = threading.Lock()
 _release_cache: dict[str, Any] = {"fetched_at": 0.0, "items": []}
-_quotes_cache: dict[str, Any] = {"fetched_at": 0.0, "data": {}}
 _accent_cache: dict[str, tuple[float, str]] = {}
+_cpu_lock = threading.Lock()
+_cpu_sample: dict[str, Any] = {}
+_drive_sample: dict[str, Any] = {}
 _login_attempts_by_ip: dict[str, list[float]] = {}
 WALLPAPER_GROUPS = ("yours", "umbrel")
 WALLPAPERS_ROOT = GDRIVE_PERSONAL_PATH / "Harrbor" / "Wallpapers"
@@ -124,11 +124,6 @@ def init_db() -> None:
                     dimensions_label TEXT NOT NULL DEFAULT '',
                     error_message TEXT,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS portfolio_kv (
-                    key TEXT PRIMARY KEY,
-                    payload_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS server_logs (
@@ -756,6 +751,66 @@ def _read_memory_stats() -> tuple[float, float]:
     return 0.0, 0.0
 
 
+def _read_cpu_ticks() -> tuple[int, int] | None:
+    """Busy and total CPU ticks since boot, from the first line of /proc/stat."""
+    try:
+        with open("/proc/stat", encoding="utf-8") as fh:
+            ticks = [int(v) for v in fh.readline().split()[1:9]]
+    except (OSError, ValueError):
+        return None
+    if len(ticks) < 5:
+        return None
+    total = sum(ticks)
+    return total - ticks[3] - ticks[4], total
+
+
+def _cpu_percent_between(before: tuple[int, int], after: tuple[int, int]) -> float:
+    span = after[1] - before[1]
+    if span <= 0:
+        return 0.0
+    return round(max(0.0, min(100.0, 100.0 * (after[0] - before[0]) / span)), 1)
+
+
+def _read_cpu_percent() -> float:
+    """CPU use since the previous reading, so it moves with what is happening.
+
+    The one-minute load average used before barely changed between refreshes.
+    """
+    now = time.monotonic()
+    ticks = _read_cpu_ticks()
+    if ticks is None:
+        return _read_cpu_load_percent()
+    with _cpu_lock:
+        last = _cpu_sample.get("ticks")
+        age = now - float(_cpu_sample.get("at", 0.0))
+        # Several devices may ask at once: share one reading per second.
+        if last is not None and age < 1.0:
+            return float(_cpu_sample["percent"])
+        if last is None or age > 30.0:
+            time.sleep(0.2)
+            last, ticks = ticks, _read_cpu_ticks() or ticks
+        percent = _cpu_percent_between(last, ticks)
+        _cpu_sample.update(ticks=ticks, at=time.monotonic(), percent=percent)
+        return percent
+
+
+def _drive_usage_tb() -> tuple[float, float] | None:
+    """Google Drive use, asked at most once a minute: it is a remote folder."""
+    now = time.monotonic()
+    if _drive_sample.get("value") and now - _drive_sample["at"] < 60.0:
+        return _drive_sample["value"]
+    try:
+        du = shutil.disk_usage(str(GDRIVE_PERSONAL_PATH))
+    except OSError:
+        return None
+    value = (
+        round((du.total - du.free) / (1024**4), 3),
+        round(du.total / (1024**4), 2),
+    )
+    _drive_sample.update(value=value, at=now)
+    return value
+
+
 def _read_cpu_load_percent() -> float:
     try:
         load1, _, _ = os.getloadavg()
@@ -979,17 +1034,14 @@ def system_telemetry() -> dict[str, Any]:
     drive_used_tb = 0.0
     drive_total_tb = 5.0
     if gdrive_mounted:
-        try:
-            du = shutil.disk_usage(str(GDRIVE_PERSONAL_PATH))
-            drive_total_tb = round(du.total / (1024**4), 2)
-            drive_used_tb = round((du.total - du.free) / (1024**4), 3)
-        except OSError:
-            pass
+        usage = _drive_usage_tb()
+        if usage is not None:
+            drive_used_tb, drive_total_tb = usage
     return {
         "host": platform.node() or "harrbor-oci",
         "os": platform.system(),
         "uptime_seconds": int(time.time() - _STARTED_AT),
-        "cpu_percent": _read_cpu_load_percent(),
+        "cpu_percent": _read_cpu_percent(),
         "memory_used_gb": mem_used_gb,
         "memory_total_gb": mem_total_gb,
         "disk_used_gb": disk_used_gb,
@@ -1072,7 +1124,7 @@ def files_list(path: str = Query(default="/Personal-Harrbor")) -> dict[str, Any]
     for child in sorted(
         target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())
     ):
-        if child.name.startswith(".vault-check"):
+        if child.name.startswith(".vault-check") or child.name.startswith(".harrbor-"):
             continue
         try:
             st = child.stat()
@@ -1527,140 +1579,6 @@ def clear_completed_foto_jobs() -> dict[str, Any]:
             conn.close()
 
 
-# --- Zero-Custody Portfolio Store & Read-Only Quotes ---
-
-
-def _read_portfolio_kv(key: str, fallback: dict[str, Any]) -> dict[str, Any]:
-    with _db_lock:
-        conn = _connect()
-        try:
-            row = conn.execute(
-                "SELECT payload_json FROM portfolio_kv WHERE key = ?", (key,)
-            ).fetchone()
-            return json.loads(row["payload_json"]) if row else fallback
-        finally:
-            conn.close()
-
-
-def _write_portfolio_kv(key: str, payload: dict[str, Any]) -> None:
-    with _db_lock:
-        conn = _connect()
-        try:
-            conn.execute(
-                "INSERT INTO portfolio_kv (key, payload_json, updated_at) VALUES (?, ?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at",
-                (key, json.dumps(payload), _utc_now()),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-
-
-@app.get("/api/v1/portfolio/config", dependencies=[Depends(require_auth)])
-def get_portfolio_config() -> dict[str, Any]:
-    return _read_portfolio_kv(
-        "config",
-        {
-            "target_weights": {
-                "psxDividend": 0.35,
-                "psxGrowth": 0.25,
-                "gold": 0.20,
-                "bitcoin": 0.20,
-            },
-            "dca_ratio": 0.80,
-            "dip_reserve_ratio": 0.20,
-            "dip_reserve_cap_min": 0.10,
-            "dip_reserve_cap_max": 0.15,
-            "drift_band": 0.05,
-        },
-    )
-
-
-@app.put("/api/v1/portfolio/config", dependencies=[Depends(require_auth)])
-def put_portfolio_config(payload: dict[str, Any]) -> dict[str, Any]:
-    _write_portfolio_kv("config", payload)
-    return {"ok": True, "config": payload}
-
-
-@app.get("/api/v1/portfolio/state", dependencies=[Depends(require_auth)])
-def get_portfolio_state() -> dict[str, Any]:
-    return _read_portfolio_kv(
-        "state", {"sleeve_values_pkr": {}, "dip_reserve_pkr": 0, "binance_btc_usd": 0}
-    )
-
-
-@app.put("/api/v1/portfolio/state", dependencies=[Depends(require_auth)])
-def put_portfolio_state(payload: dict[str, Any]) -> dict[str, Any]:
-    _write_portfolio_kv("state", payload)
-    return {"ok": True, "state": payload}
-
-
-@app.get("/api/v1/portfolio/quotes", dependencies=[Depends(require_auth)])
-def get_portfolio_quotes() -> dict[str, Any]:
-    now = time.time()
-    if (
-        _quotes_cache["data"]
-        and now - float(_quotes_cache["fetched_at"]) < QUOTES_CACHE_TTL_SECONDS
-    ):
-        return {"cached": True, **_quotes_cache["data"]}
-
-    btc_usd = None
-    btc_source = ""
-    try:
-        data = _fetch_json(
-            "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=6
-        )
-        btc_usd = float(data["price"])
-        btc_source = "binance"
-    except Exception:
-        try:
-            data = _fetch_json(
-                "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd",
-                timeout=6,
-            )
-            btc_usd = float(data["bitcoin"]["usd"])
-            btc_source = "coingecko"
-        except Exception:
-            btc_usd = None
-
-    usd_pkr = None
-    try:
-        fx = _fetch_json("https://open.er-api.com/v6/latest/USD", timeout=6)
-        usd_pkr = float(fx["rates"]["PKR"])
-    except Exception:
-        usd_pkr = None
-
-    xau_usd = None
-    gold_pkr_per_gram = None
-    gold_pkr_per_tola = None
-    try:
-        gold = _fetch_json("https://api.gold-api.com/price/XAU", timeout=6)
-        xau_usd = float(gold["price"])
-        if usd_pkr is not None:
-            gold_pkr_per_gram = (xau_usd / TROY_OUNCE_GRAMS) * usd_pkr
-            gold_pkr_per_tola = gold_pkr_per_gram * TOLA_GRAMS
-    except Exception:
-        xau_usd = None
-
-    payload = {
-        "fetched_at": _utc_now(),
-        "btc_usd": round(btc_usd, 2) if btc_usd is not None else None,
-        "btc_source": btc_source,
-        "usd_pkr": round(usd_pkr, 2) if usd_pkr is not None else None,
-        "xau_usd": round(xau_usd, 2) if xau_usd is not None else None,
-        "gold_pkr_per_gram": round(gold_pkr_per_gram, 0)
-        if gold_pkr_per_gram is not None
-        else None,
-        "gold_pkr_per_tola": round(gold_pkr_per_tola, 0)
-        if gold_pkr_per_tola is not None
-        else None,
-        "tola_grams": TOLA_GRAMS,
-    }
-    _quotes_cache["fetched_at"] = now
-    _quotes_cache["data"] = payload
-    return {"cached": False, **payload}
-
-
 # --- Look Media: Wallpapers & Dynamic Brand Accent ---
 
 
@@ -1707,6 +1625,10 @@ def _human_wallpaper_name(filename: str) -> str:
     for suffix in ("-1600", "-sd", "-thumb"):
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
+    # Pictures from the old dashboard are numbered and end in a two-letter code.
+    numbered = re.fullmatch(r"\d{2}-(.+?)(?:-[a-z0-9]{2})?", stem)
+    if numbered:
+        stem = numbered.group(1)
     stem = stem.replace("_", " ").replace("-", " ").strip()
     if stem.isdigit():
         return f"Umbrel {int(stem):02d}"
@@ -1731,6 +1653,11 @@ def _safe_wallpaper_path(group: str, filename: str) -> Path:
     return target
 
 
+def _wallpaper_stem(path: Path) -> str:
+    """Name shared by a picture and the smaller copies made from it."""
+    return path.stem.removesuffix("-1600").removesuffix("-thumb")
+
+
 @app.get("/api/v1/look/wallpapers", dependencies=[Depends(require_auth)])
 def list_look_wallpapers() -> dict[str, Any]:
     items: list[dict[str, Any]] = []
@@ -1738,36 +1665,70 @@ def list_look_wallpapers() -> dict[str, Any]:
         folder = WALLPAPERS_ROOT / group
         if not folder.exists() or not folder.is_dir():
             continue
-        entries = sorted(folder.iterdir(), key=lambda p: p.name.lower())
-        names = {p.name for p in entries if p.is_file()}
-        for p in entries:
-            if not p.is_file():
+        # A picture may sit beside smaller copies of itself. They count as one
+        # wallpaper, shown in the best quality there is.
+        families: dict[str, list[Path]] = {}
+        for p in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTS:
+                families.setdefault(_wallpaper_stem(p).lower(), []).append(p)
+        for members in families.values():
+            pictures = [p for p in members if not p.stem.endswith("-thumb")]
+            if not pictures:
                 continue
-            ext = p.suffix.lower()
-            if ext not in IMAGE_EXTS:
-                continue
-            if p.stem.endswith("-thumb"):
-                continue
-            thumb_name = None
-            base_stem = p.stem.removesuffix("-1600")
-            candidate_thumb = f"{base_stem}-thumb.jpg"
-            if candidate_thumb in names:
-                thumb_name = candidate_thumb
-            accent_source = (folder / thumb_name) if thumb_name else p
+            best = max(
+                pictures,
+                key=lambda p: (not p.stem.endswith("-1600"), p.stat().st_size),
+            )
+            thumb = next((p for p in members if p.stem.endswith("-thumb")), None)
             items.append(
                 {
-                    "id": f"{group}/{p.name}",
+                    "id": f"{group}/{best.name}",
                     "group": group,
-                    "name": _human_wallpaper_name(p.name),
-                    "url": f"/api/v1/look/wallpapers/{group}/{p.name}",
-                    "thumb_url": f"/api/v1/look/wallpapers/{group}/{thumb_name}"
-                    if thumb_name
-                    else f"/api/v1/look/wallpapers/{group}/{p.name}",
-                    "accent_hex": _extract_brand_hue(accent_source),
-                    "size_bytes": p.stat().st_size,
+                    "name": _human_wallpaper_name(best.name),
+                    "url": f"/api/v1/look/wallpapers/{group}/{best.name}",
+                    "thumb_url": f"/api/v1/look/wallpapers/{group}/{best.name}/thumb",
+                    "accent_hex": _extract_brand_hue(thumb or best),
+                    "size_bytes": best.stat().st_size,
+                    # Everything to remove when this wallpaper is deleted.
+                    "paths": [
+                        f"/Personal-Harrbor/Harrbor/Wallpapers/{group}/{p.name}"
+                        for p in members
+                    ],
                 }
             )
     return {"wallpapers": items}
+
+
+@app.get(
+    "/api/v1/look/wallpapers/{group}/{filename}/thumb",
+    dependencies=[Depends(require_auth)],
+)
+def get_look_wallpaper_thumb(group: str, filename: str) -> FileResponse:
+    """A 640 px preview for the gallery, made once and kept on the server disk."""
+    target = _safe_wallpaper_path(group, filename)
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Wallpaper not found")
+    if Image is None:
+        return FileResponse(target)
+    stat = target.stat()
+    key = hashlib.sha256(
+        f"{group}/{filename}:{stat.st_size}:{int(stat.st_mtime)}".encode()
+    ).hexdigest()[:24]
+    folder = DB_FILE.parent / "wallpaper-thumbs"
+    folder.mkdir(parents=True, exist_ok=True)
+    thumb = folder / f"{key}.jpg"
+    if not thumb.exists():
+        try:
+            with Image.open(target) as img:
+                img.draft("RGB", (1280, 1280))
+                small = img.convert("RGB")
+                small.thumbnail((640, 640))
+                tmp = folder / f"{key}-{uuid.uuid4().hex[:6]}.part"
+                small.save(tmp, format="JPEG", quality=84)
+                tmp.replace(thumb)
+        except OSError:
+            return FileResponse(target)
+    return FileResponse(thumb, headers={"Cache-Control": "private, max-age=604800"})
 
 
 @app.get("/api/v1/look/wallpapers/{group}/{filename}", dependencies=[Depends(require_auth)])
@@ -1937,6 +1898,25 @@ def trigger_backup_run() -> dict[str, Any]:
     _log_event("backups", "INFO", "Manual backup requested.")
     return {"ok": True, "queued": True, "requested_at": requested_at}
 
+
+# --- Files: streaming, uploads, operations, trash, search, previews ---
+
+from files_api import FilesConfig, create_files_router  # noqa: E402
+
+files_router, files_index = create_files_router(
+    FilesConfig(
+        resolve=_resolve_logical_drive_path,
+        require_auth=require_auth,
+        log_event=_log_event,
+        personal_root=GDRIVE_PERSONAL_PATH,
+        work_root=GDRIVE_WORK_PATH,
+        data_dir=DB_FILE.parent,
+        gotenberg_url=os.environ.get("HARRBOR_GOTENBERG_URL", ""),
+        index_interval_hours=float(os.environ.get("HARRBOR_INDEX_INTERVAL_HOURS", "6")),
+        index_enabled=os.environ.get("HARRBOR_INDEX_DISABLED", "0") != "1",
+    )
+)
+app.include_router(files_router)
 
 # --- Scoped Remote Access (harrbor-mcp) Control Bridge ---
 

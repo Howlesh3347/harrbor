@@ -39,6 +39,39 @@ class SettingsStore extends ChangeNotifier {
     DeviceKind.android: {},
   };
 
+  int _batchDepth = 0;
+  bool _changedInBatch = false;
+
+  /// Runs several changes and tells listeners once at the end.
+  void batch(void Function() changes) {
+    _batchDepth++;
+    try {
+      changes();
+    } finally {
+      _batchDepth--;
+      if (_batchDepth == 0 && _changedInBatch) {
+        _changedInBatch = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (_batchDepth > 0) {
+      _changedInBatch = true;
+      return;
+    }
+    super.notifyListeners();
+  }
+
+  /// Removes a shared value so the built-in default applies again.
+  void removeShared(String key) {
+    if (!_shared.containsKey(key)) return;
+    _shared.remove(key);
+    notifyListeners();
+  }
+
   /// Sets a value synced across all devices unless a device override exists.
   void setShared<T>(String key, T value) {
     if (_shared[key] == value) return;

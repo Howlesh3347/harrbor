@@ -9,11 +9,13 @@ class McpControlSheet extends StatefulWidget {
   const McpControlSheet({
     super.key,
     required this.runtime,
-    this.onClose,
+    this.beside = false,
   });
 
   final HarrborRuntime runtime;
-  final VoidCallback? onClose;
+
+  /// True next to the profile column, which already has the outer padding.
+  final bool beside;
 
   @override
   State<McpControlSheet> createState() => _McpControlSheetState();
@@ -105,24 +107,19 @@ class _McpControlSheetState extends State<McpControlSheet> {
   }
 
   Future<void> _confirmRevokeAll() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showHarrborDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Revoke all MCP tokens?'),
-        content: const Text(
-          'This immediately invalidates all OAuth sessions, refresh tokens, and generated connection tokens.',
+      title: 'Sign out every remote connection?',
+      message:
+          'Every connected AI client and access token stops working immediately. You can connect again afterwards.',
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Sign out all',
+          result: true,
+          variant: HarrborButtonVariant.destructive,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Revoke all'),
-          ),
-        ],
-      ),
+      ],
     );
     if (confirmed != true || !mounted) return;
 
@@ -270,36 +267,20 @@ class _McpControlSheetState extends State<McpControlSheet> {
             : (active ? HarrborBadgeTone.healthy : HarrborBadgeTone.warning));
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 26, 28, 0),
+      padding: widget.beside
+          ? const EdgeInsets.only(top: 4)
+          : const EdgeInsets.fromLTRB(18, 14, 18, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 44),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Remote Access (MCP)',
-                  style: TextStyle(
-                    color: t.textHeading,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.9,
-                    height: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Control harrbor-mcp on harrbor-oci, issue connection tokens, and review activity.',
-                  style: TextStyle(color: t.textMuted, fontSize: 13),
-                ),
-              ],
-            ),
+          const HarrborWindowHeader(
+            title: 'Remote access',
+            subtitle:
+                'Control harrbor-mcp on harrbor-oci, issue connection tokens, and review activity.',
           ),
           const SizedBox(height: 18),
           Expanded(
-            child: ListView(
+            child: HarrborPage(
               padding: const EdgeInsets.only(bottom: 36),
               children: [
                 if (!isConnected)
@@ -376,14 +357,16 @@ class _McpControlSheetState extends State<McpControlSheet> {
                                   fontFamily: 'monospace',
                                 ),
                               ),
-                              TextButton.icon(
+                              HarrborButton(
+                                label: 'Copy address',
+                                icon: Icons.copy_rounded,
+                                variant: HarrborButtonVariant.ghost,
+                                compact: true,
                                 onPressed: () => _copyText(
                                   connectorUrl,
-                                  'Endpoint copied',
-                                  'Paste this URL in claude.ai or any MCP client.',
+                                  'Address copied',
+                                  'Paste it in claude.ai under Settings > Connectors.',
                                 ),
-                                icon: const Icon(Icons.copy_outlined, size: 14),
-                                label: const Text('Copy URL'),
                               ),
                             ],
                           ),
@@ -405,39 +388,40 @@ class _McpControlSheetState extends State<McpControlSheet> {
                             runSpacing: 8,
                             children: [
                               if (active)
-                                FilledButton.icon(
+                                HarrborButton(
                                   key: const ValueKey('mcp_stop_btn'),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: t.statusError,
-                                    foregroundColor: Colors.white,
-                                  ),
-                                  onPressed: (!isConnected || !available || _busyService)
+                                  label: 'Turn off',
+                                  icon: Icons.stop_circle_outlined,
+                                  variant: HarrborButtonVariant.destructive,
+                                  busy: _busyService,
+                                  onPressed: (!isConnected || !available)
                                       ? null
                                       : () => _toggleService(start: false),
-                                  icon: const Icon(Icons.stop_circle_outlined, size: 17),
-                                  label: Text(_busyService ? 'Stopping...' : 'Stop MCP'),
                                 )
                               else
-                                FilledButton.icon(
+                                HarrborButton(
                                   key: const ValueKey('mcp_start_btn'),
-                                  onPressed: (!isConnected || !available || _busyService)
+                                  label: 'Turn on',
+                                  icon: Icons.play_arrow_rounded,
+                                  variant: HarrborButtonVariant.primary,
+                                  busy: _busyService,
+                                  onPressed: (!isConnected || !available)
                                       ? null
                                       : () => _toggleService(start: true),
-                                  icon: const Icon(Icons.play_arrow_outlined, size: 17),
-                                  label: Text(_busyService ? 'Starting...' : 'Start MCP'),
                                 ),
-                              OutlinedButton.icon(
+                              HarrborButton(
                                 key: const ValueKey('mcp_revoke_all_btn'),
+                                label: 'Sign out all',
+                                icon: Icons.lock_reset_outlined,
                                 onPressed: (!isConnected || !available || _busyService)
                                     ? null
                                     : _confirmRevokeAll,
-                                icon: const Icon(Icons.lock_reset_outlined, size: 17),
-                                label: const Text('Revoke all tokens'),
                               ),
-                              OutlinedButton.icon(
-                                onPressed: (!isConnected || _loading) ? null : _loadStatus,
-                                icon: const Icon(Icons.refresh, size: 17),
-                                label: const Text('Refresh'),
+                              HarrborButton(
+                                label: 'Refresh',
+                                icon: Icons.refresh_rounded,
+                                busy: _loading,
+                                onPressed: isConnected ? _loadStatus : null,
                               ),
                             ],
                           ),
@@ -478,49 +462,31 @@ class _McpControlSheetState extends State<McpControlSheet> {
                             children: [
                               SizedBox(
                                 width: 260,
-                                child: TextField(
+                                child: HarrborField(
                                   key: const ValueKey('mcp_token_label_field'),
                                   controller: _labelController,
-                                  maxLength: 60,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Label',
-                                    hintText: 'e.g. Claude Code, MCP Inspector',
-                                    counterText: '',
-                                    isDense: true,
-                                    border: OutlineInputBorder(),
-                                  ),
+                                  label: 'Name',
+                                  hint: 'Claude Code',
+                                  inputFormatters: [LengthLimitingTextInputFormatter(60)],
                                 ),
                               ),
-                              SizedBox(
-                                width: 185,
-                                child: DropdownButtonFormField<int>(
-                                  key: const ValueKey('mcp_token_ttl_dropdown'),
-                                  initialValue: _ttlHours,
-                                  isDense: true,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Expiry',
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  items: [
-                                    for (final opt in _ttlOptions)
-                                      DropdownMenuItem<int>(
-                                        value: opt.$1,
-                                        child: Text(opt.$2),
-                                      ),
-                                  ],
-                                  onChanged: (val) {
-                                    if (val != null) setState(() => _ttlHours = val);
-                                  },
-                                ),
+                              HarrborSelect<int>(
+                                key: const ValueKey('mcp_token_ttl_dropdown'),
+                                semanticLabel: 'Expires after',
+                                value: _ttlHours,
+                                options: [
+                                  for (final opt in _ttlOptions)
+                                    HarrborOption(value: opt.$1, label: opt.$2),
+                                ],
+                                onChanged: (val) => setState(() => _ttlHours = val),
                               ),
-                              FilledButton.icon(
+                              HarrborButton(
                                 key: const ValueKey('mcp_generate_token_btn'),
-                                onPressed: (!isConnected || !available || _generating)
-                                    ? null
-                                    : _generateToken,
-                                icon: const Icon(Icons.key_outlined, size: 17),
-                                label: Text(_generating ? 'Generating...' : 'Generate token'),
+                                label: 'Create token',
+                                icon: Icons.key_outlined,
+                                variant: HarrborButtonVariant.primary,
+                                busy: _generating,
+                                onPressed: (!isConnected || !available) ? null : _generateToken,
                               ),
                             ],
                           ),
@@ -563,28 +529,30 @@ class _McpControlSheetState extends State<McpControlSheet> {
                                     spacing: 8,
                                     runSpacing: 8,
                                     children: [
-                                      FilledButton.icon(
+                                      HarrborButton(
                                         key: const ValueKey('mcp_copy_generated_token'),
+                                        label: 'Copy token',
+                                        icon: Icons.copy_rounded,
+                                        variant: HarrborButtonVariant.primary,
                                         onPressed: () => _copyText(
                                           '${_generatedToken!['token']}',
                                           'Token copied',
-                                          'Store this securely; it will not be shown again.',
+                                          'Store it in your password manager. It will not be shown again.',
                                         ),
-                                        icon: const Icon(Icons.copy_outlined, size: 16),
-                                        label: const Text('Copy token'),
                                       ),
-                                      OutlinedButton.icon(
+                                      HarrborButton(
+                                        label: 'Copy header',
+                                        icon: Icons.http_outlined,
                                         onPressed: () => _copyText(
                                           'Authorization: Bearer ${_generatedToken!['token']}',
                                           'Header copied',
-                                          'Authorization header ready to paste.',
+                                          '',
                                         ),
-                                        icon: const Icon(Icons.http_outlined, size: 16),
-                                        label: const Text('Copy Bearer header'),
                                       ),
-                                      TextButton(
+                                      HarrborButton(
+                                        label: 'Hide',
+                                        variant: HarrborButtonVariant.ghost,
                                         onPressed: () => setState(() => _generatedToken = null),
-                                        child: const Text('Dismiss'),
                                       ),
                                     ],
                                   ),
@@ -644,17 +612,14 @@ class _McpControlSheetState extends State<McpControlSheet> {
                                     ),
                                     if (tokens[i]['active'] == true) ...[
                                       const SizedBox(width: 8),
-                                      OutlinedButton(
-                                        onPressed: _revokingId == '${tokens[i]['id']}'
-                                            ? null
-                                            : () => _revokeToken(
-                                                  '${tokens[i]['id']}',
-                                                  '${tokens[i]['label'] ?? 'token'}',
-                                                ),
-                                        child: Text(
-                                          _revokingId == '${tokens[i]['id']}'
-                                              ? 'Revoking...'
-                                              : 'Revoke',
+                                      HarrborButton(
+                                        label: 'Revoke',
+                                        compact: true,
+                                        variant: HarrborButtonVariant.destructive,
+                                        busy: _revokingId == '${tokens[i]['id']}',
+                                        onPressed: () => _revokeToken(
+                                          '${tokens[i]['id']}',
+                                          '${tokens[i]['label'] ?? 'token'}',
                                         ),
                                       ),
                                     ],
@@ -669,85 +634,23 @@ class _McpControlSheetState extends State<McpControlSheet> {
                 ),
 
                 const SizedBox(height: 22),
-                Text(
-                  'AUDIT LOG',
-                  style: TextStyle(
-                    color: t.textMuted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                HarrborGroupedCard(
-                  children: [
-                    if (auditEntries.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          'No tool calls recorded yet.',
-                          style: TextStyle(color: t.textMuted, fontSize: 12.5),
-                        ),
-                      )
-                    else
-                      for (var i = 0; i < auditEntries.length; i++) ...[
-                        if (i > 0) Divider(height: 1, color: t.borderSubtle),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _formatIsoShort('${auditEntries[i]['ts'] ?? ''}'),
-                                style: TextStyle(
-                                  color: t.textMuted,
-                                  fontSize: 11.5,
-                                  fontFamily: 'monospace',
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${auditEntries[i]['tool'] ?? ''}',
-                                      style: TextStyle(
-                                        color: t.textTitle,
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    if ('${auditEntries[i]['args'] ?? ''}'.isNotEmpty)
-                                      Text(
-                                        '${auditEntries[i]['args']}',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: t.textMuted,
-                                          fontSize: 11.5,
-                                          fontFamily: 'monospace',
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              HarrborStatusBadge(
-                                label: auditEntries[i]['ok'] == true
-                                    ? (auditEntries[i]['exit_code'] != null
-                                        ? 'exit ${auditEntries[i]['exit_code']}'
-                                        : 'OK')
-                                    : 'Error',
-                                tone: auditEntries[i]['ok'] == true
-                                    ? HarrborBadgeTone.healthy
-                                    : HarrborBadgeTone.error,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                HarrborLogConsole(
+                  title: 'Activity log',
+                  maxHeight: 320,
+                  onCopyLog: (text) => _copyText(text, 'Activity log copied', ''),
+                  entries: [
+                    for (final e in auditEntries)
+                      HarrborConsoleLogEntry(
+                        timestamp: _formatIsoShort('${e['ts'] ?? ''}'),
+                        source: '${e['tool'] ?? ''}',
+                        severity: e['ok'] == true
+                            ? HarrborLogSeverity.info
+                            : HarrborLogSeverity.error,
+                        message: [
+                          if (e['exit_code'] != null) '(exit ${e['exit_code']})',
+                          '${e['args'] ?? ''}',
+                        ].join(' ').trim(),
+                      ),
                   ],
                 ),
               ],

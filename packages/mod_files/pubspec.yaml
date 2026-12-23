@@ -15,6 +15,16 @@ dependencies:
     path: ../harrbor_core
   harrbor_design:
     path: ../harrbor_design
+  # Viewers and file handling (see docs/technical/DEPENDENCIES.md).
+  crypto: ^3.0.6
+  desktop_drop: ^0.8.1
+  file_picker: ^13.3.0
+  flutter_markdown_plus: ^1.0.12
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+  open_filex: ^5.0.0
+  pdfrx: ^2.10.1
 
 dev_dependencies:
   flutter_test:

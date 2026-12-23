@@ -2,8 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   pull_request:
+
+env:
+  # Pinned so golden screenshots render identically on every run.
+  FLUTTER_VERSION: '3.50.3'
 
 jobs:
   lint-and-test:
@@ -14,24 +18,51 @@ jobs:
       - name: Secret scan
         run: python3 tests/test_no_secrets.py
 
+      - name: Launcher icon check
+        run: pip install --quiet pillow && python3 tests/test_branding.py && python3 tests/test_workflows.py && python3 tests/test_app_rules.py
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Analyze & test packages
+      # Everything is checked before failing, so one run shows every problem.
+      - name: Analyze & test packages and app
         run: |
-          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files packages/mod_portfolio; do
+          failed=""
+          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files app; do
             echo "=== $pkg ==="
-            (cd "$pkg" && flutter pub get && flutter analyze && flutter test)
+            (cd "$pkg" && flutter pub get) || failed="$failed $pkg"
+            (cd "$pkg" && flutter analyze) || failed="$failed $pkg:analyze"
+            (cd "$pkg" && flutter test) || failed="$failed $pkg:test"
           done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
 
-      - name: Analyze & test app
-        working-directory: app
+      - name: Upload golden differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: |
+            packages/*/test/failures/
+            app/test/failures/
+          if-no-files-found: ignore
+
+  server-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run harrbor-api tests
+        working-directory: server/harrbor-api
         run: |
-          flutter pub get
-          flutter analyze
-          flutter test
+          pip install -r requirements.txt httpx
+          python -m unittest discover -s tests -p 'test_*.py' -v
 
   build-android:
     needs: lint-and-test
@@ -47,7 +78,16 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+
+      - name: Configure release signing
+        uses: ./.github/actions/android-signing
+        with:
+          keystore-b64: ${{ secrets.HARRBOR_KEYSTORE_B64 }}
+          keystore-password: ${{ secrets.HARRBOR_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.HARRBOR_KEY_ALIAS }}
+          key-password: ${{ secrets.HARRBOR_KEY_PASSWORD }}
 
       - name: Build Android APK
         working-directory: app
@@ -69,6 +109,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Build Windows Release
@@ -81,6 +122,15 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath harrbor-windows-x64.zip
+
+      - name: Download, check and unpack an update on Windows
+        working-directory: app
+        run: flutter test test/update_download_test.dart test/update_apply_test.dart
+
+      - name: Update a running Harrbor for real
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tests/windows_update_e2e.ps1 -Release app/build/windows/x64/runner/Release -Zip harrbor-windows-x64.zip
 
       - uses: actions/upload-artifact@v4
         with:

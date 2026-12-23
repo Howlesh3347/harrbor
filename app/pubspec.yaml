@@ -1,7 +1,7 @@
 name: harrbor_app
 description: Harrbor Native modular Windows and Android hub.
 publish_to: 'none'
-version: 0.8.0+9
+version: 0.9.1+14
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -12,6 +12,10 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
   cupertino_icons: ^1.0.8
+  archive: ^4.0.7
+  crypto: ^3.0.6
+  ffi: ^2.1.3
+  file_picker: ^13.3.0
   harrbor_core:
     path: ../packages/harrbor_core
   harrbor_design:
@@ -20,8 +24,6 @@ dependencies:
     path: ../packages/mod_system
   mod_files:
     path: ../packages/mod_files
-  mod_portfolio:
-    path: ../packages/mod_portfolio
 
 dev_dependencies:
   flutter_test:

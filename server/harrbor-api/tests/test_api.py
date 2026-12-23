@@ -1,10 +1,11 @@
-"""Unit tests for harrbor-api v0.3.0 SQLite, Files, Photos, Queue, and Portfolio APIs."""
+"""Unit tests for harrbor-api v0.3.0 SQLite, Files, Photos, and Queue APIs."""
 
 import asyncio
 import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile
 
 API_PATH = Path(__file__).resolve().parent.parent / "app.py"
+sys.path.insert(0, str(API_PATH.parent))
 
 
 def _load_api(db_path: str, gdrive_root: str):
@@ -21,6 +23,7 @@ def _load_api(db_path: str, gdrive_root: str):
     os.environ["HARRBOR_GDRIVE_WORK"] = str(Path(gdrive_root) / "Work-Nextcloud")
     os.environ["HARRBOR_API_TOKEN"] = ""
     os.environ["HARRBOR_ENABLE_LEGACY_MEDIA"] = "0"
+    os.environ["HARRBOR_INDEX_DISABLED"] = "1"
     spec = importlib.util.spec_from_file_location("harrbor_api_app_v3", API_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
@@ -29,7 +32,7 @@ def _load_api(db_path: str, gdrive_root: str):
 
 
 class HarrborApiV3Tests(unittest.TestCase):
-    def test_files_photos_queue_settings_and_portfolio(self) -> None:
+    def test_files_photos_queue_and_settings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "gdrive"
             (root / "Personal-Harrbor" / "Documents").mkdir(parents=True)
@@ -39,7 +42,7 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             health = api.health()
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.8.0")
+            self.assertEqual(health["version"], "0.9.0")
             self.assertTrue(health["db_ok"])
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
@@ -117,12 +120,6 @@ class HarrborApiV3Tests(unittest.TestCase):
             self.assertEqual(api.list_foto_jobs()["pending_count"], 0)
             self.assertEqual(api.clear_completed_foto_jobs()["removed"], 1)
 
-            # Portfolio config & state
-            api.put_portfolio_config({"dca_ratio": 0.8, "dip_reserve_ratio": 0.2})
-            self.assertEqual(api.get_portfolio_config()["dca_ratio"], 0.8)
-            api.put_portfolio_state({"dip_reserve_pkr": 50000})
-            self.assertEqual(api.get_portfolio_state()["dip_reserve_pkr"], 50000)
-
             # Look wallpapers listing, accent extraction, and upload
             if api.Image is not None:
                 wp_buf = io.BytesIO()
@@ -139,6 +136,20 @@ class HarrborApiV3Tests(unittest.TestCase):
                 self.assertEqual(wp_list[0]["group"], "yours")
                 with self.assertRaises(HTTPException):
                     api.get_look_wallpaper("invalid", "ocean-cat.png")
+
+                # Small copies beside the original never replace it.
+                folder = api.WALLPAPERS_ROOT / "yours"
+                api.Image.new("RGB", (16, 10)).save(folder / "ocean-cat-1600.webp")
+                api.Image.new("RGB", (8, 5)).save(folder / "ocean-cat-thumb.jpg")
+                wp_list = api.list_look_wallpapers()["wallpapers"]
+                self.assertEqual([w["id"] for w in wp_list], ["yours/ocean-cat.png"])
+                self.assertEqual(len(wp_list[0]["paths"]), 3)
+                thumb = api.get_look_wallpaper_thumb("yours", "ocean-cat.png")
+                self.assertIn("wallpaper-thumbs", str(thumb.path))
+                # With only a small copy, that copy is still listed.
+                (folder / "ocean-cat.png").unlink()
+                wp_list = api.list_look_wallpapers()["wallpapers"]
+                self.assertEqual([w["id"] for w in wp_list], ["yours/ocean-cat-1600.webp"])
 
             # Password + optional TOTP 2FA auth lifecycle
             self.assertFalse(api.auth_status()["password_set"])
@@ -325,6 +336,33 @@ class HarrborApiV3Tests(unittest.TestCase):
                         self.assertTrue(api.revoke_all_mcp_tokens()["ok"])
                     finally:
                         srv.shutdown()
+
+
+
+class TelemetryTest(unittest.TestCase):
+    def test_cpu_percent_follows_recent_work(self) -> None:
+        import app as api
+
+        self.assertEqual(api._cpu_percent_between((100, 1000), (150, 1100)), 50.0)
+        self.assertEqual(api._cpu_percent_between((100, 1000), (100, 1100)), 0.0)
+        self.assertEqual(api._cpu_percent_between((100, 1000), (100, 1000)), 0.0)
+
+    def test_wallpaper_names_are_plain_words(self) -> None:
+        import app as api
+
+        for file, name in {
+            "01-the-astrocat-sd.jpg": "The Astrocat",
+            "03-cat-silhouette-in-twilight-forest-qg.jpg": "Cat Silhouette In Twilight Forest",
+            "ocean-cat.png": "Ocean Cat",
+            "07.jpg": "Umbrel 07",
+        }.items():
+            self.assertEqual(api._human_wallpaper_name(file), name)
+
+    def test_portfolio_is_gone(self) -> None:
+        import app as api
+
+        paths = {getattr(r, "path", "") for r in api.app.routes}
+        self.assertFalse([p for p in paths if "portfolio" in p])
 
 
 if __name__ == "__main__":

@@ -6,7 +6,15 @@ import 'package:harrbor_core/harrbor_core.dart';
 const MethodChannel _nativeChannel =
     MethodChannel('com.harrbor.harrbor_app/updater');
 
-enum AppLaunchStatus { launched, unsupportedPlatform, notInstalled, failed }
+enum AppLaunchStatus {
+  launched,
+  unsupportedPlatform,
+  notInstalled,
+
+  /// Android first needs your permission; its screen for that is open.
+  permissionNeeded,
+  failed,
+}
 
 class AppLaunchOutcome {
   const AppLaunchOutcome({
@@ -41,18 +49,14 @@ Future<AppLaunchOutcome> launchInstalledApp(
     }
     try {
       final f = File(target);
-      if (f.existsSync()) {
-        await Process.start(
-          f.path,
-          const [],
-          workingDirectory: f.parent.path,
-          mode: ProcessStartMode.detached,
-        );
-      } else {
-        await Process.start(
-          'cmd',
-          ['/c', 'start', '', target],
-          mode: ProcessStartMode.detached,
+      final opened = openWithWindowsShell(
+        target,
+        workingDirectory: f.existsSync() ? f.parent.path : null,
+      );
+      if (!opened) {
+        return AppLaunchOutcome(
+          status: AppLaunchStatus.failed,
+          message: 'Windows could not open ${app.name}. Check its path in Settings.',
         );
       }
       return AppLaunchOutcome(
@@ -104,7 +108,7 @@ Future<AppLaunchOutcome> launchInstalledApp(
   }
 }
 
-/// Opens Android's native package installer for a local APK file.
+/// Opens Android's own installer for an APK picked on this phone.
 Future<AppLaunchOutcome> installLocalApk(String apkPath) async {
   if (!Platform.isAndroid) {
     return const AppLaunchOutcome(
@@ -112,23 +116,19 @@ Future<AppLaunchOutcome> installLocalApk(String apkPath) async {
       message: 'APK installation is available on Android devices.',
     );
   }
-  final path = apkPath.trim();
-  if (path.isEmpty) {
-    return const AppLaunchOutcome(
-      status: AppLaunchStatus.failed,
-      message: 'Enter a valid local APK file path.',
-    );
-  }
   try {
+    // Android's installer may only read files from this folder of Harrbor's.
+    final dir = await _nativeChannel.invokeMethod<String>('getUpdateDir');
+    final path = '$dir/picked.apk';
+    if (apkPath != path) await File(apkPath).copy(path);
     final outcome = await _nativeChannel.invokeMethod<String>(
       'installApk',
       {'path': path},
     );
     if (outcome == 'permission_required') {
       return const AppLaunchOutcome(
-        status: AppLaunchStatus.failed,
-        message:
-            'Allow "Install unknown apps" for Harrbor in Settings, then try again.',
+        status: AppLaunchStatus.permissionNeeded,
+        message: 'Allow Harrbor to install apps in the screen that opened.',
       );
     }
     return const AppLaunchOutcome(

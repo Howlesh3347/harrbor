@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -324,26 +325,6 @@ class HarrborApiClient {
     return _requestJson('POST', '/api/v1/fotosuper/jobs/clear-completed');
   }
 
-  Future<Map<String, dynamic>> fetchPortfolioConfig() {
-    return _requestJson('GET', '/api/v1/portfolio/config');
-  }
-
-  Future<Map<String, dynamic>> pushPortfolioConfig(Map<String, Object?> payload) {
-    return _requestJson('PUT', '/api/v1/portfolio/config', body: payload);
-  }
-
-  Future<Map<String, dynamic>> fetchPortfolioState() {
-    return _requestJson('GET', '/api/v1/portfolio/state');
-  }
-
-  Future<Map<String, dynamic>> pushPortfolioState(Map<String, Object?> payload) {
-    return _requestJson('PUT', '/api/v1/portfolio/state', body: payload);
-  }
-
-  Future<Map<String, dynamic>> fetchPortfolioQuotes() {
-    return _requestJson('GET', '/api/v1/portfolio/quotes');
-  }
-
   // --- Password & Optional TOTP 2FA Auth ---
 
   Future<Map<String, dynamic>> fetchAuthStatus() {
@@ -471,6 +452,186 @@ class HarrborApiClient {
 
   Future<Map<String, dynamic>> triggerBackupNow() {
     return _requestJson('POST', '/api/v1/backups/run');
+  }
+
+  // ---------------------------------------------------------------- Files
+
+  /// Headers to send with direct file URLs (images, video, PDF viewers).
+  Map<String, String> get authHeaders => config.apiToken.trim().isEmpty
+      ? const {}
+      : {HttpHeaders.authorizationHeader: 'Bearer ${config.apiToken.trim()}'};
+
+  Uri _filesUri(String endpoint, Map<String, String> query) => Uri.parse(
+        '${config.normalizedBaseUrl}/api/v1/files/$endpoint',
+      ).replace(queryParameters: query);
+
+  /// Streams a file; supports HTTP Range for seeking.
+  Uri fileDownloadUri(String logicalPath, {bool inline = true}) =>
+      _filesUri('download', {'path': logicalPath, 'inline': '$inline'});
+
+  /// Cached WebP thumbnail (images, video frames, PDF first pages).
+  Uri fileThumbUri(String logicalPath, {int size = 256}) =>
+      _filesUri('thumb', {'path': logicalPath, 'size': '$size'});
+
+  /// Read-only PDF preview of an Office document.
+  Uri filePreviewUri(String logicalPath) =>
+      _filesUri('preview', {'path': logicalPath});
+
+  String _q(String value) => Uri.encodeQueryComponent(value);
+
+  Future<Map<String, dynamic>> statFile(String path) =>
+      _requestJson('GET', '/api/v1/files/stat?path=${_q(path)}');
+
+  Future<Map<String, dynamic>> readTextFile(String path) =>
+      _requestJson('GET', '/api/v1/files/text?path=${_q(path)}');
+
+  Future<Map<String, dynamic>> writeTextFile(
+    String path,
+    String text, {
+    double? expectedModified,
+  }) =>
+      _requestJson('PUT', '/api/v1/files/text', body: {
+        'path': path,
+        'text': text,
+        if (expectedModified != null) 'expected_modified': expectedModified,
+      });
+
+  Future<Map<String, dynamic>> renameFile(String path, String newName) =>
+      _requestJson('POST', '/api/v1/files/rename',
+          body: {'path': path, 'new_name': newName});
+
+  Future<Map<String, dynamic>> moveFiles(List<String> paths, String destination) =>
+      _requestJson('POST', '/api/v1/files/move',
+          body: {'paths': paths, 'destination': destination});
+
+  Future<Map<String, dynamic>> copyFiles(List<String> paths, String destination) =>
+      _requestJson('POST', '/api/v1/files/copy',
+          body: {'paths': paths, 'destination': destination});
+
+  /// Moves items to Trash (kept 30 days). Returns `trashed: [{id, path}]`.
+  Future<Map<String, dynamic>> deleteFiles(List<String> paths) =>
+      _requestJson('POST', '/api/v1/files/delete', body: {'paths': paths});
+
+  Future<Map<String, dynamic>> listTrash() =>
+      _requestJson('GET', '/api/v1/files/trash');
+
+  Future<Map<String, dynamic>> restoreFromTrash(List<String> ids) =>
+      _requestJson('POST', '/api/v1/files/trash/restore', body: {'ids': ids});
+
+  Future<Map<String, dynamic>> emptyTrash({List<String>? ids}) =>
+      _requestJson('POST', '/api/v1/files/trash/empty',
+          body: {if (ids != null) 'ids': ids});
+
+  Future<Map<String, dynamic>> searchFiles(String query, {String? root}) =>
+      _requestJson(
+        'GET',
+        '/api/v1/files/search?q=${_q(query)}${root == null ? '' : '&root=${_q(root)}'}',
+      );
+
+  Future<Map<String, dynamic>> listArchive(String path) =>
+      _requestJson('GET', '/api/v1/files/archive?path=${_q(path)}');
+
+  Future<Map<String, dynamic>> extractArchive(String path, String destination) =>
+      _requestJson('POST', '/api/v1/files/archive/extract',
+          body: {'path': path, 'destination': destination});
+
+  /// Uploads a file in 8 MB chunks. If the connection drops, it asks the
+  /// server how much arrived and continues from there (up to [maxRetries]).
+  Future<Map<String, dynamic>> uploadFile({
+    required String folder,
+    required String name,
+    required int size,
+    required Stream<List<int>> Function(int start) openRead,
+    void Function(int sent, int total)? onProgress,
+    int chunkSize = 8 * 1024 * 1024,
+    int maxRetries = 8,
+  }) async {
+    final started = await _requestJson('POST', '/api/v1/files/uploads',
+        body: {'folder': folder, 'name': name, 'size': size});
+    final id = '${started['id']}';
+    var offset = 0;
+    var retries = 0;
+    while (offset < size) {
+      try {
+        await for (final chunk in _chunked(openRead(offset), chunkSize)) {
+          final res = await _putBytes('/api/v1/files/uploads/$id?offset=$offset', chunk);
+          offset = (res['offset'] as num).toInt();
+          onProgress?.call(offset, size);
+        }
+      } on Exception {
+        if (++retries > maxRetries) rethrow;
+        await Future<void>.delayed(Duration(seconds: retries * 2));
+        final status = await _requestJson('GET', '/api/v1/files/uploads/$id');
+        offset = (status['offset'] as num).toInt();
+      }
+    }
+    return _requestJson('POST', '/api/v1/files/uploads/$id/complete');
+  }
+
+  Stream<List<int>> _chunked(Stream<List<int>> source, int size) async* {
+    var buffer = BytesBuilder(copy: false);
+    await for (final part in source) {
+      buffer.add(part);
+      while (buffer.length >= size) {
+        final all = buffer.takeBytes();
+        yield all.sublist(0, size);
+        buffer = BytesBuilder(copy: false)..add(all.sublist(size));
+      }
+    }
+    if (buffer.length > 0) yield buffer.takeBytes();
+  }
+
+  Future<Map<String, dynamic>> _putBytes(String path, List<int> bytes) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final request = await client.openUrl('PUT', _uri(path)).timeout(timeout);
+      request.headers.contentType = ContentType.binary;
+      request.contentLength = bytes.length;
+      authHeaders.forEach(request.headers.set);
+      request.add(bytes);
+      final response = await request.close().timeout(const Duration(minutes: 5));
+      final raw = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('HTTP ${response.statusCode}: $raw', uri: _uri(path));
+      }
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Downloads a file to [destination], reporting progress.
+  Future<File> downloadFile(
+    String logicalPath,
+    File destination, {
+    void Function(int received, int? total)? onProgress,
+  }) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final request = await client
+          .getUrl(fileDownloadUri(logicalPath, inline: false))
+          .timeout(timeout);
+      authHeaders.forEach(request.headers.set);
+      final response = await request.close();
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}',
+            uri: fileDownloadUri(logicalPath));
+      }
+      await destination.parent.create(recursive: true);
+      final tmp = File('${destination.path}.part');
+      final sink = tmp.openWrite();
+      var received = 0;
+      final total = response.contentLength >= 0 ? response.contentLength : null;
+      await for (final chunk in response) {
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(received, total);
+      }
+      await sink.close();
+      return await tmp.rename(destination.path);
+    } finally {
+      client.close(force: true);
+    }
   }
 
   // --- Remote Access (harrbor-mcp) Control Bridge ---

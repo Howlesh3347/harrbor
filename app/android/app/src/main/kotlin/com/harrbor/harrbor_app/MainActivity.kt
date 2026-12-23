@@ -1,8 +1,11 @@
 package com.harrbor.harrbor_app
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -11,6 +14,88 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    /** Logo to switch the launcher icon to once the app is out of sight. */
+    private var pendingLogo: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestFullRefreshRate()
+    }
+
+    /**
+     * Many phones run apps at 60 Hz unless they ask for more. Picks the fastest
+     * mode at the resolution already in use.
+     */
+    private fun requestFullRefreshRate() {
+        val screen =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+        val now = screen.mode
+        val best = screen.supportedModes
+            .filter {
+                it.physicalWidth == now.physicalWidth &&
+                    it.physicalHeight == now.physicalHeight
+            }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = best.modeId
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        pendingLogo?.let { applyLauncherIcon(it) }
+        pendingLogo = null
+    }
+
+    private fun alias(logo: String) =
+        ComponentName(packageName, "com.harrbor.harrbor_app.Logo_$logo")
+
+    private fun isOn(logo: String): Boolean =
+        when (packageManager.getComponentEnabledSetting(alias(logo))) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> logo == DEFAULT_LOGO
+            else -> false
+        }
+
+    /** Turns the new icon on before the old one off, so one is always there. */
+    private fun applyLauncherIcon(logo: String) {
+        if (logo !in LOGOS || isOn(logo)) return
+        packageManager.setComponentEnabledSetting(
+            alias(logo),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        for (other in LOGOS) {
+            if (other != logo && isOn(other)) {
+                packageManager.setComponentEnabledSetting(
+                    alias(other),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_LOGO = "night"
+        val LOGOS = listOf(
+            "umbrella",
+            "anchor",
+            "night",
+            "lighthouse",
+            "beacon",
+            "compass",
+            "wave",
+            "sail",
+            "monogram",
+        )
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
@@ -24,6 +109,12 @@ class MainActivity : FlutterActivity() {
                         dir.mkdirs()
                     }
                     result.success(dir.absolutePath)
+                }
+
+                "setLauncherIcon" -> {
+                    // Changing it now could close the app on some phones.
+                    pendingLogo = call.argument<String>("logo")
+                    result.success(null)
                 }
 
                 "getPrivateDir" -> {

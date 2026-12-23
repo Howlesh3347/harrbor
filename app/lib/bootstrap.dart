@@ -6,11 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:mod_files/mod_files.dart';
-import 'package:mod_portfolio/mod_portfolio.dart';
 import 'package:mod_system/mod_system.dart';
 
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
+import 'services/theme_clock.dart';
 import 'services/wallpaper_manager.dart';
 import 'version.dart';
 
@@ -34,6 +34,9 @@ class HarrborRuntime {
     }
     settings.addListener(_scheduleAutoSync);
   }
+
+  late final ThemeClock themeClock =
+      ThemeClock(settings: settings, device: defaultDeviceKind);
 
   final SettingsStore settings;
   final ModuleRegistry registry;
@@ -99,47 +102,52 @@ class HarrborRuntime {
     }
   }
 
-  Future<void> loadPersistedSettings() async {
+  /// Loads everything saved on this device: settings, session, wallpaper.
+  ///
+  /// No network, so it finishes in a moment and can run before the first
+  /// frame. The opening animation then has the right logo and wallpaper.
+  Future<void> loadLocal() async {
     await _ensureAndroidPersistence();
-    final p = _activePersistence;
-    if (p != null) {
-      try {
-        await p.loadInto(settings);
-        final savedUrl = settings.resolve<String>(
-          HarrborSettingKeys.syncServerUrl,
-          device: defaultDeviceKind,
-          fallback: HarrborSettingKeys.defaultSyncServerUrl,
-        );
-        connection.updateConfig(HarrborServerConfig(baseUrl: savedUrl));
-      } catch (_) {
-        // Fall back silently to defaults if local file is missing or unreadable.
-      }
+    try {
+      await _activePersistence?.loadInto(settings);
+    } catch (_) {
+      // Missing or unreadable file: start from the defaults.
     }
-    final sp = sessionPersistence;
-    if (sp != null) {
-      try {
-        final saved = await sp.load();
-        if (saved != null && saved.apiToken.isNotEmpty) {
-          connection.updateConfig(saved);
+    connection.updateConfig(HarrborServerConfig(
+      baseUrl: settings.resolve<String>(
+        HarrborSettingKeys.syncServerUrl,
+        device: defaultDeviceKind,
+        fallback: HarrborSettingKeys.defaultSyncServerUrl,
+      ),
+    ));
+    await wallpapers.initFromCache();
+  }
+
+  /// Signs in with the saved session and brings settings up to date.
+  Future<void> connect() async {
+    try {
+      final saved = await sessionPersistence?.load();
+      if (saved != null && saved.apiToken.isNotEmpty) {
+        connection.updateConfig(saved);
+        final api = HarrborApiClient(config: saved);
+        final health = await api.checkHealth();
+        // Settings come down BEFORE wallpapers sync and before anything is
+        // sent up, so this device never overwrites newer choices.
+        if (health.ok) {
           try {
-            final api = HarrborApiClient(config: saved);
-            final health = await api.checkHealth();
-            connection.setHealth(health);
-            if (health.ok) {
-              // Pull server settings BEFORE enabling auto-push so a stale/fresh device
-              // never overwrites newer preferences on the other device.
-              await pullSettingsQuietly(api);
-            }
+            await pullSettingsQuietly(api);
           } catch (_) {
-            // Keep local-first state quietly on network error.
+            // Online but settings could not be read: use the saved ones.
           }
         }
-      } catch (_) {
-        // Keep local-first state quietly on load error.
+        connection.setHealth(health);
       }
+    } catch (_) {
+      // Stay with what is saved on this device.
     }
     _initialLoadDone = true;
-    await wallpapers.initFromCache();
+    // After settings are up to date, so an old schedule is not applied.
+    themeClock.start();
   }
 
   void dispose() {
@@ -149,6 +157,7 @@ class HarrborRuntime {
       settings.removeListener(_schedulePersist);
     }
     settings.removeListener(_scheduleAutoSync);
+    themeClock.dispose();
     wallpapers.dispose();
     installedApps.dispose();
     notifications.dispose();
@@ -219,6 +228,7 @@ HarrborRuntime bootstrapHarrbor({
   SettingsPersistence? persistence,
   SessionPersistence? sessionPersistence,
   HarrborUpdateController? updater,
+  DriveRepository offlineFiles = const SignedOutDriveRepository(),
 }) {
   final kind = deviceKind ?? detectDeviceKind();
   final settings = SettingsStore();
@@ -244,10 +254,10 @@ HarrborRuntime bootstrapHarrbor({
   // Swappable Layer 1 modules.
   registry.register(
     FilesModule(
+      repository: offlineFiles,
       cacheFilePath: persistence != null ? defaultFilesCachePath() : null,
     ),
   );
-  registry.register(const PortfolioModule());
 
   return HarrborRuntime(
     settings: settings,

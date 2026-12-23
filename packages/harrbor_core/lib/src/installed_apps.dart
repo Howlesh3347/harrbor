@@ -15,7 +15,6 @@ class InstalledAppEntry {
     this.windowsTarget = '',
     this.androidPackage = '',
     this.iconKey = 'apps',
-    this.showInDial = true,
   });
 
   final String id;
@@ -24,7 +23,6 @@ class InstalledAppEntry {
   final String windowsTarget;
   final String androidPackage;
   final String iconKey;
-  final bool showInDial;
 
   bool isSupportedOn(DeviceKind device) {
     return switch (device) {
@@ -49,7 +47,6 @@ class InstalledAppEntry {
     String? windowsTarget,
     String? androidPackage,
     String? iconKey,
-    bool? showInDial,
   }) {
     return InstalledAppEntry(
       id: id ?? this.id,
@@ -58,7 +55,6 @@ class InstalledAppEntry {
       windowsTarget: windowsTarget ?? this.windowsTarget,
       androidPackage: androidPackage ?? this.androidPackage,
       iconKey: iconKey ?? this.iconKey,
-      showInDial: showInDial ?? this.showInDial,
     );
   }
 
@@ -69,7 +65,6 @@ class InstalledAppEntry {
         'windows_target': windowsTarget,
         'android_package': androidPackage,
         'icon_key': iconKey,
-        'show_in_dial': showInDial,
       };
 
   factory InstalledAppEntry.fromJson(Map<String, dynamic> json) {
@@ -80,7 +75,6 @@ class InstalledAppEntry {
       windowsTarget: '${json['windows_target'] ?? ''}'.trim(),
       androidPackage: '${json['android_package'] ?? ''}'.trim(),
       iconKey: '${json['icon_key'] ?? 'apps'}'.trim(),
-      showInDial: json['show_in_dial'] != false,
     );
   }
 }
@@ -124,9 +118,6 @@ class InstalledAppsStore extends ChangeNotifier {
     return List<InstalledAppEntry>.from(defaultEntries);
   }
 
-  List<InstalledAppEntry> get dialApps =>
-      apps.where((a) => a.showInDial).toList(growable: false);
-
   InstalledAppEntry? byId(String id) {
     for (final app in apps) {
       if (app.id == id) return app;
@@ -163,14 +154,6 @@ class InstalledAppsStore extends ChangeNotifier {
       jsonEncode(next.map((e) => e.toJson()).toList(growable: false)),
     );
     notifyListeners();
-  }
-
-  void toggleInDial(String id, bool show) {
-    final next = [
-      for (final item in apps)
-        item.id == id ? item.copyWith(showInDial: show) : item,
-    ];
-    _save(next);
   }
 
   @override

@@ -1,4 +1,3 @@
-import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
@@ -267,10 +266,9 @@ class _SignInScreenState extends State<SignInScreen> {
         HarrborWallpaperBackdrop(
           wallpaperId: widget.wallpaperId,
           photoFile: photoFile,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-            child: const ColoredBox(color: Color(0x9E06070A)),
-          ),
+          blur: 24,
+          dim: 0.6,
+          child: const SizedBox.expand(),
         ),
         SafeArea(
           child: Center(
@@ -344,33 +342,30 @@ class _SignInScreenState extends State<SignInScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         if (_mode == _SignInMode.twoFactor)
-                          TextButton(
+                          HarrborButton(
+                            label: 'Back',
+                            variant: HarrborButtonVariant.ghost,
                             onPressed: _busy
                                 ? null
                                 : () => setState(() {
                                       _mode = _SignInMode.password;
                                       _error = null;
                                     }),
-                            child: const Text('Back'),
                           )
                         else
-                          TextButton(
+                          HarrborButton(
+                            label: _showServerField ? 'Hide server' : 'Server address',
+                            variant: HarrborButtonVariant.ghost,
                             onPressed: () => setState(
                               () => _showServerField = !_showServerField,
                             ),
-                            child: Text(
-                              _showServerField ? 'Hide server' : 'Server URL',
-                              style: TextStyle(color: t.textLabel, fontSize: 12),
-                            ),
                           ),
                         const SizedBox(width: 12),
-                        TextButton(
+                        HarrborButton(
                           key: const ValueKey('continue_offline_btn'),
+                          label: 'Continue offline',
+                          variant: HarrborButtonVariant.ghost,
                           onPressed: widget.onContinueOffline,
-                          child: Text(
-                            'Continue offline',
-                            style: TextStyle(color: t.textLabel, fontSize: 12),
-                          ),
                         ),
                       ],
                     ),

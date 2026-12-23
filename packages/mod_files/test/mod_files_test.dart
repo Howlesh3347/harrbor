@@ -13,7 +13,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    const module = FilesModule();
+    const module = FilesModule(repository: SampleDriveRepository());
     final host = ModuleHost(
       deviceKind: DeviceKind.desktop,
       settings: SettingsStore(),
@@ -41,7 +41,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Architecture-Notes.md'), findsOneWidget);
 
-    await tester.tap(find.text('/Work-Nextcloud'));
+    await tester.tap(find.text('Work (read-only)').first);
     await tester.pumpAndSettle();
     expect(find.text('Read-only'), findsWidgets);
     expect(find.text('Projects'), findsOneWidget);
@@ -54,7 +54,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    const module = FilesModule();
+    const module = FilesModule(repository: SampleDriveRepository());
     final host = ModuleHost(
       deviceKind: DeviceKind.android,
       settings: SettingsStore(),
@@ -69,6 +69,25 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('/Personal-Harrbor'), findsWidgets);
+    expect(find.text('My files'), findsWidgets);
+  });
+
+  testWidgets('signed out, Files never shows made-up files', (tester) async {
+    const module = FilesModule();
+    final host = ModuleHost(
+      deviceKind: DeviceKind.android,
+      settings: SettingsStore(),
+      storage: const SystemFallbackStorageProvider(),
+      openModule: (_) {},
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: HarrborTheme.dark(),
+        home: Scaffold(body: Builder(builder: (c) => module.buildHome(c, host))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to see your files'), findsOneWidget);
+    expect(find.text('Documents'), findsNothing);
   });
 }

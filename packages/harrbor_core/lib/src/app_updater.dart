@@ -4,32 +4,47 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-/// Compares two semantic version strings (ignoring leading `v`/`V`, `-pre`, and `+build`).
+/// Compares two semantic versions (ignoring a leading `v` and `+build`).
+///
+/// A test build such as `0.10.0-beta.2` is newer than `0.10.0-beta.1` and older
+/// than the finished `0.10.0`.
 ///
 /// Returns `< 0` when [a] < [b], `0` when equal, and `> 0` when [a] > [b].
 int compareSemVer(String a, String b) {
-  List<int> parse(String raw) {
+  (List<int>, List<String>) parse(String raw) {
     var cleaned = raw.trim();
     if (cleaned.startsWith('v') || cleaned.startsWith('V')) {
       cleaned = cleaned.substring(1);
     }
-    final plusIdx = cleaned.indexOf('+');
-    if (plusIdx >= 0) cleaned = cleaned.substring(0, plusIdx);
-    final dashIdx = cleaned.indexOf('-');
-    if (dashIdx >= 0) cleaned = cleaned.substring(0, dashIdx);
-    final parts = cleaned.split('.');
-    return List<int>.generate(
-      3,
-      (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+    cleaned = cleaned.split('+').first;
+    final dash = cleaned.indexOf('-');
+    final pre = dash < 0 ? '' : cleaned.substring(dash + 1);
+    final parts = (dash < 0 ? cleaned : cleaned.substring(0, dash)).split('.');
+    return (
+      List<int>.generate(
+        3,
+        (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+      ),
+      pre.isEmpty ? const [] : pre.split('.'),
     );
   }
 
-  final pa = parse(a);
-  final pb = parse(b);
+  final (na, pa) = parse(a);
+  final (nb, pb) = parse(b);
   for (var i = 0; i < 3; i++) {
-    if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
+    if (na[i] != nb[i]) return na[i].compareTo(nb[i]);
   }
-  return 0;
+  if (pa.isEmpty || pb.isEmpty) {
+    if (pa.isEmpty && pb.isEmpty) return 0;
+    return pa.isEmpty ? 1 : -1;
+  }
+  for (var i = 0; i < pa.length && i < pb.length; i++) {
+    final x = int.tryParse(pa[i]);
+    final y = int.tryParse(pb[i]);
+    final c = x != null && y != null ? x.compareTo(y) : pa[i].compareTo(pb[i]);
+    if (c != 0) return c;
+  }
+  return pa.length.compareTo(pb.length);
 }
 
 /// Metadata parsed from a GitHub Release payload.
@@ -41,6 +56,7 @@ class HarrborAppRelease {
     required this.htmlUrl,
     this.windowsAssetUrl,
     this.androidAssetUrl,
+    this.checksumsUrl,
     this.publishedAt,
   });
 
@@ -50,6 +66,9 @@ class HarrborAppRelease {
   final String htmlUrl;
   final String? windowsAssetUrl;
   final String? androidAssetUrl;
+
+  /// SHA256SUMS.txt published with the release, if any.
+  final String? checksumsUrl;
   final DateTime? publishedAt;
 
   factory HarrborAppRelease.fromGitHubJson(Map<String, dynamic> json) {
@@ -59,6 +78,7 @@ class HarrborAppRelease {
         : tag;
     String? windowsUrl;
     String? androidUrl;
+    String? checksumsUrl;
     final rawAssets = json['assets'];
     if (rawAssets is List) {
       for (final item in rawAssets) {
@@ -66,7 +86,9 @@ class HarrborAppRelease {
         final name = '${item['name'] ?? ''}'.toLowerCase();
         final url = '${item['browser_download_url'] ?? ''}'.trim();
         if (url.isEmpty) continue;
-        if (windowsUrl == null &&
+        if (name == 'sha256sums.txt') {
+          checksumsUrl = url;
+        } else if (windowsUrl == null &&
             name.endsWith('.zip') &&
             name.contains('windows')) {
           windowsUrl = url;
@@ -96,6 +118,7 @@ class HarrborAppRelease {
       htmlUrl: '${json['html_url'] ?? ''}'.trim(),
       windowsAssetUrl: windowsUrl,
       androidAssetUrl: androidUrl,
+      checksumsUrl: checksumsUrl,
       publishedAt: DateTime.tryParse('${json['published_at'] ?? ''}'),
     );
   }
@@ -155,6 +178,20 @@ class HarrborUpdateController extends ChangeNotifier {
   String? _statusMessage;
   String? _errorMessage;
   DateTime? _lastCheckedAt;
+  final List<String> _log = [];
+
+  /// What the last install did, line by line, with any error in full.
+  List<String> get log => List.unmodifiable(_log);
+
+  static const int _maxLogLines = 400;
+
+  void _addToLog(String text) {
+    final at = DateTime.now().toIso8601String().substring(11, 19);
+    final lines = const LineSplitter().convert(text.trim());
+    for (var i = 0; i < lines.length && _log.length < _maxLogLines; i++) {
+      _log.add(i == 0 ? '$at  ${lines[i]}' : lines[i]);
+    }
+  }
 
   HarrborUpdateStatus get status => _status;
   HarrborAppRelease? get availableRelease => _availableRelease;
@@ -167,9 +204,34 @@ class HarrborUpdateController extends ChangeNotifier {
       _availableRelease != null &&
       compareSemVer(_availableRelease!.version, currentVersion) > 0;
 
+  /// Whether an automatic check should run now. [everyMinutes] of 0 means the
+  /// user turned automatic checks off.
+  bool isCheckDue(int everyMinutes, {DateTime? now}) {
+    if (everyMinutes <= 0) return false;
+    final last = _lastCheckedAt;
+    if (last == null) return true;
+    return (now ?? DateTime.now()).difference(last).inMinutes >= everyMinutes;
+  }
+
   Uri get _latestReleaseUri =>
       latestReleaseUriOverride ??
-      Uri.parse('https://api.github.com/repos/$repoSlug/releases/latest');
+      Uri.parse('https://api.github.com/repos/$repoSlug/releases?per_page=20');
+
+  /// The newest usable release in a GitHub release list.
+  static Map<String, dynamic> newestRelease(List<dynamic> releases) {
+    Map<String, dynamic>? best;
+    for (final r in releases.whereType<Map<String, dynamic>>()) {
+      if (r['draft'] == true || r['prerelease'] == true) continue;
+      // A release appears before its files finish uploading.
+      if (r['assets'] is! List || (r['assets'] as List).isEmpty) continue;
+      if (best == null ||
+          compareSemVer('${r['tag_name']}', '${best['tag_name']}') > 0) {
+        best = r;
+      }
+    }
+    if (best == null) throw const FormatException('No releases published yet');
+    return best;
+  }
 
   /// Checks the latest GitHub Release tag against [currentVersion].
   ///
@@ -220,10 +282,22 @@ class HarrborUpdateController extends ChangeNotifier {
     }
   }
 
+  /// Offers [release] without asking GitHub, for tests.
+  void offerForTest(HarrborAppRelease release) {
+    _availableRelease = release;
+    _status = HarrborUpdateStatus.available;
+    _statusMessage = 'Version ${release.version} is available.';
+    notifyListeners();
+  }
+
   /// Downloads and launches installation of [availableRelease] using [installer].
-  Future<void> installAvailableUpdate() async {
+  ///
+  /// [using] replaces [installer], for tests.
+  Future<void> installAvailableUpdate({
+    HarrborUpdateInstallCallback? using,
+  }) async {
     final release = _availableRelease;
-    final installFn = installer;
+    final installFn = using ?? installer;
     if (release == null || installFn == null) return;
     if (_status == HarrborUpdateStatus.downloading ||
         _status == HarrborUpdateStatus.installing) {
@@ -233,13 +307,24 @@ class HarrborUpdateController extends ChangeNotifier {
     _status = HarrborUpdateStatus.downloading;
     _progress = null;
     _errorMessage = null;
-    _statusMessage = 'Downloading v${release.version}...';
+    _statusMessage = 'Getting v${release.version} ready...';
+    _log.clear();
+    _addToLog('Updating from v$currentVersion to v${release.version}');
     notifyListeners();
 
+    // A download reports many times a second; the log gets each stage once.
+    String withoutPercent(String stage) =>
+        stage.replaceAll(RegExp(r'\s*\(?\d+%\)?'), '');
+    var lastStage = '';
     try {
       final result = await installFn(release, (progress, stage) {
         _progress = progress;
         _statusMessage = stage;
+        final plain = withoutPercent(stage);
+        if (plain != lastStage) {
+          lastStage = plain;
+          _addToLog(plain);
+        }
         if (stage.toLowerCase().contains('install')) {
           _status = HarrborUpdateStatus.installing;
         } else {
@@ -249,6 +334,7 @@ class HarrborUpdateController extends ChangeNotifier {
       });
 
       _progress = null;
+      _addToLog(result.message);
       if (result.ok) {
         _status = HarrborUpdateStatus.readyToInstall;
         _statusMessage = result.message;
@@ -266,7 +352,9 @@ class HarrborUpdateController extends ChangeNotifier {
     } catch (err) {
       _progress = null;
       _status = HarrborUpdateStatus.error;
-      _errorMessage = 'Update failed: $err';
+      _errorMessage = 'The update could not be installed. '
+          'Try again, or see what happened below.';
+      _addToLog('Failed: $err');
       _statusMessage = null;
       notifyListeners();
     }
@@ -310,6 +398,11 @@ class HarrborUpdateController extends ChangeNotifier {
         client.close(force: true);
       }
 
+      if (statusCode == HttpStatus.forbidden || statusCode == 429) {
+        throw const HttpException(
+          'GitHub is limiting requests right now. Try again in an hour',
+        );
+      }
       if (statusCode < 200 || statusCode >= 300) {
         throw HttpException(
           'GitHub returned HTTP $statusCode',
@@ -317,9 +410,8 @@ class HarrborUpdateController extends ChangeNotifier {
         );
       }
       final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is List) return newestRelease(decoded);
       throw const FormatException('Unexpected GitHub release payload');
     }
     throw StateError('Unreachable');

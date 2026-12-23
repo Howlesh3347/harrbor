@@ -1,18 +1,27 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'src/file_actions.dart';
+import 'src/file_cache.dart';
+import 'src/file_viewer.dart';
 import 'src/models.dart';
+import 'src/trash_view.dart';
 
+export 'src/file_actions.dart' show FileActions, UploadQueue;
+export 'src/file_cache.dart' show FileCache;
+export 'src/file_viewer.dart' show openFileViewer;
 export 'src/models.dart';
+export 'src/trash_view.dart' show TrashList, showTrash;
 
 /// Swappable file explorer module layered on top of Layer 0 [StorageProvider].
 class FilesModule extends HarrborModule {
   const FilesModule({
-    this.repository = const SampleDriveRepository(),
+    this.repository = const SignedOutDriveRepository(),
     this.cacheFilePath,
   });
 
@@ -85,13 +94,53 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   double? _liveTotalTb;
   bool _loading = false;
 
+  final FileCache _cache = FileCache();
+  final UploadQueue _uploads = UploadQueue();
+  bool _selectMode = false;
+  final _scroll = HarrborScrollController();
+  final Set<String> _selectedPaths = {};
+  List<DriveEntry>? _searchResults;
+  bool _searching = false;
+  bool _dragOver = false;
+
+  FileActions? get _actions {
+    final client = widget.connection.client;
+    if (client == null) return null;
+    return FileActions(
+      context: context,
+      client: client,
+      refresh: _refreshIfConnected,
+      uploads: _uploads,
+      onRemoved: (items) {
+        if (!mounted) return;
+        final gone = {for (final e in items) e.fullPath};
+        setState(() {
+          final live = _liveEntries;
+          if (live != null) {
+            _liveEntries = [for (final e in live) if (!gone.contains(e.fullPath)) e];
+          }
+          _searchResults = _searchResults == null
+              ? null
+              : [for (final e in _searchResults!) if (!gone.contains(e.fullPath)) e];
+        });
+      },
+    );
+  }
+
+  bool get _canWrite => widget.connection.isConnected && !_root.isReadOnly;
+
   @override
   void initState() {
     super.initState();
     _searchController = TextEditingController();
     _loadDiskCache();
     widget.connection.addListener(_refreshIfConnected);
+    _uploads.addListener(_onUploadsChanged);
     _refreshIfConnected();
+  }
+
+  void _onUploadsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _loadDiskCache() {
@@ -163,7 +212,10 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
   @override
   void dispose() {
     widget.connection.removeListener(_refreshIfConnected);
+    _uploads.removeListener(_onUploadsChanged);
+    _uploads.dispose();
     _searchController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -232,6 +284,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
 
   void _selectRoot(DriveRootScope root) {
     setState(() {
+      _searchResults = null;
+      _selectedPaths.clear();
+      _selectMode = false;
       _root = root;
       _currentPath = root.path;
       _selected = null;
@@ -245,6 +300,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
 
   void _navigateTo(String path) {
     setState(() {
+      _searchResults = null;
+      _selectedPaths.clear();
       _currentPath = path;
       _selected = null;
       _liveEntries = null;
@@ -257,32 +314,26 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
     final client = widget.connection.client;
     if (client == null || _root.isReadOnly) return;
     final ctrl = TextEditingController();
-    final name = await showDialog<String>(
+    final create = await showHarrborDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('New folder'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Folder name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(ctrl.text.trim()),
-            child: const Text('Create'),
-          ),
-        ],
+      title: 'New folder',
+      content: HarrborField(
+        controller: ctrl,
+        label: 'Name',
+        autofocus: true,
       ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(
+          label: 'Create',
+          result: true,
+          variant: HarrborButtonVariant.primary,
+        ),
+      ],
     );
+    final name = ctrl.text.trim();
     ctrl.dispose();
-    if (name == null || name.isEmpty) return;
+    if (create != true || name.isEmpty) return;
     await client.createFolder('$_currentPath/$name');
     await _refreshIfConnected();
   }
@@ -320,17 +371,57 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         .toList(growable: false);
   }
 
-  IconData _iconFor(DriveEntryKind kind) => switch (kind) {
-        DriveEntryKind.folder => Icons.folder_outlined,
-        DriveEntryKind.document => Icons.description_outlined,
-        DriveEntryKind.image => Icons.image_outlined,
-        DriveEntryKind.archive => Icons.archive_outlined,
-        DriveEntryKind.other => Icons.insert_drive_file_outlined,
-      };
+  /// Icon only on phones, so the actions fit on one row.
+  Widget _toolbarAction({
+    required bool compact,
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) =>
+      compact
+          ? HarrborIconButton(icon: icon, label: label, onPressed: onPressed)
+          : HarrborButton(icon: icon, label: label, onPressed: onPressed);
+
+  IconData _iconFor(DriveEntry entry) {
+    if (entry.kind == DriveEntryKind.folder) return Icons.folder_outlined;
+    return switch (viewerKindFor(entry.name)) {
+      FileViewerKind.image => Icons.image_outlined,
+      FileViewerKind.video => Icons.movie_outlined,
+      FileViewerKind.audio => Icons.music_note_outlined,
+      FileViewerKind.pdf => Icons.picture_as_pdf_outlined,
+      FileViewerKind.office => Icons.description_outlined,
+      FileViewerKind.markdown => Icons.notes_rounded,
+      FileViewerKind.csv => Icons.table_chart_outlined,
+      FileViewerKind.text => Icons.article_outlined,
+      FileViewerKind.archive => Icons.folder_zip_outlined,
+      FileViewerKind.other => Icons.insert_drive_file_outlined,
+    };
+  }
 
   void _handleTapEntry(DriveEntry entry, bool isDesktop) {
+    if (_selectMode) {
+      setState(() {
+        if (!_selectedPaths.remove(entry.fullPath)) {
+          _selectedPaths.add(entry.fullPath);
+        }
+      });
+      return;
+    }
     if (entry.isFolder) {
       _navigateTo(entry.fullPath);
+      return;
+    }
+    final client = widget.connection.client;
+    if (client != null) {
+      final list = _searchResults ?? _visibleEntries;
+      openFileViewer(
+        context,
+        client: client,
+        entries: list,
+        index: list.indexOf(entry),
+        cache: _cache,
+        onChanged: (_) => _refreshIfConnected(),
+      );
       return;
     }
     setState(() => _selected = entry);
@@ -348,10 +439,218 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
     }
   }
 
+  List<DriveEntry> get _selectedEntries => [
+        for (final e in (_searchResults ?? _visibleEntries))
+          if (_selectedPaths.contains(e.fullPath)) e,
+      ];
+
+  Future<void> _showEntryMenu(DriveEntry entry, Offset position) async {
+    final actions = _actions;
+    if (actions == null) return;
+    final writable = !entry.readOnly;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(position.dx, position.dy, position.dx, position.dy),
+      color: const Color(0xF2141418),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      items: [
+        const PopupMenuItem(value: 'open', child: Text('Open')),
+        if (writable) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+        if (writable) const PopupMenuItem(value: 'move', child: Text('Move to…')),
+        const PopupMenuItem(value: 'copy', child: Text('Copy to…')),
+        const PopupMenuItem(value: 'select', child: Text('Select')),
+        if (writable)
+          const PopupMenuItem(
+            value: 'delete',
+            child: Text('Move to Trash', style: TextStyle(color: Color(0xFFFF8A80))),
+          ),
+      ],
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'open':
+        _handleTapEntry(entry, true);
+      case 'rename':
+        await actions.rename(entry);
+      case 'move':
+        await actions.transfer([entry], copy: false);
+      case 'copy':
+        await actions.transfer([entry], copy: true);
+      case 'select':
+        setState(() {
+          _selectMode = true;
+          _selectedPaths.add(entry.fullPath);
+        });
+      case 'delete':
+        await actions.delete([entry]);
+    }
+  }
+
+  Future<void> _openTrash() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    await showTrash(context, client: client);
+    if (mounted) await _refreshIfConnected();
+  }
+
+  Future<void> _searchEverywhere() async {
+    final client = widget.connection.client;
+    final q = _query.trim();
+    if (client == null || q.isEmpty) return;
+    setState(() => _searching = true);
+    try {
+      final res = await client.searchFiles(q);
+      final results = [
+        for (final r in (res['results'] as List? ?? const []))
+          DriveEntry(
+            id: '${(r as Map)['path']}',
+            name: '${r['name']}',
+            parentPath: '${r['parent']}',
+            kind: r['is_dir'] == true
+                ? DriveEntryKind.folder
+                : _parseKind('${r['kind'] == 'pdf' || r['kind'] == 'text' || r['kind'] == 'office' ? 'document' : r['kind']}'),
+            sizeLabel: r['is_dir'] == true ? '' : formatBytes((r['size_bytes'] as num?)?.toInt() ?? 0),
+            modifiedLabel: '',
+            readOnly: r['read_only'] == true,
+          ),
+      ];
+      if (mounted) setState(() => _searchResults = results);
+    } catch (err) {
+      if (mounted) {
+        showHarrborToast(context, title: 'Search failed', message: '$err', icon: Icons.error_outline);
+      }
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Widget _withEntryGestures(DriveEntry entry, Widget child) {
+    if (!widget.connection.isConnected) return child;
+    return GestureDetector(
+      onSecondaryTapDown: (d) => _showEntryMenu(entry, d.globalPosition),
+      onLongPressStart: (d) => _showEntryMenu(entry, d.globalPosition),
+      child: child,
+    );
+  }
+
+  Widget _buildSelectionBar(HarrborThemeTokens t) {
+    final actions = _actions;
+    final selected = _selectedEntries;
+    final writable = selected.isNotEmpty && selected.every((e) => !e.readOnly);
+    return Wrap(
+      spacing: t.spaceSm,
+      runSpacing: t.spaceSm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          '${selected.length} selected',
+          style: TextStyle(color: t.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        if (writable)
+          HarrborButton(
+            label: 'Move to…',
+            icon: Icons.drive_file_move_outline,
+            onPressed: actions == null ? null : () => actions.transfer(selected, copy: false),
+          ),
+        HarrborButton(
+          label: 'Copy to…',
+          icon: Icons.copy_rounded,
+          onPressed: actions == null || selected.isEmpty ? null : () => actions.transfer(selected, copy: true),
+        ),
+        if (writable)
+          HarrborButton(
+            label: 'Move to Trash',
+            icon: Icons.delete_outline_rounded,
+            variant: HarrborButtonVariant.destructive,
+            onPressed: actions == null
+                ? null
+                : () async {
+                    await actions.delete(selected);
+                    if (mounted) setState(_selectedPaths.clear);
+                  },
+          ),
+        HarrborButton(
+          label: 'Done',
+          variant: HarrborButtonVariant.ghost,
+          onPressed: () => setState(() {
+            _selectMode = false;
+            _selectedPaths.clear();
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUploadStrip(HarrborThemeTokens t) {
+    final active = _uploads.active;
+    if (active.isEmpty) return const SizedBox.shrink();
+    final current = active.first;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_upload_outlined, size: 16, color: t.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  active.length == 1
+                      ? 'Uploading ${current.name}'
+                      : 'Uploading ${current.name} and ${active.length - 1} more',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: t.textSecondary, fontSize: 12),
+                ),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: current.total == 0 ? null : current.progress,
+                    minHeight: 4,
+                    color: t.brandLightest,
+                    backgroundColor: t.groupFill,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _thumbOrIcon(DriveEntry entry, HarrborThemeTokens t) {
+    final client = widget.connection.client;
+    final fallback = Container(
+      width: 68,
+      height: 58,
+      decoration: BoxDecoration(
+        color: t.buttonFill,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Icon(_iconFor(entry), size: 28, color: t.textSecondary),
+    );
+    if (client == null || !hasThumbnail(entry.name)) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.network(
+        client.fileThumbUri(entry.fullPath, size: 256).toString(),
+        headers: client.authHeaders,
+        width: 120,
+        height: 84,
+        cacheWidth: 240,
+        fit: BoxFit.cover,
+        errorBuilder: (context, _, __) => fallback,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final entries = _visibleEntries;
+    final entries = _searchResults ?? _visibleEntries;
     final usedTb = _liveUsedTb ?? widget.repository.usedTb;
     final totalTb = _liveTotalTb ?? widget.repository.totalTb;
     final isLive = _liveEntries != null;
@@ -360,12 +659,14 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         ? 'Live Drive'
         : (isCached
             ? 'Cached'
-            : (widget.connection.isConnected ? 'Syncing' : 'Preview'));
+            : (widget.connection.isConnected ? 'Syncing' : 'Offline'));
     final statusBadgeTone = isLive
         ? HarrborBadgeTone.healthy
         : (isCached ? HarrborBadgeTone.warning : HarrborBadgeTone.neutral);
 
-    return LayoutBuilder(
+    return HarrborBackHandler(
+      onBack: _goBack,
+      child: LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop =
             constraints.maxWidth >= HarrborTheme.desktopBreakpoint;
@@ -380,12 +681,13 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 TextButton(
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: EdgeInsets.only(left: i == 0 ? 0 : 6, right: 6),
+                    minimumSize: const Size(0, 32),
                   ),
                   onPressed: () => _navigateTo(_breadcrumbs[i]),
                   child: Text(
                     i == 0
-                        ? _breadcrumbs[i]
+                        ? _root.label
                         : _breadcrumbs[i].split('/').last,
                     style: TextStyle(
                       color: i == _breadcrumbs.length - 1
@@ -403,6 +705,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
           ),
         );
 
+        final isPhone = constraints.maxWidth < HarrborTheme.mobileBreakpoint;
         final toolbar = Wrap(
           spacing: t.spaceSm,
           runSpacing: t.spaceSm,
@@ -416,23 +719,22 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 onChanged: (value) => setState(() => _query = value),
               ),
             ),
-            SegmentedButton<bool>(
+            HarrborSegmented<bool>(
               key: const ValueKey('files_view_toggle'),
-              segments: const [
-                ButtonSegment(
+              options: const [
+                HarrborOption(
                   value: false,
-                  icon: Icon(Icons.view_list_outlined, size: 18),
-                  label: Text('List'),
+                  icon: Icons.view_list_outlined,
+                  label: 'List',
                 ),
-                ButtonSegment(
+                HarrborOption(
                   value: true,
-                  icon: Icon(Icons.grid_view_outlined, size: 18),
-                  label: Text('Grid'),
+                  icon: Icons.grid_view_outlined,
+                  label: 'Grid',
                 ),
               ],
-              selected: {_gridMode},
-              onSelectionChanged: (set) =>
-                  setState(() => _gridMode = set.first),
+              value: _gridMode,
+              onChanged: (v) => setState(() => _gridMode = v),
             ),
             HarrborStatusBadge(
               label: statusBadgeLabel,
@@ -443,17 +745,50 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 label: 'Read-only',
                 tone: HarrborBadgeTone.warning,
               ),
+            if (widget.connection.isConnected && _query.trim().isNotEmpty)
+              HarrborButton(
+                key: const ValueKey('files_search_all'),
+                label: _searchResults == null ? 'Search all files' : 'Show this folder',
+                icon: Icons.manage_search_rounded,
+                busy: _searching,
+                onPressed: _searchResults == null
+                    ? _searchEverywhere
+                    : () => setState(() => _searchResults = null),
+              ),
+            if (_canWrite)
+              HarrborButton(
+                key: const ValueKey('files_upload'),
+                label: 'Upload',
+                icon: Icons.upload_rounded,
+                variant: HarrborButtonVariant.primary,
+                onPressed: () => _actions?.pickAndUpload(_currentPath),
+              ),
+            if (widget.connection.isConnected && !_selectMode)
+              _toolbarAction(
+                compact: isPhone,
+                label: 'Select',
+                icon: Icons.checklist_rounded,
+                onPressed: () => setState(() => _selectMode = true),
+              ),
             if (widget.connection.isConnected && !_root.isReadOnly)
-              OutlinedButton.icon(
+              _toolbarAction(
+                compact: isPhone,
+                label: 'New folder',
+                icon: Icons.create_new_folder_outlined,
                 onPressed: _loading ? null : _promptNewFolder,
-                icon: const Icon(Icons.create_new_folder_outlined, size: 17),
-                label: const Text('New folder'),
+              ),
+            if (widget.connection.isConnected && !_root.isReadOnly)
+              HarrborIconButton(
+                key: const ValueKey('files_open_trash'),
+                icon: Icons.delete_outline_rounded,
+                label: 'Trash',
+                onPressed: _openTrash,
               ),
             if (widget.connection.isConnected)
-              IconButton(
-                tooltip: 'Refresh folder',
+              HarrborIconButton(
+                icon: Icons.refresh_rounded,
+                label: 'Refresh',
                 onPressed: _loading ? null : _refreshIfConnected,
-                icon: const Icon(Icons.refresh, size: 19),
               ),
           ],
         );
@@ -466,12 +801,19 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                         icon: Icons.cloud_off_outlined,
                         title: 'Could not load folder',
                         message: _errorMessage!,
-                        action: OutlinedButton(
+                        action: HarrborButton(
+                          label: 'Try again',
                           onPressed: _refreshIfConnected,
-                          child: const Text('Retry'),
                         ),
                       )
-                    : HarrborEmptyState(
+                    : !widget.connection.isConnected && _query.trim().isEmpty
+                        ? const HarrborEmptyState(
+                            icon: Icons.cloud_off_outlined,
+                            title: 'Sign in to see your files',
+                            message:
+                                'Open Settings and choose Sign in to connect to your server.',
+                          )
+                        : HarrborEmptyState(
                         icon: Icons.folder_open_outlined,
                         title: 'Folder is empty',
                         message: _query.trim().isEmpty
@@ -482,6 +824,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                 ? Stack(
                     children: [
                       GridView.builder(
+                        controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 44),
                         gridDelegate:
                             const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -493,8 +836,9 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                         itemCount: entries.length,
                         itemBuilder: (context, index) {
                           final entry = entries[index];
-                          final isSelected = _selected?.id == entry.id;
-                          return InkWell(
+                          final isSelected = _selected?.id == entry.id ||
+                              _selectedPaths.contains(entry.fullPath);
+                          return _withEntryGestures(entry, InkWell(
                             borderRadius: BorderRadius.circular(18),
                             onTap: () => _handleTapEntry(entry, isDesktop),
                             child: Container(
@@ -522,22 +866,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                       glyph: _folderGlyph(entry.name),
                                     )
                                   else
-                                    Container(
-                                      width: 68,
-                                      height: 58,
-                                      decoration: BoxDecoration(
-                                        color: const Color(0x14FFFFFF),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: const Color(0x1FFFFFFF),
-                                        ),
-                                      ),
-                                      child: Icon(
-                                        _iconFor(entry.kind),
-                                        size: 28,
-                                        color: Colors.white,
-                                      ),
-                                    ),
+                                    _thumbOrIcon(entry, t),
                                   const SizedBox(height: 10),
                                   Text(
                                     entry.name,
@@ -565,7 +894,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                 ],
                               ),
                             ),
-                          );
+                          ));
                         },
                       ),
                       Positioned(
@@ -584,6 +913,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     ],
                   )
                 : ListView.separated(
+                    controller: _scroll,
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     itemCount: entries.length,
                     separatorBuilder: (context, index) => Divider(
@@ -593,7 +923,8 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                     ),
                     itemBuilder: (context, index) {
                       final entry = entries[index];
-                      return HarrborSettingsRow(
+                      final picked = _selectedPaths.contains(entry.fullPath);
+                      return _withEntryGestures(entry, HarrborSettingsRow(
                         leading: entry.isFolder
                             ? SizedBox(
                                 width: 32,
@@ -606,9 +937,13 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                   compact: true,
                                 ),
                               )
-                            : HarrborIconTile(icon: _iconFor(entry.kind)),
+                            : HarrborIconTile(icon: _iconFor(entry)),
                         title: entry.name,
-                        subtitle: entry.isFolder
+                        subtitle: _searchResults != null
+                            ? entry.parentPath
+                                .replaceFirst(DriveRootScope.personal.path, DriveRootScope.personal.label)
+                                .replaceFirst(DriveRootScope.workReadOnly.path, DriveRootScope.workReadOnly.label)
+                            : entry.isFolder
                             ? (entry.modifiedLabel.isNotEmpty
                                 ? 'Folder · Modified ${entry.modifiedLabel}'
                                 : 'Folder')
@@ -619,52 +954,94 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
                                 tone: HarrborBadgeTone.warning,
                               )
                             : null,
-                        trailing: Icon(
-                          Icons.chevron_right,
-                          size: 18,
-                          color: t.textMuted,
-                        ),
+                        trailing: _selectMode
+                            ? Icon(
+                                picked
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                size: 20,
+                                color: picked ? t.brandLightest : t.textMuted,
+                              )
+                            : (entry.isFolder
+                                ? Icon(Icons.chevron_right, size: 18, color: t.textMuted)
+                                : null),
                         onTap: () => _handleTapEntry(entry, isDesktop),
-                      );
+                      ));
                     },
                   ));
 
+        final contentPadding = HarrborWindow.contentPadding(constraints.maxWidth);
         final centerPane = Padding(
           padding: EdgeInsets.fromLTRB(
-            isDesktop ? 8 : t.spaceMd,
-            isDesktop ? 16 : 8,
-            isDesktop ? 12 : t.spaceMd,
-            isDesktop ? 16 : t.spaceMd,
+            isDesktop ? 0 : contentPadding.left,
+            isDesktop ? 0 : 10,
+            isDesktop ? 0 : contentPadding.right,
+            isDesktop ? 28 : 16,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.only(right: 40),
+                padding: EdgeInsets.only(
+                  right: isDesktop ? HarrborWindow.closeButtonSpace : 0,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     breadcrumbRow,
                     const SizedBox(height: 8),
-                    toolbar,
+                    if (_selectMode) _buildSelectionBar(t) else toolbar,
+                    _buildUploadStrip(t),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: t.groupFill,
-                    borderRadius: BorderRadius.circular(t.radiusWindow),
-                    border: Border.all(
-                      color: const Color(0x0DFFFFFF),
-                      width: 0.6,
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(t.radiusWindow),
-                    child: explorerBody,
-                  ),
+                child: HarrborCard(
+                    padding: EdgeInsets.zero,
+                    child: !_canWrite
+                        ? explorerBody
+                        : DropTarget(
+                            onDragEntered: (_) => setState(() => _dragOver = true),
+                            onDragExited: (_) => setState(() => _dragOver = false),
+                            onDragDone: (details) {
+                              setState(() => _dragOver = false);
+                              final files = <File>[
+                                for (final item in details.files)
+                                  if (FileSystemEntity.isFileSync(item.path))
+                                    File(item.path),
+                              ];
+                              if (files.isNotEmpty) {
+                                _actions?.uploadLocal(_currentPath, files);
+                              }
+                            },
+                            child: Stack(
+                              children: [
+                                Positioned.fill(child: explorerBody),
+                                if (_dragOver)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: t.accent.withAlpha(40),
+                                          border: Border.all(color: t.brandLightest, width: 2),
+                                          borderRadius: BorderRadius.circular(t.radiusWindow),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          'Drop to upload',
+                                          style: TextStyle(
+                                            color: t.textPrimary,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                 ),
               ),
             ],
@@ -672,127 +1049,129 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         );
 
         if (isDesktop) {
-          return Row(
+          return Padding(
+            padding: contentPadding,
+            child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: 230,
-                child: Container(
-                  padding: EdgeInsets.all(t.spaceMd),
-                  decoration: BoxDecoration(
-                    color: t.surfaceSubtle,
-                    border: Border(right: BorderSide(color: t.borderSubtle)),
-                  ),
+                width: 260,
+                child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        'Files',
-                        style: TextStyle(
-                          color: t.textHeading,
-                          fontSize: 32,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.9,
-                          height: 1.0,
-                        ),
+                      const HarrborWindowHeader(
+                        title: 'Files',
+                        clearCloseButton: false,
                       ),
                       const SizedBox(height: 18),
-                      const HarrborSectionHeader(title: 'Drive roots'),
-                      HarrborSidebarNavItem(
-                        icon: Icons.folder_special_outlined,
-                        label: '/Personal-Harrbor',
-                        selected: _root == DriveRootScope.personal,
-                        onTap: () => _selectRoot(DriveRootScope.personal),
-                      ),
-                      const SizedBox(height: 4),
-                      HarrborSidebarNavItem(
-                        icon: Icons.visibility_outlined,
-                        label: '/Work-Nextcloud',
-                        selected: _root == DriveRootScope.workReadOnly,
-                        onTap: () => _selectRoot(DriveRootScope.workReadOnly),
-                      ),
-                      const Spacer(),
-                      HarrborSurface(
-                        variant: HarrborSurfaceVariant.subtle,
-                        padding: const EdgeInsets.all(12),
+                      HarrborCard(
+                        padding: const EdgeInsets.all(8),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Google Drive (Encrypted)',
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                            HarrborSidebarNavItem(
+                              icon: Icons.folder_special_outlined,
+                              label: DriveRootScope.personal.label,
+                              selected: _root == DriveRootScope.personal,
+                              onTap: () => _selectRoot(DriveRootScope.personal),
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              '${usedTb.toStringAsFixed(2)} TB / ${totalTb.toStringAsFixed(1)} TB',
-                              style:
-                                  TextStyle(color: t.textMuted, fontSize: 11),
-                            ),
-                            const SizedBox(height: 8),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(999),
-                              child: LinearProgressIndicator(
-                                value: totalTb == 0 ? 0 : usedTb / totalTb,
-                                minHeight: 5,
-                                backgroundColor: t.canvas,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(t.accent),
-                              ),
+                            HarrborSidebarNavItem(
+                              icon: Icons.visibility_outlined,
+                              label: DriveRootScope.workReadOnly.label,
+                              selected: _root == DriveRootScope.workReadOnly,
+                              onTap: () =>
+                                  _selectRoot(DriveRootScope.workReadOnly),
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      if (totalTb > 0)
+                        HarrborMetricGaugeCard(
+                          title: 'Google Drive',
+                          value: usedTb >= 1
+                              ? '${usedTb.toStringAsFixed(2)} TB'
+                              : '${(usedTb * 1024).round()} GB',
+                          subtitle: 'of ${totalTb.toStringAsFixed(1)} TB, encrypted',
+                          progress: usedTb / totalTb,
+                          visual: HarrborMeterVisual.ring,
+                          showThresholdStatus: false,
+                        ),
                     ],
                   ),
                 ),
               ),
+              const SizedBox(width: 36),
               Expanded(child: centerPane),
               if (_selected != null) ...[
-                VerticalDivider(width: 1, color: t.borderSubtle),
+                const SizedBox(width: 20),
                 SizedBox(
                   width: 260,
                   child: Padding(
-                    padding: EdgeInsets.all(t.spaceMd),
-                    child: _buildInspectorContent(t, _selected!),
+                    padding: const EdgeInsets.only(top: 44),
+                    child: SingleChildScrollView(
+                      child: _buildInspectorContent(t, _selected!),
+                    ),
                   ),
                 ),
               ],
             ],
+            ),
           );
         }
 
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(t.spaceMd, t.spaceSm, t.spaceMd, 0),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      label: const Text('/Personal-Harrbor'),
-                      selected: _root == DriveRootScope.personal,
-                      onSelected: (_) => _selectRoot(DriveRootScope.personal),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('/Work-Nextcloud'),
-                      selected: _root == DriveRootScope.workReadOnly,
-                      onSelected: (_) =>
-                          _selectRoot(DriveRootScope.workReadOnly),
-                    ),
-                  ],
-                ),
+              padding: contentPadding,
+              child: const HarrborWindowHeader(title: 'Files'),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                contentPadding.left,
+                16,
+                contentPadding.right,
+                0,
+              ),
+              child: HarrborSegmented<DriveRootScope>(
+                key: const ValueKey('files_root'),
+                expand: true,
+                options: [
+                  for (final root in DriveRootScope.values)
+                    HarrborOption(value: root, label: root.label),
+                ],
+                value: _root,
+                onChanged: _selectRoot,
               ),
             ),
             Expanded(child: centerPane),
           ],
         );
       },
+      ),
     );
+  }
+
+  /// Back leaves selection, then search, then goes up one folder.
+  bool _goBack() {
+    if (_selectMode) {
+      setState(() {
+        _selectMode = false;
+        _selectedPaths.clear();
+      });
+      return true;
+    }
+    if (_searchResults != null) {
+      setState(() => _searchResults = null);
+      return true;
+    }
+    if (_breadcrumbs.length > 1) {
+      _navigateTo(_breadcrumbs[_breadcrumbs.length - 2]);
+      return true;
+    }
+    return false;
   }
 
   Widget _buildInspectorContent(HarrborThemeTokens t, DriveEntry entry) {
@@ -801,12 +1180,12 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const HarrborSectionHeader(title: 'Details'),
-        HarrborSurface(
-          variant: HarrborSurfaceVariant.subtle,
+        HarrborCard(
+          variant: HarrborCardVariant.inset,
           padding: EdgeInsets.all(t.spaceMd),
           child: Column(
             children: [
-              Icon(_iconFor(entry.kind), size: 38, color: t.accent),
+              Icon(_iconFor(entry), size: 38, color: t.accent),
               const SizedBox(height: 10),
               Text(
                 entry.name,
@@ -832,12 +1211,6 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
         HarrborSettingsRow(title: 'Size', subtitle: entry.sizeLabel),
         HarrborSettingsRow(title: 'Modified', subtitle: entry.modifiedLabel),
         HarrborSettingsRow(title: 'Path', subtitle: entry.fullPath),
-        const SizedBox(height: 12),
-        Text(
-          'File download & "Open with" are coming in the next Files update.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: t.textMuted, fontSize: 12),
-        ),
       ],
     );
   }

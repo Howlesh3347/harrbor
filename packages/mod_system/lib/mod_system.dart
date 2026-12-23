@@ -19,7 +19,7 @@ class SystemModule extends HarrborModule {
   String get id => 'mod_system';
 
   @override
-  String get displayName => 'System';
+  String get displayName => 'Live Usage';
 
   @override
   String get description =>
@@ -78,17 +78,27 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
   void initState() {
     super.initState();
     widget.connection.addListener(_onConnectionChanged);
-    _refreshIfConnected();
+    _meters.start();
+    _details.start();
   }
+
+  /// Meters move while you watch; logs, releases and backups change slowly.
+  late final _meters =
+      HarrborPoller(every: const Duration(seconds: 3), run: _loadMeters);
+  late final _details =
+      HarrborPoller(every: const Duration(seconds: 30), run: _refreshIfConnected);
 
   @override
   void dispose() {
     widget.connection.removeListener(_onConnectionChanged);
+    _meters.dispose();
+    _details.dispose();
     super.dispose();
   }
 
   void _onConnectionChanged() {
-    _refreshIfConnected();
+    _meters.now();
+    _details.now();
   }
 
   String _formatUptime(int seconds) {
@@ -100,38 +110,47 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
     return '${mins}m';
   }
 
+  Future<void> _loadMeters() async {
+    final client = widget.connection.client;
+    if (client == null) return;
+    final tJson = await client.fetchTelemetry();
+    final uptime = (tJson['uptime_seconds'] as num?)?.toInt() ?? 0;
+    final liveStats = SystemTelemetrySnapshot(
+      hostName: '${tJson['host'] ?? 'harrbor-oci'}',
+      uptimeLabel: _formatUptime(uptime),
+      cpuPercent: (tJson['cpu_percent'] as num?)?.toDouble() ?? 0,
+      memoryUsedGb: (tJson['memory_used_gb'] as num?)?.toDouble() ?? 0,
+      memoryTotalGb: (tJson['memory_total_gb'] as num?)?.toDouble() ?? 12,
+      vpsDiskUsedGb: (tJson['disk_used_gb'] as num?)?.toDouble() ?? 0,
+      vpsDiskTotalGb: (tJson['disk_total_gb'] as num?)?.toDouble() ?? 145,
+      driveUsedTb: (tJson['drive_used_tb'] as num?)?.toDouble() ?? 0,
+      driveTotalTb: (tJson['drive_total_tb'] as num?)?.toDouble() ?? 5.0,
+      kvmRequired: tJson['kvm_required'] == true,
+      dataModeLabel: 'Live',
+    );
+    if (!mounted) return;
+    setState(() {
+      _liveStats = liveStats;
+      _cpuHistory.add(liveStats.cpuPercent);
+      if (_cpuHistory.length > 40) _cpuHistory.removeAt(0);
+    });
+  }
+
   Future<void> _refreshIfConnected() async {
     final client = widget.connection.client;
     if (client == null) return;
     if (mounted) setState(() => _loading = true);
     try {
       final results = await Future.wait([
-        client.fetchTelemetry(),
         client.fetchUmbrelReleases(),
         client.fetchLogs(),
         client.fetchBackupStatus().catchError((_) => <String, dynamic>{}),
         client.fetchMcpStatus().catchError((_) => <String, dynamic>{}),
       ]);
-      final tJson = results[0] as Map<String, dynamic>;
-      final rList = results[1] as List<Map<String, dynamic>>;
-      final lList = results[2] as List<Map<String, dynamic>>;
-      final bJson = results[3] as Map<String, dynamic>;
-      final mJson = results[4] as Map<String, dynamic>;
-
-      final uptime = (tJson['uptime_seconds'] as num?)?.toInt() ?? 0;
-      final liveStats = SystemTelemetrySnapshot(
-        hostName: '${tJson['host'] ?? 'harrbor-oci'}',
-        uptimeLabel: _formatUptime(uptime),
-        cpuPercent: (tJson['cpu_percent'] as num?)?.toDouble() ?? 0,
-        memoryUsedGb: (tJson['memory_used_gb'] as num?)?.toDouble() ?? 0,
-        memoryTotalGb: (tJson['memory_total_gb'] as num?)?.toDouble() ?? 12,
-        vpsDiskUsedGb: (tJson['disk_used_gb'] as num?)?.toDouble() ?? 0,
-        vpsDiskTotalGb: (tJson['disk_total_gb'] as num?)?.toDouble() ?? 145,
-        driveUsedTb: (tJson['drive_used_tb'] as num?)?.toDouble() ?? 0,
-        driveTotalTb: (tJson['drive_total_tb'] as num?)?.toDouble() ?? 5.0,
-        kvmRequired: tJson['kvm_required'] == true,
-        dataModeLabel: 'Live',
-      );
+      final rList = results[0] as List<Map<String, dynamic>>;
+      final lList = results[1] as List<Map<String, dynamic>>;
+      final bJson = results[2] as Map<String, dynamic>;
+      final mJson = results[3] as Map<String, dynamic>;
 
       final liveReleases = rList
           .map(
@@ -164,9 +183,6 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
 
       if (!mounted) return;
       setState(() {
-        _liveStats = liveStats;
-        _cpuHistory.add(liveStats.cpuPercent);
-        if (_cpuHistory.length > 24) _cpuHistory.removeAt(0);
         _liveReleases = liveReleases;
         _liveLogs = liveLogs;
         if (bJson.isNotEmpty) {
@@ -190,15 +206,19 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
       await client.triggerBackupNow();
       await _refreshIfConnected();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Backup queued. It will start within a minute.'),
-        ),
+      showHarrborToast(
+        context,
+        title: 'Backup queued',
+        message: 'It starts within a minute.',
+        icon: Icons.backup_outlined,
       );
     } catch (err) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not queue backup: $err')),
+      showHarrborToast(
+        context,
+        title: 'Could not queue backup',
+        message: '$err',
+        icon: Icons.error_outline,
       );
     } finally {
       if (mounted) setState(() => _triggeringBackup = false);
@@ -214,17 +234,18 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
           start ? await client.startMcpServer() : await client.stopMcpServer();
       if (!mounted) return;
       setState(() => _liveMcp = updated);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            start ? 'harrbor-mcp started.' : 'harrbor-mcp stopped.',
-          ),
-        ),
+      showHarrborToast(
+        context,
+        title: start ? 'Remote access is on' : 'Remote access is off',
+        icon: Icons.hub_outlined,
       );
     } catch (err) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('MCP action failed: $err')),
+      showHarrborToast(
+        context,
+        title: 'Could not change remote access',
+        message: '$err',
+        icon: Icons.error_outline,
       );
     } finally {
       if (mounted) setState(() => _togglingMcp = false);
@@ -239,58 +260,32 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
     final releases = _liveReleases ?? widget.dataSource.umbrelReleases();
     final logs = _liveLogs ?? widget.dataSource.recentLogs();
 
-    return ListView(
-      padding: EdgeInsets.all(t.spaceLg),
+    return LayoutBuilder(
+      builder: (context, box) => HarrborPage(
+      padding: HarrborWindow.contentPadding(box.maxWidth).copyWith(bottom: 36),
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: t.spaceMd,
-          runSpacing: t.spaceSm,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Live Usage',
-                  style: TextStyle(
-                    color: t.textHeading,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.9,
-                    height: 1.0,
-                  ),
+        HarrborWindowHeader(
+          title: 'Live Usage',
+          subtitle:
+              'System overview · ${stats.hostName} · Uptime ${stats.uptimeLabel}',
+          trailing: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              HarrborStatusBadge(
+                label: stats.dataModeLabel,
+                tone: stats.dataModeLabel == 'Live'
+                    ? HarrborBadgeTone.healthy
+                    : HarrborBadgeTone.neutral,
+              ),
+              if (widget.connection.isConnected)
+                HarrborIconButton(
+                  label: 'Refresh',
+                  onPressed: _loading ? null : _onConnectionChanged,
+                  icon: Icons.refresh_rounded,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'System overview · ${stats.hostName} · Uptime ${stats.uptimeLabel}',
-                  style: TextStyle(color: t.textMuted, fontSize: 12.5),
-                ),
-              ],
-            ),
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                HarrborStatusBadge(
-                  label: stats.kvmRequired ? 'KVM required' : 'No KVM required',
-                  tone: HarrborBadgeTone.healthy,
-                ),
-                HarrborStatusBadge(
-                  label: stats.dataModeLabel,
-                  tone: stats.dataModeLabel == 'Live'
-                      ? HarrborBadgeTone.healthy
-                      : HarrborBadgeTone.neutral,
-                ),
-                if (widget.connection.isConnected)
-                  IconButton(
-                    tooltip: 'Refresh telemetry',
-                    onPressed: _loading ? null : _refreshIfConnected,
-                    icon: const Icon(Icons.refresh, size: 19),
-                  ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
         SizedBox(height: t.spaceLg),
         LayoutBuilder(
@@ -303,14 +298,17 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
             const gap = 14.0;
             final width = (constraints.maxWidth - gap * (cols - 1)) / cols;
             final cards = [
-              _LiveUsageCard(
+              HarrborMetricGaugeCard(
                 title: 'CPU',
                 value: '${stats.cpuPercent.toStringAsFixed(0)}%',
-                subtitle: 'Load average (1m)',
-                progress: (stats.cpuPercent / 100.0).clamp(0.0, 1.0),
-                sparkline: _cpuHistory.length >= 2 ? _cpuHistory : null,
+                subtitle: 'Last 3 seconds',
+                progress: stats.cpuPercent / 100,
+                visual: _cpuHistory.length >= 2
+                    ? HarrborMeterVisual.trend
+                    : HarrborMeterVisual.bar,
+                history: List.of(_cpuHistory),
               ),
-              _LiveUsageCard(
+              HarrborMetricGaugeCard(
                 title: 'Memory',
                 value: '${stats.memoryUsedGb.toStringAsFixed(1)} GB',
                 subtitle: 'of ${stats.memoryTotalGb.toStringAsFixed(1)} GB RAM',
@@ -318,21 +316,23 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                     ? 0
                     : (stats.memoryUsedGb / stats.memoryTotalGb).clamp(0.0, 1.0),
               ),
-              _LiveUsageCard(
-                title: 'VPS SSD',
+              HarrborMetricGaugeCard(
+                title: 'Server disk',
                 value: '${stats.vpsDiskUsedGb.toStringAsFixed(0)} GB',
                 subtitle: 'of ${stats.vpsDiskTotalGb.toStringAsFixed(0)} GB',
                 progress: stats.vpsDiskTotalGb == 0
                     ? 0
                     : (stats.vpsDiskUsedGb / stats.vpsDiskTotalGb).clamp(0.0, 1.0),
+                visual: HarrborMeterVisual.ring,
               ),
-              _LiveUsageCard(
+              HarrborMetricGaugeCard(
                 title: 'Google Drive',
                 value: '${stats.driveUsedTb.toStringAsFixed(2)} TB',
                 subtitle: 'of ${stats.driveTotalTb.toStringAsFixed(1)} TB',
                 progress: stats.driveTotalTb == 0
                     ? 0
                     : (stats.driveUsedTb / stats.driveTotalTb).clamp(0.0, 1.0),
+                visual: HarrborMeterVisual.ring,
               ),
             ];
             return Wrap(
@@ -350,8 +350,10 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
           onCopyLog: (text) async {
             await Clipboard.setData(ClipboardData(text: text));
             if (!context.mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Logs copied to clipboard.')),
+            showHarrborToast(
+              context,
+              title: 'Logs copied',
+              icon: Icons.copy_rounded,
             );
           },
         ),
@@ -399,7 +401,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                 ? '${liveB['schedule'] ?? 'Daily 03:00 UTC'} · Last: $lastRunShort'
                 : '${backup.nextRunLabel} · ${backup.lastRunLabel}';
 
-            final backupCard = HarrborWindowFrame(
+            final backupCard = HarrborSectionCard(
               title: 'Backups',
               subtitle: backupTitle,
               trailing: HarrborStatusBadge(
@@ -428,17 +430,10 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                           ? 'No snapshots recorded yet.'
                           : '${snapshots.length} stored${latestSnap.isNotEmpty ? ' · Latest $latestSnap' : ''}',
                       trailing: widget.connection.isConnected
-                          ? OutlinedButton(
-                              onPressed: (_triggeringBackup || backupPending)
-                                  ? null
-                                  : _triggerBackup,
-                              child: Text(
-                                backupPending
-                                    ? 'Queued'
-                                    : (_triggeringBackup
-                                        ? 'Queuing...'
-                                        : 'Back up now'),
-                              ),
+                          ? HarrborButton(
+                              label: backupPending ? 'Queued' : 'Back up now',
+                              busy: _triggeringBackup,
+                              onPressed: backupPending ? null : _triggerBackup,
                             )
                           : null,
                     ),
@@ -456,7 +451,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
               ),
             );
 
-            final releaseCard = HarrborWindowFrame(
+            final releaseCard = HarrborSectionCard(
               title: 'Upstream Umbrel watcher',
               subtitle: 'Reference release notes only (no UmbrelOS required).',
               bodyPadding: EdgeInsets.zero,
@@ -490,8 +485,8 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                     : (mcpActive
                         ? HarrborBadgeTone.healthy
                         : HarrborBadgeTone.warning));
-            final mcpCard = HarrborWindowFrame(
-              title: 'Remote Access (MCP)',
+            final mcpCard = HarrborSectionCard(
+              title: 'Remote access',
               subtitle:
                   '${liveM?['connector_url'] ?? 'https://mcp.harrbor.com/mcp'}',
               trailing: HarrborStatusBadge(
@@ -509,15 +504,10 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
                             ? 'Control bridge unavailable on host.'
                             : '${mcpActive ? 'Accepting connections' : 'Paused (kill switch)'} · ${(liveM['active_access_tokens'] as num?)?.toInt() ?? 0} active tokens'),
                     trailing: (widget.connection.isConnected && mcpAvailable)
-                        ? OutlinedButton(
-                            onPressed: _togglingMcp
-                                ? null
-                                : () => _toggleMcp(start: !mcpActive),
-                            child: Text(
-                              _togglingMcp
-                                  ? 'Working...'
-                                  : (mcpActive ? 'Stop' : 'Start'),
-                            ),
+                        ? HarrborButton(
+                            label: mcpActive ? 'Turn off' : 'Turn on',
+                            busy: _togglingMcp,
+                            onPressed: () => _toggleMcp(start: !mcpActive),
                           )
                         : null,
                   ),
@@ -553,127 +543,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
           },
         ),
       ],
+    ),
     );
   }
-}
-
-class _LiveUsageCard extends StatelessWidget {
-  const _LiveUsageCard({
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.progress,
-    this.sparkline,
-  });
-
-  final String title;
-  final String value;
-  final String subtitle;
-  final double progress;
-  final List<double>? sparkline;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-    return HarrborEdgeCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: t.textLabel,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.1,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                    letterSpacing: -0.5,
-                  ),
-                ),
-              ),
-              if (sparkline != null && sparkline!.length >= 2)
-                SizedBox(
-                  width: 64,
-                  height: 24,
-                  child: CustomPaint(
-                    painter: _SparklinePainter(
-                      values: sparkline!,
-                      color: t.brandLightest,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: t.textMuted, fontSize: 11.5),
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: progress.clamp(0.0, 1.0),
-              minHeight: 4,
-              backgroundColor: const Color(0x14FFFFFF),
-              valueColor: AlwaysStoppedAnimation<Color>(t.brandLightest),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SparklinePainter extends CustomPainter {
-  const _SparklinePainter({required this.values, required this.color});
-
-  final List<double> values;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (values.length < 2) return;
-    final maxVal = values.reduce((a, b) => a > b ? a : b).clamp(10.0, 100.0);
-    final path = Path();
-    for (var i = 0; i < values.length; i++) {
-      final x = (i / (values.length - 1)) * size.width;
-      final y = size.height - ((values[i] / maxVal).clamp(0.0, 1.0) * size.height);
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _SparklinePainter old) =>
-      old.values != values || old.color != color;
 }

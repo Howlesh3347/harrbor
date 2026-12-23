@@ -1,10 +1,15 @@
 FROM python:3.12-slim
 
 WORKDIR /app
+# ffmpeg: video thumbnails; poppler-utils: PDF thumbnails; 7zip: 7z/rar archives.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg poppler-utils \
+    && (apt-get install -y --no-install-recommends 7zip || apt-get install -y --no-install-recommends p7zip-full) \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py .
+COPY *.py .
 COPY tests ./tests
 ENV HARRBOR_DB_FILE=/data/harrbor.db
 ENV HARRBOR_SETTINGS_FILE=/data/settings.json

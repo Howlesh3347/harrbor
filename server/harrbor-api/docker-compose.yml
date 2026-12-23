@@ -4,6 +4,11 @@ services:
     container_name: harrbor-api
     restart: unless-stopped
     env_file: .env
+    environment:
+      # Office documents (Word, Excel, PowerPoint) are previewed as PDF.
+      HARRBOR_GOTENBERG_URL: http://harrbor-gotenberg:3000
+    depends_on:
+      - gotenberg
     volumes:
       - ./data:/data
       # Kernel-enforced isolation: Personal RW, Work strictly read-only
@@ -13,3 +18,12 @@ services:
       - /opt/harrbor/harrbor-mcp/ctl:/mcp-ctl
     ports:
       - "127.0.0.1:8080:8080"
+
+  # Converts Office documents to PDF for the Files viewer. Not exposed outside
+  # the Docker network; LibreOffice starts on the first request.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: harrbor-gotenberg
+    restart: unless-stopped
+    command: ["gotenberg", "--api-timeout=180s"]
+    mem_limit: 1g

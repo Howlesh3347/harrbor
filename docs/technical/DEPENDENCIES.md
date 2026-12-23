@@ -1,0 +1,29 @@
+# Third-party dependencies
+
+Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are in `AGENTS.md` (Third-Party Packages).
+
+| Package | Used in | Why |
+|---|---|---|
+| `material_ui` | all packages | Decoupled Material library for Flutter 3.50 |
+| `cupertino_icons` | `app` | Icon font required by the Flutter template |
+| `media_kit`, `media_kit_video`, `media_kit_libs_video` | `mod_files` | Video and audio playback with streaming and seeking (libmpv) |
+| `pdfrx` | `mod_files` | PDF viewing, and read-only previews of Office files converted to PDF |
+| `flutter_markdown_plus` | `mod_files` | Rendering Markdown files |
+| `file_picker` | `mod_files` | Choosing files to upload |
+| `desktop_drop` | `mod_files` | Drag-and-drop upload on Windows |
+| `open_filex` | `mod_files` | Opening a file in another app on Android |
+| `crypto` | `mod_files`, `app` | Stable cache keys for recently opened files; checking update downloads |
+| `archive` | `app` | Unpacking updates inside the app, without starting a console tool |
+| `ffi` | `harrbor_core` | Calling the Windows shell to open files and programs without a console window |
+
+## Server (harrbor-api)
+
+| Package or tool | Why |
+|---|---|
+| `fastapi`, `uvicorn`, `python-multipart` | API server |
+| `Pillow`, `pillow-heif` | Image thumbnails, including iPhone HEIC photos |
+| `httpx` | Calls the Gotenberg document converter; test client |
+| `ffmpeg` (apt) | Video thumbnails |
+| `poppler-utils` (apt) | PDF thumbnails (`pdftoppm`) |
+| `7zip` / `p7zip-full` (apt) | Listing and extracting 7z and RAR archives |
+| Gotenberg (separate container, optional) | Converts Office files to PDF for read-only previews |

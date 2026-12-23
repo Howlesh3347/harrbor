@@ -5,7 +5,7 @@
     <application
         android:label="Harrbor"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@drawable/launcher_night">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -18,11 +18,117 @@
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme" />
+        </activity>
+
+        <!-- One entry per logo in Settings; MainActivity switches the enabled one. -->
+        <activity-alias
+            android:name=".Logo_umbrella"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_umbrella"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_anchor"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_anchor"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_night"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/launcher_night"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_lighthouse"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_lighthouse"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_beacon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_beacon"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_compass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_compass"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_wave"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_wave"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_sail"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_sail"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".Logo_monogram"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/launcher_monogram"
+            android:label="Harrbor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

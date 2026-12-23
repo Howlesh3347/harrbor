@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,7 +17,6 @@ class HarrborHalfDialItem {
     required this.subtitle,
     required this.icon,
     this.isCore = false,
-    this.iconColor,
     this.iconBgColor,
     this.isExternal = false,
     this.isSupportedHere = true,
@@ -26,14 +27,142 @@ class HarrborHalfDialItem {
   final String subtitle;
   final IconData icon;
   final bool isCore;
-  final Color? iconColor;
   final Color? iconBgColor;
   final bool isExternal;
   final bool isSupportedHere;
 }
 
-/// UmbrelOS 2.0 bottom half-circle fan dial anchored to a single 74px
-/// liquid-glass dock button at the bottom centre.
+/// Size, spacing and glass of the dock button and its dial.
+@immutable
+class HarrborDialStyle {
+  const HarrborDialStyle({
+    this.buttonScale = 1,
+    this.buttonOpacity = 0.95,
+    this.buttonBlur = 0,
+    this.buttonSide = 0,
+    this.buttonLift = 0,
+    this.iconScale = 1,
+    this.maxRings = 2,
+    this.perRing = 7,
+    this.gap = 1,
+    this.inner = 1,
+    this.opacity = 0.72,
+    this.nameBubble = true,
+    this.nameUnderIcons = false,
+    this.round = true,
+    this.vibrate = true,
+  });
+
+  final double buttonScale;
+  final double buttonOpacity;
+  final double buttonBlur;
+
+  /// Share of the screen width, 0 in the middle.
+  final double buttonSide;
+
+  /// Share of the screen height above the usual place.
+  final double buttonLift;
+  final double iconScale;
+
+  /// App rings around the inner ring.
+  final int maxRings;
+  final int perRing;
+  final double gap;
+  final double inner;
+  final double opacity;
+  final bool nameBubble;
+  final bool nameUnderIcons;
+  final bool round;
+  final bool vibrate;
+}
+
+/// Where everything on the dial goes for one screen size. Kept apart from the
+/// widget so tests can check that nothing overlaps or leaves the screen.
+@immutable
+class HarrborDialGeometry {
+  const HarrborDialGeometry._({
+    required this.disc,
+    required this.radii,
+    required this.icon,
+    required this.button,
+    required this.center,
+  });
+
+  factory HarrborDialGeometry.forScreen(
+    Size screen, {
+    required HarrborDialStyle style,
+    required int rings,
+    double bottomPadding = 0,
+  }) {
+    final wide = screen.width >= HarrborTheme.desktopBreakpoint;
+    final base = wide
+        ? (screen.width * 0.25).clamp(245.0, 290.0)
+        : (screen.width * 0.49).clamp(150.0, 225.0);
+    final button = 74.0 * style.buttonScale;
+    var icon = (wide ? 56.0 : 48.0) * style.iconScale;
+    final names = style.nameUnderIcons ? 16.0 : 0.0;
+    final first = math.max(
+      base * 0.5 * style.inner,
+      button / 2 + icon * 0.62 + 6 + names,
+    );
+    final step = math.max(base * 0.31 * style.gap, icon * 1.1 + names);
+    var radii = [for (var i = 0; i < rings; i++) first + step * i];
+    var disc = radii.last + icon / 2 + base * 0.09 + names / 2;
+
+    final lift = screen.height * style.buttonLift;
+    final centerY = 29.0 + bottomPadding + lift + button / 2;
+    // Never larger than the screen: everything shrinks together.
+    final room = math.min(
+      screen.width / 2 - 2,
+      math.max(120.0, screen.height - centerY - 24),
+    );
+    if (disc > room) {
+      final k = room / disc;
+      icon *= k;
+      disc = room;
+      radii = [for (final r in radii) r * k];
+    }
+    final reach = math.max(0.0, screen.width / 2 - math.max(button / 2 + 8, 0));
+    return HarrborDialGeometry._(
+      disc: disc,
+      radii: radii,
+      icon: icon,
+      button: button,
+      center: Offset(
+        screen.width / 2 +
+            (screen.width * style.buttonSide).clamp(-reach, reach),
+        screen.height - centerY,
+      ),
+    );
+  }
+
+  final double disc;
+  final List<double> radii;
+  final double icon;
+  final double button;
+
+  /// Middle of the dock button, which is also the middle of the dial.
+  final Offset center;
+
+  static const double startAngle = math.pi * 1.1;
+  static const double endAngle = math.pi * 1.9;
+
+  /// Angle of item [index] of [count] on a ring that shows [visible] at once.
+  static double angleOf(int index, int count, int visible, [double turn = 0]) {
+    if (count <= 1) return (startAngle + endAngle) / 2;
+    if (count <= visible) {
+      // Few icons sit closer together instead of spreading to the ends.
+      final span = math.min(endAngle - startAngle, 0.72 * (count - 1));
+      final from = (startAngle + endAngle - span) / 2;
+      return from + span * index / (count - 1);
+    }
+    final gap = (endAngle - startAngle) / math.max(1, visible - 1);
+    return startAngle + gap * index + turn;
+  }
+}
+
+/// Dock button at the bottom of the home screen that opens a half-circle dial
+/// of apps. Rings with more apps than fit turn by dragging or with the wheel.
 class HarrborHalfDial extends StatefulWidget {
   const HarrborHalfDial({
     super.key,
@@ -42,9 +171,8 @@ class HarrborHalfDial extends StatefulWidget {
     required this.isOpen,
     required this.onToggleOpen,
     required this.onSelect,
-    this.dockButtonSize = 74,
-    this.bottomOffset = 29,
-    this.dockOpacity = 0.72,
+    this.style = const HarrborDialStyle(),
+    this.onContext,
   });
 
   final List<HarrborHalfDialItem> innerItems;
@@ -52,9 +180,10 @@ class HarrborHalfDial extends StatefulWidget {
   final bool isOpen;
   final VoidCallback onToggleOpen;
   final ValueChanged<String> onSelect;
-  final double dockButtonSize;
-  final double bottomOffset;
-  final double dockOpacity;
+  final HarrborDialStyle style;
+
+  /// Right-click or press-and-hold. The id is null for the dock button.
+  final void Function(String? itemId, Offset position)? onContext;
 
   @override
   State<HarrborHalfDial> createState() => _HarrborHalfDialState();
@@ -63,10 +192,10 @@ class HarrborHalfDial extends StatefulWidget {
 class _HarrborHalfDialState extends State<HarrborHalfDial>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  HarrborHalfDialItem? _hoveredItem;
+  HarrborHalfDialItem? _hovered;
   bool _dockHovered = false;
   bool _dockPressed = false;
-  double _outerScrollOffset = 0.0;
+  double _turn = 0;
 
   @override
   void initState() {
@@ -82,13 +211,12 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
   @override
   void didUpdateWidget(covariant HarrborHalfDial oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isOpen != oldWidget.isOpen) {
-      if (widget.isOpen) {
-        _controller.forward();
-      } else {
-        _hoveredItem = null;
-        _controller.reverse();
-      }
+    if (widget.isOpen == oldWidget.isOpen) return;
+    if (widget.isOpen) {
+      _controller.forward();
+    } else {
+      _hovered = null;
+      _controller.reverse();
     }
   }
 
@@ -98,441 +226,431 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
     super.dispose();
   }
 
-  void _handleScroll(double delta) {
-    if (widget.outerItems.length <= 7) return;
-    setState(() {
-      _outerScrollOffset = (_outerScrollOffset + delta * 0.004).clamp(-0.6, 0.6);
-    });
+  /// Outer items split into rings. The last ring takes whatever is left and
+  /// turns when that is more than fits.
+  List<List<HarrborHalfDialItem>> get _rings {
+    final per = math.max(1, widget.style.perRing);
+    final outer = widget.outerItems;
+    final rings = <List<HarrborHalfDialItem>>[
+      if (widget.innerItems.isNotEmpty) widget.innerItems,
+    ];
+    for (var ring = 0, at = 0;
+        ring < widget.style.maxRings && at < outer.length;
+        ring++) {
+      final last = ring == widget.style.maxRings - 1;
+      final end = last ? outer.length : math.min(outer.length, at + per);
+      rings.add(outer.sublist(at, end));
+      at = end;
+    }
+    return rings.isEmpty ? [const []] : rings;
+  }
+
+  int _visibleOn(int ring) =>
+      ring == 0 && widget.innerItems.isNotEmpty ? 9 : widget.style.perRing;
+
+  void _turnBy(double radians) {
+    final rings = _rings;
+    final last = rings.last.length;
+    final visible = _visibleOn(rings.length - 1);
+    if (last <= visible) return;
+    final gap = (HarrborDialGeometry.endAngle - HarrborDialGeometry.startAngle) /
+        math.max(1, visible - 1);
+    final next = (_turn + radians).clamp(-gap * (last - visible), 0.0);
+    if (next == _turn) return;
+    if (widget.style.vibrate && (next / gap).round() != (_turn / gap).round()) {
+      HapticFeedback.selectionClick();
+    }
+    setState(() => _turn = next);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final mq = MediaQuery.of(context);
-    final bottomPad = mq.padding.bottom;
-    final screenW = mq.size.width;
-    final isDesktop = screenW >= HarrborTheme.desktopBreakpoint;
-    final discRadius = isDesktop
-        ? (screenW * 0.25).clamp(245.0, 290.0)
-        : (screenW * 0.49).clamp(178.0, 225.0);
-    final innerRadius = discRadius * 0.50;
-    final outerRadius = discRadius * 0.80;
-    final iconSize = isDesktop ? 56.0 : 48.0;
-    final dockBottom = widget.bottomOffset + bottomPad;
-    final dockCenterYFromBottom = dockBottom + widget.dockButtonSize / 2;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final style = widget.style;
+    final rings = _rings;
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final g = HarrborDialGeometry.forScreen(
+          box.biggest,
+          style: style,
+          rings: rings.length,
+          bottomPadding: bottomPad,
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final raw = _controller.value;
+                if (raw <= 0.001) return const SizedBox.shrink();
+                final scale = widget.isOpen
+                    ? Curves.easeOutBack.transform(raw)
+                    : Curves.easeInCubic.transform(raw);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Tap anywhere else to close. The wallpaper stays bright.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.onToggleOpen,
+                    ),
+                    Positioned(
+                      left: g.center.dx - g.disc,
+                      top: g.center.dy - g.disc,
+                      width: g.disc * 2,
+                      height: g.disc * 2,
+                      child: Transform.scale(
+                        scale: scale.clamp(0.0, 1.08),
+                        child: Opacity(
+                          opacity: raw.clamp(0.0, 1.0),
+                          child: _disc(t, g, rings, raw),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            Positioned(
+              left: g.center.dx - g.button / 2,
+              top: g.center.dy - g.button / 2,
+              width: g.button,
+              height: g.button,
+              child: _dockButton(t),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _disc(
+    HarrborThemeTokens t,
+    HarrborDialGeometry g,
+    List<List<HarrborHalfDialItem>> rings,
+    double progress,
+  ) {
+    (double, double)? active;
+    final nodes = <Widget>[];
+    for (var ring = 0; ring < rings.length; ring++) {
+      final items = rings[ring];
+      final turn = ring == rings.length - 1 ? _turn : 0.0;
+      for (var i = 0; i < items.length; i++) {
+        final angle = HarrborDialGeometry.angleOf(
+          i,
+          items.length,
+          _visibleOn(ring),
+          turn,
+        );
+        // Turned out of the half circle.
+        if (angle < HarrborDialGeometry.startAngle - 0.12 ||
+            angle > HarrborDialGeometry.endAngle + 0.12) {
+          continue;
+        }
+        if (_hovered?.id == items[i].id) active = (angle, g.radii[ring]);
+        final wait = (ring * 0.12 + i * 0.03).clamp(0.0, 0.55);
+        final local = ((progress - wait) / (1 - wait)).clamp(0.0, 1.0);
+        final r = g.radii[ring] * Curves.easeOutCubic.transform(local);
+        nodes.add(
+          Positioned(
+            left: g.disc + r * math.cos(angle) - g.icon / 2,
+            top: g.disc + r * math.sin(angle) - g.icon / 2,
+            width: g.icon,
+            height: g.icon,
+            child: _node(t, items[i], g.icon),
+          ),
+        );
+      }
+    }
 
     return Listener(
       onPointerSignal: (event) {
-        if (widget.isOpen && event is PointerScrollEvent) {
-          _handleScroll(event.scrollDelta.dy);
-        }
+        if (event is PointerScrollEvent) _turnBy(-event.scrollDelta.dy * 0.003);
       },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Tap outside scrim when open.
-          AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              if (_controller.value <= 0.001) return const SizedBox.shrink();
-              return Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onToggleOpen,
-                  child: ColoredBox(
-                    color: Colors.black.withAlpha((_controller.value * 48).round()),
-                  ),
-                ),
-              );
-            },
-          ),
-
-          // Half-circle dark-glass fan + rings + icons.
-          AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              final raw = _controller.value;
-              if (raw <= 0.001) return const SizedBox.shrink();
-              final curve = widget.isOpen
-                  ? Curves.easeOutBack.transform(raw)
-                  : Curves.easeInCubic.transform(raw);
-              final clampedScale = curve.clamp(0.0, 1.08);
-              final discSize = discRadius * 2;
-              final activeAngle = _angleForHovered(
-                innerRadius: innerRadius,
-                outerRadius: outerRadius,
-              );
-
-              return Positioned(
-                left: (screenW - discSize) / 2,
-                bottom: dockCenterYFromBottom - discRadius,
-                width: discSize,
-                height: discSize,
-                child: Transform.scale(
-                  scale: clampedScale,
-                  child: Opacity(
-                    opacity: raw.clamp(0.0, 1.0),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        // Dark glass fan disc + concentric guides + accent arc.
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _HalfDialPainter(
-                              discRadius: discRadius,
-                              innerRadius: innerRadius,
-                              outerRadius: outerRadius,
-                              discColor: t.dialDisc,
-                              accentColor: t.brandLightest,
-                              activeAngle: activeAngle?.$1,
-                              activeRadius: activeAngle?.$2,
-                            ),
-                          ),
-                        ),
-
-                        // Inner ring icons.
-                        ..._buildRingNodes(
-                          items: widget.innerItems,
-                          radius: innerRadius,
-                          discRadius: discRadius,
-                          iconSize: iconSize,
-                          startAngle: math.pi * 1.12,
-                          endAngle: math.pi * 1.88,
-                          scrollOffset: 0.0,
-                          progress: raw,
-                          staggerBase: 0.0,
-                          t: t,
-                        ),
-
-                        // Outer ring icons.
-                        ..._buildRingNodes(
-                          items: widget.outerItems,
-                          radius: outerRadius,
-                          discRadius: discRadius,
-                          iconSize: iconSize,
-                          startAngle: math.pi * 1.08,
-                          endAngle: math.pi * 1.92,
-                          scrollOffset: _outerScrollOffset,
-                          progress: raw,
-                          staggerBase: 0.14,
-                          t: t,
-                        ),
-
-                        // Floating preview pill right above the dock button.
-                        if (_hoveredItem != null)
-                          Positioned(
-                            left: discRadius - 120,
-                            width: 240,
-                            top: discRadius - widget.dockButtonSize * 0.96 - 48,
-                            child: IgnorePointer(
-                              child: Center(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xF50B0C10),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: const Color(0x45FFFFFF),
-                                      width: 1.0,
-                                    ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x88000000),
-                                        blurRadius: 14,
-                                        offset: Offset(0, 4),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        _hoveredItem!.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: -0.2,
-                                        ),
-                                      ),
-                                      if (!_hoveredItem!.isSupportedHere)
-                                        Text(
-                                          'Other platform',
-                                          style: TextStyle(
-                                            color: t.statusWarning,
-                                            fontSize: 10,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-
-          // Signature 74px liquid-glass dock button anchored bottom centre.
-          Positioned(
-            bottom: dockBottom,
-            left: (screenW - widget.dockButtonSize) / 2,
-            width: widget.dockButtonSize,
-            height: widget.dockButtonSize,
-            child: MouseRegion(
-              onEnter: (_) => setState(() => _dockHovered = true),
-              onExit: (_) => setState(() => _dockHovered = false),
-              child: GestureDetector(
-                key: const ValueKey('dock_dial_trigger'),
-                onTapDown: (_) => setState(() => _dockPressed = true),
-                onTapCancel: () => setState(() => _dockPressed = false),
-                onTapUp: (_) {
-                  setState(() => _dockPressed = false);
-                  HapticFeedback.selectionClick();
-                  widget.onToggleOpen();
-                },
-                child: AnimatedScale(
-                  scale: _dockPressed ? 0.95 : (_dockHovered ? 1.05 : 1.0),
-                  duration: const Duration(milliseconds: 140),
-                  curve: Curves.easeOut,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0C0C10).withAlpha(
-                        (widget.dockOpacity.clamp(0.45, 1.0) * 255).round(),
-                      ),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: widget.isOpen
-                            ? t.brandLightest.withAlpha(140)
-                            : const Color(0x1AFFFFFF),
-                        width: 0.9,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x8F000000),
-                          blurRadius: 24,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Container(
-                      margin: const EdgeInsets.all(1),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0x24FFFFFF),
-                          width: 1,
-                        ),
-                      ),
-                      child: Center(
-                        child: CustomPaint(
-                          size: const Size(26, 20),
-                          painter: HarrborDialIconPainter(
-                            color: Colors.white,
-                            isOpen: widget.isOpen,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+      child: GestureDetector(
+        behavior: HitTestBehavior.deferToChild,
+        onPanUpdate: (d) => _turnBy(d.delta.dx / g.radii.last),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _HalfDialPainter(
+                  disc: g.disc,
+                  radii: g.radii,
+                  discColor: Colors.black
+                      .withAlpha((widget.style.opacity * 255).round()),
+                  accentColor: t.brandLightest,
+                  activeAngle: active?.$1,
+                  activeRadius: active?.$2,
                 ),
               ),
             ),
+            ...nodes,
+            if (widget.style.nameBubble && _hovered != null)
+              Positioned(
+                left: g.disc - 120,
+                width: 240,
+                top: g.disc - g.button * 0.5 - 44,
+                child: IgnorePointer(child: Center(child: _bubble(t, _hovered!))),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bubble(HarrborThemeTokens t, HarrborHalfDialItem item) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: t.menuFill,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: t.borderStrong),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            item.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: t.textPrimary,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+            ),
           ),
+          if (!item.isSupportedHere)
+            Text(
+              'Other platform',
+              style: TextStyle(color: t.statusWarning, fontSize: 10),
+            ),
         ],
       ),
     );
   }
 
-  (double, double)? _angleForHovered({
-    required double innerRadius,
-    required double outerRadius,
-  }) {
-    final item = _hoveredItem;
-    if (item == null) return null;
-    final iIdx = widget.innerItems.indexWhere((e) => e.id == item.id);
-    if (iIdx >= 0) {
-      final angle = _itemAngle(
-        index: iIdx,
-        count: widget.innerItems.length,
-        start: math.pi * 1.12,
-        end: math.pi * 1.88,
-        scroll: 0.0,
-      );
-      return (angle, innerRadius);
-    }
-    final oIdx = widget.outerItems.indexWhere((e) => e.id == item.id);
-    if (oIdx >= 0) {
-      final angle = _itemAngle(
-        index: oIdx,
-        count: widget.outerItems.length,
-        start: math.pi * 1.08,
-        end: math.pi * 1.92,
-        scroll: _outerScrollOffset,
-      );
-      return (angle, outerRadius);
-    }
-    return null;
-  }
-
-  double _itemAngle({
-    required int index,
-    required int count,
-    required double start,
-    required double end,
-    required double scroll,
-  }) {
-    if (count <= 1) return (start + end) / 2;
-    return start + ((end - start) * (index / (count - 1))) + scroll;
-  }
-
-  List<Widget> _buildRingNodes({
-    required List<HarrborHalfDialItem> items,
-    required double radius,
-    required double discRadius,
-    required double iconSize,
-    required double startAngle,
-    required double endAngle,
-    required double scrollOffset,
-    required double progress,
-    required double staggerBase,
-    required HarrborThemeTokens t,
-  }) {
-    final widgets = <Widget>[];
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      final angle = _itemAngle(
-        index: i,
-        count: items.length,
-        start: startAngle,
-        end: endAngle,
-        scroll: scrollOffset,
-      );
-      final staggerStart = (staggerBase + i * 0.03).clamp(0.0, 0.55);
-      final localT =
-          ((progress - staggerStart) / (1.0 - staggerStart)).clamp(0.0, 1.0);
-      final r = radius * Curves.easeOutCubic.transform(localT);
-      final x = discRadius + r * math.cos(angle) - iconSize / 2;
-      final y = discRadius + r * math.sin(angle) - iconSize / 2;
-      final isHovered = _hoveredItem?.id == item.id;
-
-      widgets.add(
-        Positioned(
-          left: x,
-          top: y,
-          width: iconSize,
-          height: iconSize,
-          child: MouseRegion(
-            onEnter: (_) => setState(() => _hoveredItem = item),
-            onExit: (_) {
-              if (_hoveredItem?.id == item.id) {
-                setState(() => _hoveredItem = null);
-              }
-            },
-            child: GestureDetector(
-              key: ValueKey('half_dial_${item.id}'),
-              onTap: () {
-                HapticFeedback.lightImpact();
-                widget.onSelect(item.id);
-              },
-              onLongPress: () => setState(() => _hoveredItem = item),
-              child: AnimatedScale(
-                scale: isHovered ? 1.12 : 1.0,
+  Widget _node(HarrborThemeTokens t, HarrborHalfDialItem item, double size) {
+    final hovered = _hovered?.id == item.id;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = item),
+      onExit: (_) {
+        if (_hovered?.id == item.id) setState(() => _hovered = null);
+      },
+      child: GestureDetector(
+        key: ValueKey('half_dial_${item.id}'),
+        onTap: () {
+          if (widget.style.vibrate) HapticFeedback.lightImpact();
+          widget.onSelect(item.id);
+        },
+        onSecondaryTapUp: widget.onContext == null
+            ? null
+            : (d) => widget.onContext!(item.id, d.globalPosition),
+        onLongPressStart: (d) => widget.onContext == null
+            ? setState(() => _hovered = item)
+            : widget.onContext!(item.id, d.globalPosition),
+        child: Semantics(
+          button: true,
+          label: item.label,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              AnimatedScale(
+                scale: hovered ? 1.12 : 1.0,
                 duration: const Duration(milliseconds: 120),
-                child: Tooltip(
-                  message: item.label,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: item.iconBgColor ??
-                          (item.isCore
-                              ? const Color(0xD820222A)
-                              : const Color(0xD81B1D24)),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isHovered
-                            ? t.brandLightest
-                            : const Color(0x2EFFFFFF),
-                        width: isHovered ? 1.8 : 0.9,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x66000000),
-                          blurRadius: 12,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Stack(
-                      children: [
-                        Center(
-                          child: Icon(
-                            item.icon,
-                            color: item.iconColor ??
-                                (item.isSupportedHere
-                                    ? Colors.white
-                                    : const Color(0x88FFFFFF)),
-                            size: iconSize * 0.44,
-                          ),
-                        ),
-                        if (!item.isSupportedHere)
-                          Positioned(
-                            right: 3,
-                            bottom: 3,
-                            child: Container(
-                              width: 14,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                color: t.statusWarning,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.black,
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.desktop_windows,
-                                size: 8,
-                                color: Colors.black,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+                child: HarrborAppIcon(
+                  icon: item.icon,
+                  size: size,
+                  color: item.iconBgColor,
+                  round: widget.style.round,
+                  highlighted: hovered,
+                  supported: item.isSupportedHere,
+                ),
+              ),
+              if (widget.style.nameUnderIcons)
+                Positioned(
+                  top: size + 3,
+                  left: -14,
+                  right: -14,
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: t.textSecondary, fontSize: 10.5),
                   ),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _dockButton(HarrborThemeTokens t) {
+    final style = widget.style;
+    Widget face = DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.dockButton.withAlpha((style.buttonOpacity * 255).round()),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: widget.isOpen ? t.brandLightest.withAlpha(140) : t.glassBorder,
+          width: 0.9,
+        ),
+      ),
+      child: Center(
+        child: SizedBox(
+          width: 26 * style.buttonScale,
+          height: 20 * style.buttonScale,
+          child: FittedBox(
+            child: CustomPaint(
+              size: const Size(26, 20),
+              painter: HarrborDialIconPainter(
+                color: t.textPrimary,
+                isOpen: widget.isOpen,
               ),
             ),
           ),
         ),
+      ),
+    );
+    if (style.buttonBlur > 0) {
+      face = ClipOval(
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: style.buttonBlur,
+            sigmaY: style.buttonBlur,
+          ),
+          child: face,
+        ),
       );
     }
-    return widgets;
+    return Semantics(
+      button: true,
+      label: widget.isOpen ? 'Close the dial' : 'Open the dial',
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _dockHovered = true),
+        onExit: (_) => setState(() => _dockHovered = false),
+        child: GestureDetector(
+          key: const ValueKey('dock_dial_trigger'),
+          onTapDown: (_) => setState(() => _dockPressed = true),
+          onTapCancel: () => setState(() => _dockPressed = false),
+          onTapUp: (_) {
+            setState(() => _dockPressed = false);
+            if (style.vibrate) HapticFeedback.selectionClick();
+            widget.onToggleOpen();
+          },
+          onSecondaryTapUp: widget.onContext == null
+              ? null
+              : (d) => widget.onContext!(null, d.globalPosition),
+          onLongPressStart: widget.onContext == null
+              ? null
+              : (d) => widget.onContext!(null, d.globalPosition),
+          child: AnimatedScale(
+            scale: _dockPressed ? 0.95 : (_dockHovered ? 1.05 : 1.0),
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOut,
+            child: face,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The one app icon: a symbol on a circle or rounded square, on the dial and
+/// on the home screen grid alike.
+class HarrborAppIcon extends StatelessWidget {
+  const HarrborAppIcon({
+    super.key,
+    required this.icon,
+    required this.size,
+    this.color,
+    this.round = true,
+    this.highlighted = false,
+    this.supported = true,
+  });
+
+  final IconData icon;
+  final double size;
+
+  /// Own background colour. The symbol turns dark on light colours.
+  final Color? color;
+  final bool round;
+  final bool highlighted;
+
+  /// False for an app that only runs on the other device.
+  final bool supported;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = HarrborTheme.tokensOf(context);
+    final own = color;
+    final symbol = own != null && own.computeLuminance() > 0.45
+        ? t.canvas
+        : t.textPrimary;
+    final side = BorderSide(
+      color: highlighted ? t.brandLightest : t.borderStrong,
+      width: highlighted ? 1.8 : 0.9,
+    );
+    return Container(
+      width: size,
+      height: size,
+      decoration: ShapeDecoration(
+        color: own ?? t.appIconFill,
+        shape: round
+            ? CircleBorder(side: side)
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(size * 0.28),
+                side: side,
+              ),
+      ),
+      child: Stack(
+        children: [
+          Center(
+            child: Icon(
+              icon,
+              size: size * 0.44,
+              color: supported ? symbol : symbol.withAlpha(136),
+            ),
+          ),
+          if (!supported)
+            Positioned(
+              right: size * 0.05,
+              bottom: size * 0.05,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: t.statusWarning,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.desktop_windows, size: 8, color: t.canvas),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
 class _HalfDialPainter extends CustomPainter {
   const _HalfDialPainter({
-    required this.discRadius,
-    required this.innerRadius,
-    required this.outerRadius,
+    required this.disc,
+    required this.radii,
     required this.discColor,
     required this.accentColor,
     this.activeAngle,
     this.activeRadius,
   });
 
-  final double discRadius;
-  final double innerRadius;
-  final double outerRadius;
+  final double disc;
+  final List<double> radii;
   final Color discColor;
   final Color accentColor;
   final double? activeAngle;
@@ -540,51 +658,38 @@ class _HalfDialPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(discRadius, discRadius);
-    canvas.drawCircle(
-      center,
-      discRadius,
-      Paint()..color = discColor,
-    );
-    canvas.drawCircle(
-      center,
-      discRadius,
-      Paint()
-        ..color = const Color(0x18FFFFFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
-    );
-
-    final guidePaint = Paint()
-      ..color = const Color(0x14FFFFFF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    canvas.drawCircle(center, innerRadius, guidePaint);
-    canvas.drawCircle(center, outerRadius, guidePaint);
-
+    final center = Offset(disc, disc);
+    canvas.drawCircle(center, disc, Paint()..color = discColor);
+    final line = Paint()
+      ..color = const Color(0x16FFFFFF)
+      ..style = PaintingStyle.stroke;
+    canvas.drawCircle(center, disc, line);
+    for (final r in radii) {
+      canvas.drawCircle(center, r, line);
+    }
     if (activeAngle != null && activeRadius != null) {
-      final arcPaint = Paint()
-        ..color = accentColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
-        ..strokeCap = StrokeCap.round;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: activeRadius!),
         activeAngle! - 0.16,
         0.32,
         false,
-        arcPaint,
+        Paint()
+          ..color = accentColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round,
       );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _HalfDialPainter old) {
-    return old.activeAngle != activeAngle ||
-        old.activeRadius != activeRadius ||
-        old.accentColor != accentColor ||
-        old.discColor != discColor;
-  }
+  bool shouldRepaint(covariant _HalfDialPainter old) =>
+      old.activeAngle != activeAngle ||
+      old.activeRadius != activeRadius ||
+      old.accentColor != accentColor ||
+      old.discColor != discColor ||
+      old.disc != disc ||
+      !listEquals(old.radii, radii);
 }
 
 /// Shared painter for the signature half-dial icon inside the dock button.

@@ -170,17 +170,17 @@ void main() {
         displayName: 'Files',
       ));
       registry.register(const _TestModule(
-        id: 'mod_portfolio',
-        displayName: 'Portfolio',
+        id: 'mod_notes',
+        displayName: 'Notes',
       ));
 
       registry.setEnabled('mod_system', false);
       expect(registry.isEnabled('mod_system', DeviceKind.desktop), isTrue);
       expect(registry.uninstall('mod_system'), isFalse);
 
-      registry.setEnabled('mod_portfolio', false, device: DeviceKind.android);
-      expect(registry.isEnabled('mod_portfolio', DeviceKind.desktop), isTrue);
-      expect(registry.isEnabled('mod_portfolio', DeviceKind.android), isFalse);
+      registry.setEnabled('mod_notes', false, device: DeviceKind.android);
+      expect(registry.isEnabled('mod_notes', DeviceKind.desktop), isTrue);
+      expect(registry.isEnabled('mod_notes', DeviceKind.android), isFalse);
 
       expect(registry.uninstall('mod_files'), isTrue);
       expect(registry.byId('mod_files'), isNull);
@@ -261,15 +261,6 @@ void main() {
           return;
         }
 
-        if (req.uri.path == '/api/v1/portfolio/quotes') {
-          req.response
-            ..statusCode = HttpStatus.ok
-            ..headers.contentType = ContentType.json
-            ..write(jsonEncode({'btc_usd': 47000.0, 'usd_pkr': 277.0}));
-          await req.response.close();
-          return;
-        }
-
         if (req.uri.path == '/api/v1/backups/status' && req.method == 'GET') {
           req.response
             ..statusCode = HttpStatus.ok
@@ -316,9 +307,6 @@ void main() {
 
       final files = await client.listFiles('/Personal-Harrbor');
       expect(files['read_only'], isFalse);
-
-      final quotes = await client.fetchPortfolioQuotes();
-      expect(quotes['btc_usd'], 47000.0);
 
       final backupStatus = await client.fetchBackupStatus();
       expect(backupStatus['configured'], isTrue);
@@ -406,6 +394,50 @@ void main() {
       expect(compareSemVer('0.10.0', '0.2.9'), greaterThan(0));
       expect(compareSemVer('0.2.1+3', 'v0.2.1'), equals(0));
       expect(compareSemVer('0.1.9', '0.2.0'), lessThan(0));
+    });
+
+    test('test builds sort before the finished version', () {
+      expect(compareSemVer('0.10.0-beta.1', '0.9.0'), greaterThan(0));
+      expect(compareSemVer('0.10.0-beta.10', '0.10.0-beta.2'), greaterThan(0));
+      expect(compareSemVer('0.10.0', '0.10.0-beta.2'), greaterThan(0));
+      expect(compareSemVer('0.10.0-beta.2', 'v0.10.0-beta.2+7'), 0);
+    });
+
+    test('newestRelease skips drafts, early versions and releases still uploading', () {
+      Map<String, dynamic> r(String tag, {bool draft = false, bool early = false, int files = 1}) => {
+            'tag_name': tag,
+            'draft': draft,
+            'prerelease': early,
+            'assets': List.filled(files, <String, dynamic>{}),
+          };
+      final best = HarrborUpdateController.newestRelease([
+        r('v0.9.0'),
+        r('v0.10.0'),
+        r('v0.11.0-beta.1', early: true),
+        r('v0.11.0', files: 0),
+        r('v1.0.0', draft: true),
+      ]);
+      expect(best['tag_name'], 'v0.10.0');
+    });
+
+    test('automatic checks follow the chosen interval and can be off', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        req.response.write(jsonEncode({'tag_name': 'v0.1.0', 'assets': []}));
+        await req.response.close();
+      });
+      final c = HarrborUpdateController(
+        currentVersion: '0.1.0',
+        latestReleaseUriOverride:
+            Uri.parse('http://${server.address.host}:${server.port}/latest'),
+      );
+      expect(c.isCheckDue(60), isTrue, reason: 'never checked');
+      expect(c.isCheckDue(0), isFalse, reason: 'turned off');
+      await c.checkForUpdates(silent: true);
+      final at = c.lastCheckedAt!;
+      expect(c.isCheckDue(60, now: at.add(const Duration(minutes: 59))), isFalse);
+      expect(c.isCheckDue(60, now: at.add(const Duration(minutes: 60))), isTrue);
     });
 
     test('detects newer GitHub release, parses assets, and runs installer',
@@ -508,9 +540,6 @@ void main() {
       );
       expect(store.byId('app_custom_apk')?.isSupportedOn(DeviceKind.android), isTrue);
       expect(store.byId('app_custom_apk')?.isSupportedOn(DeviceKind.desktop), isFalse);
-
-      store.toggleInDial('app_custom_apk', false);
-      expect(store.dialApps.any((a) => a.id == 'app_custom_apk'), isFalse);
 
       store.removeApp('app_custom_apk');
       expect(store.byId('app_custom_apk'), isNull);

@@ -189,13 +189,6 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  mod_portfolio:
-    dependency: "direct main"
-    description:
-      path: "../packages/mod_portfolio"
-      relative: true
-    source: path
-    version: "0.1.0"
   mod_system:
     dependency: "direct main"
     description:

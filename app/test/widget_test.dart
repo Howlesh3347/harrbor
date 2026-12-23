@@ -7,6 +7,31 @@ import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('signing in and syncing wait for the opening animation',
+      (tester) async {
+    final runtime = bootstrapHarrbor(deviceKind: DeviceKind.desktop);
+    addTearDown(runtime.dispose);
+    var opened = 0;
+    await tester.pumpWidget(
+      HarrborApp(runtime: runtime, onOpened: () => opened++),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(opened, 0);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(HarrborApp(
+      runtime: runtime,
+      showBootOverlay: false,
+      onOpened: () => opened++,
+    ));
+    await tester.pump();
+    expect(opened, 2, reason: 'at once when the animation is off');
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
       'Desktop Hub runs boot reveal, opens half dial, opens Settings sheet, and launches modules',
       (tester) async {
@@ -31,15 +56,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('half_dial_mod_files')), findsOneWidget);
     expect(find.byKey(const ValueKey('half_dial__settings')), findsOneWidget);
-    expect(find.byKey(const ValueKey('half_dial_mod_portfolio')), findsOneWidget);
     expect(find.byKey(const ValueKey('half_dial_mod_system')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('half_dial_mod_files')));
     await tester.pumpAndSettle();
-    expect(find.text('/Personal-Harrbor'), findsWidgets);
+    expect(find.text('My files'), findsWidgets);
 
-    // Return from Files module window via OpenModulesBar Home button.
-    await tester.tap(find.byTooltip('Home'));
+    // Close the Files window.
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
 
@@ -51,87 +75,71 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text("Howlesh's Harrbor", findRichText: true), findsOneWidget);
 
-    // Switch to Apps tab to confirm custom Desktop & Android app manager.
-    await tester.tap(find.text('Apps'));
-    await tester.pumpAndSettle();
-    expect(find.text('DESKTOP & ANDROID APPS'), findsOneWidget);
-    expect(find.text('No custom apps added yet.'), findsOneWidget);
+    Future<void> open(String page) async {
+      final row = find.byKey(ValueKey('open_$page'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
 
-    // Switch to System tab to verify App updates, Backups sub-view, and health checks.
-    await tester.tap(find.text('System'));
-    await tester.pumpAndSettle();
-    expect(find.text('App updates'), findsOneWidget);
+    Future<void> back() async {
+      await tester.tap(find.byKey(const ValueKey('page_back')));
+      await tester.pumpAndSettle();
+    }
+
+    await open('apps');
+    expect(find.text('No apps added yet.'), findsOneWidget);
+    await back();
+
+    await open('updates');
     expect(find.byKey(const ValueKey('check_app_updates')), findsOneWidget);
-    expect(find.byKey(const ValueKey('open_backups_sheet')), findsOneWidget);
+    await back();
 
-    await tester.tap(find.byKey(const ValueKey('open_backups_sheet')));
-    await tester.pumpAndSettle();
+    await open('backups');
     expect(find.text('TARGET & RETENTION'), findsOneWidget);
-    final provDropdown = find.byKey(const ValueKey('backup_provider_dropdown'));
-    await tester.ensureVisible(provDropdown);
-    await tester.tap(provDropdown);
+    final provider = find.byKey(const ValueKey('backup_provider_dropdown'));
+    await tester.ensureVisible(provider);
+    await tester.tap(provider);
     await tester.pumpAndSettle();
-    expect(find.text('Backblaze B2'), findsOneWidget);
     expect(find.text('S3 Compatible (AWS / R2 / MinIO)'), findsOneWidget);
     await tester.tap(find.text('Backblaze B2').last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('SNAPSHOTS & RESTORE'),
-      250,
-      scrollable: find.byType(Scrollable).last,
-    );
-    expect(find.text('SNAPSHOTS & RESTORE'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close').last);
-    await tester.pumpAndSettle();
+    await back();
 
-    // Open Remote Access (MCP) control sheet from System tab.
-    expect(find.byKey(const ValueKey('open_mcp_control_sheet')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('open_mcp_control_sheet')));
-    await tester.pumpAndSettle();
+    await open('remoteAccess');
     expect(find.text('CONNECTION TOKENS'), findsOneWidget);
-    expect(find.byKey(const ValueKey('mcp_token_ttl_dropdown')), findsOneWidget);
     expect(find.byKey(const ValueKey('mcp_generate_token_btn')), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('AUDIT LOG'),
-      250,
-      scrollable: find.byType(Scrollable).last,
+    await back();
+
+    await open('advanced');
+    final checks = find.byKey(const ValueKey('run_health_checks'));
+    await tester.ensureVisible(checks);
+    await tester.tap(checks);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('modules are healthy.'), findsOneWidget);
+    await back();
+
+    // Search finds a setting on any page and opens that page.
+    final search = find.descendant(
+      of: find.byKey(const ValueKey('settings_search')),
+      matching: find.byType(TextField),
     );
-    expect(find.text('AUDIT LOG'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close').last);
+    await tester.enterText(search, 'zzzznonexistent');
     await tester.pumpAndSettle();
-
-    // Expand Advanced group to run module health checks.
-    final advHeader = find.text('ADVANCED');
-    await tester.ensureVisible(advHeader);
-    await tester.tap(advHeader);
-    await tester.pumpAndSettle();
-
-    final checkBtn = find.byKey(const ValueKey('run_health_checks'));
-    await tester.ensureVisible(checkBtn);
-    await tester.tap(checkBtn);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('healthy.'), findsOneWidget);
-
-    // Verify row-level search finds "rotation" and handles empty results with Clear.
-    await tester.enterText(find.byType(TextField).first, 'rotation');
-    await tester.pumpAndSettle();
-    expect(find.text('Wallpaper rotation'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).first, 'zzzznonexistent');
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('clear_settings_search')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('clear_settings_search')));
     await tester.pumpAndSettle();
+    await tester.enterText(search, 'rotation');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wallpaper rotation'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('wallpaper_rotate')), findsOneWidget);
+    await back();
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle();
 
-    // Open Customise canvas from Look tab and verify controls.
-    await tester.tap(find.text('Look'));
-    await tester.pumpAndSettle();
-    final customiseBtn = find.byKey(const ValueKey('open_customise_canvas'));
-    await tester.ensureVisible(customiseBtn);
-    await tester.tap(customiseBtn);
-    await tester.pumpAndSettle();
-    expect(find.text('Customise'), findsOneWidget);
-    expect(find.byKey(const ValueKey('customise_undo')), findsOneWidget);
-    expect(find.byKey(const ValueKey('customise_done')), findsOneWidget);
+    await open('home');
+    expect(find.text('Edit home screen'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('customise_done')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
