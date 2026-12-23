@@ -301,6 +301,7 @@ for item in \
   /etc/systemd/system/rclone-immich.service \
   /opt/harrbor/bin \
   /opt/harrbor/runtipi \
+  /opt/harrbor/immich/upload \
   /etc/systemd/system/harrbor-mcp.service \
   /etc/systemd/system/harrbor-mcp-ctl.service \
   /etc/cron.d/nextcloud-work-watchdog \

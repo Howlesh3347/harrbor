@@ -7,13 +7,16 @@ Immich up to date; the changes stay.
 | What | Where |
 |---|---|
 | Original photos, and Immich's daily database copies | Google Drive, `Personal-Harrbor/Immich` (`/mnt/immich`) |
+| New uploads, until Immich moves them to Drive | `/opt/harrbor/immich/upload` on the server |
 | Thumbnails, converted videos, profile pictures | `/opt/harrbor/immich` on the server; Immich can make them again |
 | Live database | `runtipi/app-data/migrated/immich/data/db` |
 
 - If Google Drive is away, Immich does not start, so nothing is saved to the
   wrong place. It starts again by itself when Drive is back.
-- The nightly backup takes the originals and Immich's database copies. The live
-  database and `/opt/harrbor/immich` are left out.
+- The nightly backup takes the originals and Immich's database copies. It also takes uploads that are still waiting. The live
+  database, thumbnails and converted videos are left out.
+- Keep the storage template on in Immich. Without it, originals stay on the
+  server and fill it up.
 - Face grouping and smart search are off, to keep the server free.
 - Cloudflare refuses uploads over 100 MB, so a longer video fails from outside.
 - Do not rename or delete files in the `Immich` folder. Immich would lose them.

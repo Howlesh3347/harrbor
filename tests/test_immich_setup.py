@@ -11,8 +11,8 @@ backup = (ROOT / "server/backups/nightly-backup.sh").read_text()
 location = re.search(r"IMMICH_MEDIA_LOCATION: (\S+)", compose).group(1)
 volumes = dict(line.split(":")[::-1] for line in re.findall(r"^      - (/\S+:/\S+)$", compose, re.M))
 assert volumes.pop(location) == "/mnt/immich", "originals belong on Google Drive"
-assert set(volumes) == {f"{location}/{d}" for d in ("thumbs", "encoded-video", "profile")}, (
-    "originals (upload, library) and database copies (backups) must not stay on the server"
+assert set(volumes) == {f"{location}/{d}" for d in ("upload", "thumbs", "encoded-video", "profile")}, (
+    "originals (library) and database copies (backups) must not stay on the server"
 )
 assert all(path.startswith("/opt/harrbor/immich/") for path in volumes.values())
 assert "image:" not in compose, "versions come from the store"
@@ -28,4 +28,7 @@ assert "/mnt/backup-ro/personal \\" in backup and "rclone-immich.service \\" in 
 assert "--exclude='/opt/harrbor/runtipi/app-data/migrated/immich/data/db'" in backup, (
     "a live Postgres folder is not a usable backup"
 )
+assert "/opt/harrbor/immich/upload \\" in backup, "uploads still waiting for Drive are originals too"
+defaults = (ROOT / "server/immich/defaults.sh").read_text()
+assert '"storageTemplate":{"enabled":true' in defaults, "it is what moves uploads to Drive"
 print("Immich setup OK")
