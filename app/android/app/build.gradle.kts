@@ -43,6 +43,12 @@ android {
         }
     }
 
+    // Android's lint tool crashes on webview_flutter_android's own source, which
+    // stops the build. `flutter analyze` checks our code.
+    lint {
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             signingConfig = if (hasReleaseKeystore) {

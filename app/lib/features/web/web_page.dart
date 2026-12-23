@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
+import 'package:harrbor_design/harrbor_design.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win;
@@ -36,7 +37,8 @@ abstract class WebPage extends ChangeNotifier {
   WebPage(this.home);
 
   /// Shown until the page draws itself, instead of a white flash.
-  static const Color background = Color(0xFF15161A);
+  static final Color background =
+      HarrborThemeTokens.darkDefaults.windowFill.withAlpha(255);
 
   final Uri home;
   bool loading = true;
