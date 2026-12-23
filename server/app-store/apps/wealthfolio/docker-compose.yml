@@ -1,8 +1,10 @@
-# Wealthfolio, unchanged from its makers. Our own edits come as a separate image
-# built on top of this version.
+# Wealthfolio with Harrbor's features, built by server/wealthfolio/build.sh.
+# Run that first: the image exists only on this server.
 services:
   wealthfolio:
-    image: ghcr.io/wealthfolio/wealthfolio:3.14.1
+    image: harrbor/wealthfolio:3.14.1-h1
+    # Built on this server and never published.
+    pull_policy: never
     environment:
       WF_LISTEN_ADDR: 0.0.0.0:8088
       WF_DB_PATH: /data/wealthfolio.db

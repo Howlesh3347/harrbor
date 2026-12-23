@@ -261,6 +261,19 @@ if sudo docker ps --format '{{.Names}}' | grep -q '^runtipi-db$'; then
   sudo docker exec runtipi-db pg_dump -U tipi tipi > "$STAGE_DIR/runtipi.sql"
 fi
 
+# 2c. Atomic copies of the server apps' own SQLite databases (Wealthfolio)
+sudo python3 - <<'PY' "$STAGE_DIR" /opt/harrbor/runtipi/app-data
+import pathlib, sqlite3, sys
+stage, root = map(pathlib.Path, sys.argv[1:3])
+for path in sorted(root.glob("harrbor/wealthfolio/data/profiles/*/app.db")):
+    target = stage / f"wealthfolio-{path.parent.name}.db"
+    src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    dst = sqlite3.connect(target)
+    src.backup(dst)
+    dst.close()
+    src.close()
+PY
+
 crontab -l > "$STAGE_DIR/crontab-ubuntu.txt" 2>/dev/null || true
 
 # 3. Encrypted snapshot: databases, Google Drive, Nextcloud, server code + configs.

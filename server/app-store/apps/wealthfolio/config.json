@@ -6,8 +6,8 @@
   "exposable": true,
   "dynamic_config": true,
   "port": 8788,
-  "tipi_version": 1,
-  "version": "3.14.1",
+  "tipi_version": 2,
+  "version": "3.14.1-h1",
   "categories": [
     "finance"
   ],
@@ -29,10 +29,9 @@
     }
   ],
   "supported_architectures": [
-    "arm64",
-    "amd64"
+    "arm64"
   ],
   "min_tipi_version": "4.13.0",
   "created_at": 1798027200000,
-  "updated_at": 1798027200000
+  "updated_at": 1798041600000
 }

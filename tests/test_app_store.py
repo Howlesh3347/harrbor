@@ -17,6 +17,8 @@ for folder in folders:
     images = re.findall(r"^\s*image:\s*(\S+)", compose, re.M)
     for image in images:
         assert re.search(r":v?\d+\.\d+", image), f"{folder.name}: {image} has no fixed version"
+        if image.startswith("harrbor/"):
+            assert "pull_policy: never" in compose, f"{folder.name}: {image} exists only on the server"
     assert any(info["version"] in i for i in images), f"{folder.name}: version and image differ"
     assert not re.search(r"^\s*ports:", compose, re.M), f"{folder.name}: opens a port"
     names = {f["env_variable"] for f in info["form_fields"]} | {"APP_DATA_DIR"}

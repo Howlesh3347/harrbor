@@ -18,6 +18,7 @@ services = re.findall(r"^  (runtipi[\w-]*):", compose, re.M)
 assert set(services) == {"runtipi", "runtipi-db", "runtipi-queue", "runtipi-reverse-proxy"}
 assert compose.count("mem_limit:") == len(services), "every service needs a limit"
 assert "pg_dump -U tipi tipi" in backup and "/opt/harrbor/runtipi \\" in backup
+assert "wealthfolio/data/profiles/*/app.db" in backup, "a live database needs a clean copy"
 settings = json.loads((ROOT / "server/runtipi/trusted-proxy.json").read_text())
 trusted = settings["trustedProxyIps"]
 assert isinstance(trusted, str), "a list stops Runtipi from starting"
