@@ -8,7 +8,7 @@ jobs:
   start:
     strategy:
       fail-fast: false
-      matrix: { build: [old, new] }
+      matrix: { build: [old, new], part: [1, 2, 3, 4] }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,7 @@ jobs:
             Copy-Item app/build/windows/x64/runner/Release h -Recurse
           }
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
-          ./tests/windows_start_picture.ps1 -Exe (Get-ChildItem h -Recurse -Filter Harrbor.exe)[0].FullName -Starts 20
+          ./tests/windows_start_picture.ps1 -Exe (Get-ChildItem h -Recurse -Filter Harrbor.exe)[0].FullName -Starts 90
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'shots-${{ matrix.build }}', path: '${{ runner.temp }}/harrbor-shots/*.png' }
+        with: { name: 'shots-${{ matrix.build }}-${{ matrix.part }}', path: '${{ runner.temp }}/harrbor-shots/*.png' }

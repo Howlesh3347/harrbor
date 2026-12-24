@@ -48,7 +48,7 @@ foreach ($n in 1..$Starts) {
   # As on a new PC: a filled screen, with a smaller size to go back to.
   Remove-Item 'HKCU:\Software\Harrbor' -Recurse -ErrorAction SilentlyContinue
   $p = Start-Process $Exe -WorkingDirectory (Split-Path $Exe) -PassThru
-  Start-Sleep 8
+  Start-Sleep 6
   $p.Refresh()
   if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw "Start ${n}: no window" }
   $first = Shot "start-$n"
@@ -60,7 +60,7 @@ foreach ($n in 1..$Starts) {
   $off = [Pic]::Difference($first, $settled)
   $white = [Pic]::White($first)
   Write-Host ('{0,2}: {1:p2} differs, {2:p1} white' -f $n, $off, $white)
-  if ($off -gt 0.005 -or $white -gt 0.5) { $wrong++ }
+  if ($off -gt 0.005 -or $white -gt 0.5) { $wrong++ } else { Remove-Item (Join-Path $shots "start-$n*.png") }
   $p | Stop-Process -Force
   Start-Sleep 1
 }
