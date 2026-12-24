@@ -1,0 +1,21 @@
+# The one entrance that does not go through Cloudflare, so uploads have no size
+# limit. It serves Immich and nothing else: any other name is refused before it
+# reaches an app.
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+immich.harrbor.com {
+	tls {
+		issuer acme {
+			# Only port 443 is open.
+			disable_http_challenge
+		}
+	}
+	header -Server
+	reverse_proxy immich_migrated-immich-1:2283
+}

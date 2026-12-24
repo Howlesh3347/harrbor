@@ -292,6 +292,7 @@ for item in \
   /opt/harrbor/harrbor-api \
   /opt/harrbor/harrbor-mcp \
   /opt/harrbor/cloudflared \
+  /opt/harrbor/direct \
   /opt/harrbor/backups \
   /home/ubuntu/.config/rclone/rclone.conf \
   /etc/fuse.conf \

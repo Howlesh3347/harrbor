@@ -1,0 +1,26 @@
+services:
+  direct:
+    image: caddy:2.11-alpine
+    container_name: harrbor-direct
+    restart: unless-stopped
+    ports:
+      - 443:443
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    networks:
+      - apps
+networks:
+  apps:
+    name: runtipi_tipi_main_network
+    external: true

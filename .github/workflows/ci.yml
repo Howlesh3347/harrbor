@@ -19,7 +19,7 @@ jobs:
         run: python3 tests/test_no_secrets.py
 
       - name: Launcher icon check
-        run: pip install --quiet pillow && python3 tests/test_branding.py && python3 tests/test_workflows.py && python3 tests/test_app_rules.py && python3 tests/test_runtipi_setup.py && python3 tests/test_immich_setup.py && python3 tests/test_app_store.py && python3 tests/test_wealthfolio_features.py
+        run: pip install --quiet pillow && python3 tests/test_branding.py && python3 tests/test_workflows.py && python3 tests/test_app_rules.py && python3 tests/test_runtipi_setup.py && python3 tests/test_immich_setup.py && python3 tests/test_direct_entrance.py && python3 tests/test_app_store.py && python3 tests/test_wealthfolio_features.py
 
       - uses: subosito/flutter-action@v2
         with:
