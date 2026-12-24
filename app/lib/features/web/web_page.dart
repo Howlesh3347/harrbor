@@ -133,8 +133,8 @@ class _WindowsWebPage extends WebPage {
         onHttpError: (_) {},
         onHistoryChanged: () => unawaited(_checkBack()),
         onWebResourceError: (error) {
-          if (error.errorCode == _connectionAborted) return;
           _failed = true;
+          if (error.errorCode == _connectionAborted) return;
           update(() => problem = 'The page could not be reached.');
         },
       ));
