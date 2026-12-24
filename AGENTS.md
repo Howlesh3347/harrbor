@@ -83,6 +83,12 @@ Use a maintained package instead of hand-writing hard problems (video/audio play
 
 Keep Layer 0 (`harrbor_core`, `harrbor_design`) free of heavy media dependencies; put them in the module that needs them.
 
+Harrbor opens only for someone who is signed in: while `HarrborRuntime.needsSignIn` is true the shell builds nothing but `SignInScreen`. A saved sign-in opens Harrbor without the server.
+
+Small files kept on a device are written with `SafeFile`, never in place, so closing Harrbor half-way cannot empty them.
+
+The Windows window takes its final size before Flutter starts and must not change size in `Show()`: a resize during the first frame leaves a stretched or empty picture (`tests/windows_start_picture.ps1`).
+
 ### Golden Screenshot Tests
 
 Every screen and shared control has golden tests at phone (390×844), tablet (820×1180) and desktop (1440×900) using `package:harrbor_design/testing.dart`. A layout overflow or a shifted control fails CI. To accept an intended visual change, push a commit whose message contains `[update-goldens]`; the **Update goldens** workflow regenerates the images on the pinned Flutter version and commits them to the branch. Review the changed images in the pull request before merging.
