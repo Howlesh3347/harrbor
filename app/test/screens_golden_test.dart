@@ -117,6 +117,21 @@ void main() {
         await _expectGolden('store_app', size);
       });
 
+      testWidgets('a store app with a phone app', (tester) async {
+        final server = FakeServerApps();
+        server.installed.add({
+          'urn': 'immich:shop',
+          'name': 'Immich',
+          'status': 'running',
+          'url': 'https://immich.example.com',
+        });
+        await _openHub(tester, size, connection: server.connection);
+        await _openFromDial(tester, 'half_dial__store');
+        await tester.tap(find.byKey(const ValueKey('installed_immich:shop')));
+        await tester.pumpAndSettle();
+        await _expectGolden('store_phone_app', size);
+      });
+
       testWidgets('a server app', (tester) async {
         final runtime =
             await _openHub(tester, size, connection: FakeServerApps().connection);
