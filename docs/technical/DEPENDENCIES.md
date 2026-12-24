@@ -15,7 +15,7 @@ Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are 
 | `crypto` | `mod_files`, `app` | Stable cache keys for recently opened files; checking update downloads |
 | `archive` | `app` | Unpacking updates inside the app, without starting a console tool |
 | `webview_flutter`, `webview_flutter_android` | `app` | Server apps in a Harrbor window on Android |
-| `webview_flutter_windows` | `app` | The same on Windows, with the WebView2 engine Windows includes |
+| `webview_win_floating` | `app` | The same on Windows. Windows draws the page itself with WebView2; `webview_flutter_windows` filmed it into a texture, which stuttered |
 | `ffi` | `harrbor_core` | Calling the Windows shell to open files and programs without a console window |
 
 ## Server (harrbor-api)

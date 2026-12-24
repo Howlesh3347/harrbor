@@ -983,7 +983,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
             children: [
               Padding(
                 padding: EdgeInsets.only(
-                  right: isDesktop ? HarrborWindow.closeButtonSpace : 0,
+                  right: isDesktop ? HarrborWindow.cornerSpace(context) : 0,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

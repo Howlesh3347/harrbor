@@ -40,6 +40,7 @@ const List<(String, String, SettingsPage?)> kSettingsIndex = [
   ('Dial', 'rings icon size spacing names vibrate button', null),
   ('Arrange apps', 'order hide show sort reorder', null),
   ('Opening animation', 'boot intro launch start splash', null),
+  ('Open apps in a window or full screen', 'fullscreen maximise size', SettingsPage.apps),
   ('Modules', 'files live usage enable disable remove', SettingsPage.apps),
   ('Your apps', 'add app launcher install apk desktop android', SettingsPage.apps),
   ('Sign in or out', 'login password session', SettingsPage.account),

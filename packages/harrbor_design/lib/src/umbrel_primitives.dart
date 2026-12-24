@@ -547,6 +547,15 @@ class HarrborNotificationDeck extends StatefulWidget {
 
   final HarrborNotificationController controller;
 
+  /// How far down the screen a full deck reaches while it is stacked.
+  static double bottom(BuildContext context) => _top(context) + 76 + 20 + 8;
+
+  static double _top(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final wide = mq.size.width >= HarrborTheme.desktopBreakpoint;
+    return mq.padding.top + (wide ? 24 : 12);
+  }
+
   @override
   State<HarrborNotificationDeck> createState() =>
       _HarrborNotificationDeckState();
@@ -572,7 +581,7 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
 
         final visible = _expanded ? items : items.take(3).toList();
         return Positioned(
-          top: mq.padding.top + (isDesktop ? 24 : 12),
+          top: HarrborNotificationDeck._top(context),
           right: isDesktop ? 32 : null,
           left: isDesktop ? null : (mq.size.width - width) / 2,
           width: width,

@@ -450,6 +450,16 @@ class _HarrborShellState extends State<HarrborShell>
     });
   }
 
+  bool get _appsFull => widget.runtime.settings.resolve<bool>(
+        HarrborSettingKeys.appsFull,
+        device: _device,
+        fallback: false,
+      );
+
+  /// Remembered for the next app too, on this kind of device.
+  void _toggleFull() => widget.runtime.settings
+      .setDeviceOverride(HarrborSettingKeys.appsFull, _device, !_appsFull);
+
   void _openCustomise() {
     setState(() {
       _editing = null;
@@ -895,6 +905,8 @@ class _HarrborShellState extends State<HarrborShell>
                   ? _returnToHub
                   : () => _closeModule(active.id),
               onTapOutside: _returnToHub,
+              full: active.id != 'mod_system' && _appsFull,
+              onToggleFull: active.id == 'mod_system' ? null : _toggleFull,
               backdrop: backdrop,
               footer: openModules,
               child: active.buildHome(
@@ -909,20 +921,26 @@ class _HarrborShellState extends State<HarrborShell>
               ),
             ),
           if (_overlay == _OverlayMode.module && webApp != null)
-            HarrborWindow(
+            TooltipVisibility(
               key: ValueKey('window_$_activeModuleId'),
-              size: HarrborWindowSize.large,
-              onClose: () => _closeModule(_activeModuleId!),
-              onTapOutside: _returnToHub,
-              backdrop: backdrop,
-              footer: openModules,
-              child: WebAppView(
-                key: ObjectKey(webApp.page),
-                name: webApp.app.name,
-                page: webApp.page,
-                logo: webApp.app.urn.startsWith('_')
-                    ? null
-                    : runtime.serverLogo(webApp.app),
+              // They would open behind the page.
+              visible: !webApp.page.drawsOnTop,
+              child: HarrborWindow(
+                size: HarrborWindowSize.large,
+                onClose: () => _closeModule(_activeModuleId!),
+                onTapOutside: _returnToHub,
+                full: _appsFull,
+                onToggleFull: _toggleFull,
+                backdrop: backdrop,
+                footer: openModules,
+                child: WebAppView(
+                  key: ObjectKey(webApp.page),
+                  name: webApp.app.name,
+                  page: webApp.page,
+                  logo: webApp.app.urn.startsWith('_')
+                      ? null
+                      : runtime.serverLogo(webApp.app),
+                ),
               ),
             ),
           if (_overlay == _OverlayMode.settings)

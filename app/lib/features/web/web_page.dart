@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
-import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win;
+import 'package:webview_win_floating/webview_win_floating.dart' as win;
 
 import '../../services/app_launcher.dart';
 
@@ -48,6 +48,10 @@ abstract class WebPage extends ChangeNotifier {
   String? problem;
   bool _disposed = false;
 
+  /// True when Windows draws the page over Harrbor's own picture. Nothing of
+  /// Harrbor can then show on top of it.
+  bool get drawsOnTop => false;
+
   void reload();
   void goBack();
 
@@ -70,55 +74,56 @@ abstract class WebPage extends ChangeNotifier {
   }
 }
 
+/// Windows shows the page itself, as Edge does. Drawing it into Harrbor's
+/// picture instead means filming it frame by frame, which stutters.
 class _WindowsWebPage extends WebPage {
   _WindowsWebPage(super.home) {
-    _ready = _inOrder(_start);
+    unawaited(_start());
   }
 
-  /// Opening and closing pages takes turns: the shared profile, which holds
-  /// your sign-ins, can only be set while no page is open.
-  static Future<void> _queue = Future.value();
-  static int _open = 0;
-
-  static Future<void> _inOrder(Future<void> Function() job) =>
-      _queue = _queue.then((_) => job()).catchError((Object _) {});
-
+  /// Holds your sign-ins.
   static String get _profile =>
       '${Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path}'
       r'\Harrbor\web';
 
-  final _web = win.WebviewController();
-  final _listeners = <StreamSubscription<Object?>>[];
-  late final Future<void> _ready;
+  /// Reported when a link turns out to be a download.
+  static const _connectionAborted = 9;
+
+  final _web = win.WinWebViewController(
+    params: win.WindowsWebViewControllerCreationParams(
+      userDataFolder: _profile,
+    ),
+  );
+  bool _ready = false;
+  Timer? _stillLoading;
 
   Future<void> _start() async {
-    if (_disposed) return;
     try {
-      if (_open == 0) {
-        await win.WebviewController.initializeEnvironment(userDataPath: _profile);
-      }
-      await _web.initialize();
-      _open++;
-      _listeners.addAll([
-        _web.url.listen(_onUrl),
-        _web.loadingState.listen((state) => update(() {
-              loading = state == win.LoadingState.loading;
-              if (loading) problem = null;
-            })),
-        _web.historyChanged.listen((h) => update(() => canGoBack = h.canGoBack)),
-        _web.onLoadError.listen((error) {
-          if (error == win.WebErrorStatus.operationCanceled ||
-              error == win.WebErrorStatus.connectionAborted) {
-            return;
-          }
-          update(() => problem = 'The page could not be reached.');
-        }),
-      ]);
       await _web.setBackgroundColor(WebPage.background);
-      await _web.setPopupWindowPolicy(win.WebviewPopupWindowPolicy.sameWindow);
-      await _web.setDefaultContextMenusEnabled(true);
-      await _web.loadUrl('$home');
-      update(() {});
+      await _web.setDefaultContextMenu(win.WinContextMenuMode.all);
+      await _web.setNavigationDelegate(win.WinNavigationDelegate(
+        onNavigationRequest: (request) {
+          final url = Uri.tryParse(request.url);
+          if (url != null && staysInside(home, url)) {
+            return NavigationDecision.navigate;
+          }
+          unawaited(openWebAddress(request.url));
+          return NavigationDecision.prevent;
+        },
+        onPageStarted: (_) {
+          problem = null;
+          _setLoading(true);
+        },
+        onPageFinished: (_) => _setLoading(false),
+        onHttpError: (_) {},
+        onHistoryChanged: () => unawaited(_checkBack()),
+        onWebResourceError: (error) {
+          if (error.errorCode == _connectionAborted) return;
+          update(() => problem = 'The page could not be reached.');
+        },
+      ));
+      await _web.loadRequest(home);
+      update(() => _ready = true);
     } catch (_) {
       update(() {
         loading = false;
@@ -127,45 +132,47 @@ class _WindowsWebPage extends WebPage {
     }
   }
 
-  void _onUrl(String address) {
-    final url = Uri.tryParse(address);
-    if (url == null || url.scheme != 'https' || staysInside(home, url)) return;
-    unawaited(_web.stop());
-    unawaited(canGoBack ? _web.goBack() : _web.loadUrl('$home'));
-    unawaited(openWebAddress(address));
+  void _setLoading(bool value) {
+    _stillLoading?.cancel();
+    // A download never reports that it finished loading.
+    if (value) {
+      _stillLoading = Timer(
+        const Duration(seconds: 20),
+        () => update(() => loading = false),
+      );
+    }
+    update(() => loading = value);
+  }
+
+  Future<void> _checkBack() async {
+    final back = await _web.canGoBack();
+    update(() => canGoBack = back);
   }
 
   @override
+  bool get drawsOnTop => true;
+
+  @override
   void reload() {
-    if (!_web.value.isInitialized) return;
-    unawaited(problem == null ? _web.reload() : _web.loadUrl('$home'));
+    if (!_ready) return;
+    unawaited(problem == null ? _web.reload() : _web.loadRequest(home));
     update(() => problem = null);
   }
 
   @override
   void goBack() => unawaited(_web.goBack());
 
+  /// Rests by itself while it is not on screen.
   @override
-  void setVisible(bool visible) => unawaited(_ready.then((_) async {
-        if (_disposed || !_web.value.isInitialized) return;
-        await (visible ? _web.resume() : _web.suspend());
-      }).catchError((Object _) {}));
-
-  @override
-  Widget build(BuildContext context) => win.Webview(_web);
+  Widget build(BuildContext context) => _ready
+      ? win.WinWebViewWidget(controller: _web)
+      : const SizedBox.expand();
 
   @override
   void dispose() {
-    final wasReady = _ready;
+    _stillLoading?.cancel();
     super.dispose();
-    unawaited(_inOrder(() async {
-      await wasReady;
-      for (final l in _listeners) {
-        await l.cancel();
-      }
-      if (_web.value.isInitialized) _open--;
-      await _web.dispose();
-    }));
+    unawaited(_web.dispose().catchError((Object _) {}));
   }
 }
 
@@ -229,6 +236,19 @@ class _AndroidWebPage extends WebPage {
   @override
   void goBack() => unawaited(_web.goBack());
 
+  /// Android draws the page itself. The default copies it into Harrbor's
+  /// picture, which Flutter's own guide calls janky for web pages.
   @override
-  Widget build(BuildContext context) => WebViewWidget(controller: _web);
+  Widget build(BuildContext context) {
+    final platform = _web.platform;
+    if (platform is! AndroidWebViewController) {
+      return WebViewWidget(controller: _web);
+    }
+    return WebViewWidget.fromPlatformCreationParams(
+      params: AndroidWebViewWidgetCreationParams(
+        controller: platform,
+        displayWithHybridComposition: true,
+      ),
+    );
+  }
 }

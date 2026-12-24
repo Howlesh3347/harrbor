@@ -120,6 +120,73 @@ void main() {
     expect(find.text('page music.example.com'), findsOneWidget);
   });
 
+  for (final size in const [Size(1280, 800), Size(390, 844)]) {
+    testWidgets('an app can fill the screen at ${size.width}', (tester) async {
+      final runtime = await open(tester, size);
+      tester.view.padding = const FakeViewPadding(top: 30);
+      await tapInDial(tester, 'server:notes:shop');
+      final text = find.text('page notes.example.com');
+      final page = tester.element(text);
+      final before = tester.getRect(text);
+      await tester.tap(find.byKey(const ValueKey('card_full')));
+      await tester.pumpAndSettle();
+      expect(tester.element(text), same(page), reason: 'the page is not restarted');
+      final after = tester.getRect(text);
+      expect(after.left, 0);
+      expect(after.top, 30 + HarrborWindow.slimBar + 2);
+      expect(after.top, lessThan(before.top));
+      expect(after.bottomRight, Offset(size.width, size.height));
+
+      // Home leaves the app open; the next one fills the screen too.
+      await tester.tap(find.byKey(const ValueKey('card_home')));
+      await tester.pumpAndSettle();
+      expect(FakeWebPage.made.single.closed, isFalse);
+      expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
+      await tapInDial(tester, 'server:music:shop');
+      expect(tester.getRect(find.text('page music.example.com')).left, 0);
+      await tester.tap(find.byKey(const ValueKey('card_full')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('card_home')), findsNothing);
+      expect(
+        runtime.settings.resolve<bool>(
+          HarrborSettingKeys.appsFull,
+          device: runtime.defaultDeviceKind,
+          fallback: true,
+        ),
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a page drawn by Windows waits for the window and leaves room for messages',
+      (tester) async {
+    final runtime = await open(tester, const Size(1280, 800));
+    FakeWebPage.onTop = true;
+    addTearDown(() => FakeWebPage.onTop = false);
+    runtime.settings.setDeviceOverride(
+        HarrborSettingKeys.appsFull, DeviceKind.desktop, true);
+    await tester.tap(find.byKey(const ValueKey('dock_dial_trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('half_dial_server:notes:shop')));
+    final text = find.text('page notes.example.com');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.byType(HarrborWindow), findsOneWidget);
+    expect(text, findsNothing, reason: 'the window is still moving');
+    await tester.pumpAndSettle();
+    final top = tester.getRect(text).top;
+
+    runtime.notifications.show(title: 'Hello', message: 'There');
+    await tester.pump();
+    await tester.pump();
+    final toast = tester.getRect(find.text('There'));
+    expect(tester.getRect(text).top, greaterThan(toast.bottom));
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(text).top, top);
+  });
+
   testWidgets('the window buttons show only at the top edge', (tester) async {
     final asked = <String>[];
     var maximised = false;

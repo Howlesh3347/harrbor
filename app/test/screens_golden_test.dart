@@ -173,6 +173,20 @@ void main() {
         await _expectGolden('system', size);
       });
 
+      testWidgets('an app that fills the screen', (tester) async {
+        final server = FakeServerApps();
+        final runtime = await _openHub(tester, size, connection: server.connection);
+        await runtime.serverApps.refresh();
+        runtime.settings.setDeviceOverride(
+          HarrborSettingKeys.appsFull,
+          runtime.defaultDeviceKind,
+          true,
+        );
+        await tester.pumpAndSettle();
+        await _openFromDial(tester, 'half_dial_server:notes:shop');
+        await _expectGolden('app_full', size);
+      });
+
       testWidgets('sign in', (tester) async {
         tester.view.physicalSize = size.size;
         tester.view.devicePixelRatio = 1.0;

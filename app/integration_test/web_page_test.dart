@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/features/web/web_app_view.dart';
 import 'package:harrbor_app/features/web/web_page.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:webview_win_floating/webview_win_floating.dart';
 
 /// Runs on Windows with the real web engine.
 void main() {
@@ -26,10 +29,72 @@ void main() {
       await show(tester, page);
       expect(page.problem, isNull);
       expect(page.loading, isFalse);
-      expect(find.byType(Texture), findsOneWidget);
+      expect(find.byType(Texture), findsNothing, reason: 'nothing is copied');
       await tester.pumpWidget(const SizedBox());
       page.dispose();
     }
+  });
+
+  /// Colours on the screen itself, as Windows shows it.
+  Future<List<String>> pixels(List<Offset> points) async {
+    final at = points.map((p) => '${p.dx.round()},${p.dy.round()}').join(';');
+    final result = await Process.run('powershell', [
+      '-NoProfile',
+      '-Command',
+      '''
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+\$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+\$m = New-Object System.Drawing.Bitmap \$b.Width, \$b.Height
+[System.Drawing.Graphics]::FromImage(\$m).CopyFromScreen(0, 0, 0, 0, \$m.Size)
+'$at'.Split(';') | % { \$p = \$_.Split(','); '{0:X6}' -f (\$m.GetPixel([int]\$p[0], [int]\$p[1]).ToArgb() -band 0xFFFFFF) }
+''',
+    ]);
+    return '${result.stdout}'.trim().split(RegExp(r'\s+'));
+  }
+
+  testWidgets('Windows draws the page exactly where Harrbor leaves room for it',
+      (tester) async {
+    final page = makeWebPage(Uri.parse(
+      'data:text/html,<body style="margin:0;background:%23ff00ff"></body>',
+    ));
+    Future<void> showIn({required bool full}) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: HarrborTheme.dark(HarrborThemeTokens.darkDefaults),
+        home: Scaffold(
+          body: HarrborWindow(
+            size: HarrborWindowSize.large,
+            full: full,
+            onToggleFull: () {},
+            onClose: () {},
+            child: WebAppView(name: 'Page', page: page),
+          ),
+        ),
+      ));
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    for (final full in [false, true]) {
+      await showIn(full: full);
+      expect(page.problem, isNull);
+      final area = tester.getRect(find.byType(WinWebViewWidget));
+      final scale = tester.view.devicePixelRatio;
+      final seen = await pixels([
+        for (final p in [
+          area.center,
+          area.topLeft + const Offset(6, 6),
+          area.bottomRight - const Offset(6, 6),
+          area.topCenter - const Offset(0, 12),
+        ])
+          p * scale,
+      ]);
+      debugPrint('full: $full, area: $area, seen: $seen');
+      expect(seen.take(3), everyElement('FF00FF'));
+      expect(seen.last, isNot('FF00FF'));
+    }
+    await tester.pumpWidget(const SizedBox());
+    page.dispose();
   });
 
   testWidgets('says so when an address does not exist', (tester) async {

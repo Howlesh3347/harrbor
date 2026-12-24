@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../services/app_launcher.dart';
 import 'web_page.dart';
 
-/// A server app inside its Harrbor window: a slim bar, then the app's own page
-/// up to the edges.
+/// A server app inside its Harrbor window: a bar, then the app's own page up to
+/// the edges. In a full window the bar is as slim as it can be.
 class WebAppView extends StatefulWidget {
   const WebAppView({
     super.key,
@@ -43,6 +43,15 @@ class _WebAppViewState extends State<WebAppView> {
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     final wide = MediaQuery.sizeOf(context).width >= HarrborTheme.desktopBreakpoint;
+    final full = HarrborWindow.isFull(context);
+    final inPlace = HarrborWindow.isInPlace(context);
+    final corner = HarrborWindow.cornerSpace(context);
+    final barHeight = full
+        ? HarrborWindow.slimBar
+        : wide
+            ? 68.0
+            : 56.0;
+    final logoSize = full ? 22.0 : 28.0;
     final page = widget.page;
     return HarrborBackHandler(
       onBack: () {
@@ -56,11 +65,11 @@ class _WebAppViewState extends State<WebAppView> {
           children: [
             SizedBox(
               // Lines up with the window's close button.
-              height: wide ? 68 : 56,
+              height: barHeight,
               child: Padding(
                 padding: EdgeInsets.only(
-                  left: wide ? 24 : 16,
-                  right: (wide ? 18 : 12) + HarrborWindow.closeButtonSpace,
+                  left: full ? 12 : (wide ? 24 : 16),
+                  right: (full ? 10 : (wide ? 18 : 12)) + corner,
                 ),
                 child: Row(
                   children: [
@@ -76,8 +85,8 @@ class _WebAppViewState extends State<WebAppView> {
                         borderRadius: BorderRadius.circular(7),
                         child: Image(
                           image: widget.logo!,
-                          width: 28,
-                          height: 28,
+                          width: logoSize,
+                          height: logoSize,
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                         ),
@@ -91,7 +100,7 @@ class _WebAppViewState extends State<WebAppView> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: t.textHeading,
-                          fontSize: 17,
+                          fontSize: full ? 14 : 17,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -112,6 +121,17 @@ class _WebAppViewState extends State<WebAppView> {
                 ),
               ),
             ),
+            // Beside the page, not on it: Windows draws the page on top.
+            SizedBox(
+              height: 2,
+              child: page.loading && page.problem == null
+                  ? LinearProgressIndicator(
+                      minHeight: 2,
+                      color: t.accent,
+                      backgroundColor: Colors.transparent,
+                    )
+                  : null,
+            ),
             Expanded(
               child: page.problem != null
                   ? _Problem(
@@ -119,28 +139,55 @@ class _WebAppViewState extends State<WebAppView> {
                       onRetry: page.reload,
                       onOutside: _openOutside,
                     )
-                  : ColoredBox(
-                      color: WebPage.background,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          page.build(context),
-                          if (page.loading)
-                            Align(
-                              alignment: Alignment.topCenter,
-                              child: LinearProgressIndicator(
-                                minHeight: 2,
-                                color: t.accent,
-                                backgroundColor: Colors.transparent,
-                              ),
-                            ),
-                        ],
+                  : _RoomForMessages(
+                      needed: page.drawsOnTop,
+                      child: ColoredBox(
+                        color: WebPage.background,
+                        // The page cannot follow the window while it slides in.
+                        child: inPlace
+                            ? page.build(context)
+                            : const SizedBox.expand(),
                       ),
                     ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Moves the page down while a message shows, where it would cover it.
+class _RoomForMessages extends StatefulWidget {
+  const _RoomForMessages({required this.needed, required this.child});
+
+  final bool needed;
+  final Widget child;
+
+  @override
+  State<_RoomForMessages> createState() => _RoomForMessagesState();
+}
+
+class _RoomForMessagesState extends State<_RoomForMessages> {
+  @override
+  Widget build(BuildContext context) {
+    final messages = HarrborToastScope.maybeOf(context);
+    if (!widget.needed || messages == null) return widget.child;
+    return ListenableBuilder(
+      listenable: messages,
+      builder: (context, page) {
+        var room = 0.0;
+        if (messages.toasts.isNotEmpty && !messages.suspended) {
+          final box = context.findRenderObject();
+          final top = box is RenderBox && box.hasSize
+              ? box.localToGlobal(Offset.zero).dy
+              : 0.0;
+          room = (HarrborNotificationDeck.bottom(context) - top)
+              .clamp(0.0, double.infinity);
+        }
+        return Padding(padding: EdgeInsets.only(top: room), child: page);
+      },
+      child: widget.child,
     );
   }
 }

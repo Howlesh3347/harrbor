@@ -10,6 +10,11 @@ class FakeWebPage extends WebPage {
 
   static final List<FakeWebPage> made = [];
 
+  static bool onTop = false;
+
+  @override
+  bool get drawsOnTop => onTop;
+
   final List<String> calls = [];
   bool closed = false;
 
@@ -28,7 +33,7 @@ class FakeWebPage extends WebPage {
   void setVisible(bool visible) => calls.add(visible ? 'shown' : 'hidden');
 
   @override
-  Widget build(BuildContext context) => Text('page ${home.host}');
+  Widget build(BuildContext context) => SizedBox.expand(child: Text('page ${home.host}'));
 
   @override
   void dispose() {
