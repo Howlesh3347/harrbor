@@ -184,10 +184,18 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  SetWindowPlacement(window_handle_, &placement_);
-  // Whoever started Harrbor may have asked for a minimised first window.
+  // Flutter calls this while it draws its first picture. The window already has
+  // its final size, so it must not change size here: a picture drawn for one
+  // size would then be stretched over another, or be missing altogether.
+  ShowWindow(window_handle_, placement_.showCmd);
+  // Whoever started Harrbor may have asked for a minimised first window, which
+  // Windows then does in place of the first call.
   if (IsIconic(window_handle_) || !IsWindowVisible(window_handle_)) {
     ShowWindow(window_handle_, placement_.showCmd);
+  }
+  if (placement_.showCmd == SW_SHOWMAXIMIZED) {
+    // Only the size to go back to; the window itself stays maximised.
+    SetWindowPlacement(window_handle_, &placement_);
   }
   SetForegroundWindow(window_handle_);
   remember_placement_ = true;

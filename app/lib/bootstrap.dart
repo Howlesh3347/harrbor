@@ -87,12 +87,72 @@ class HarrborRuntime {
     });
   }
 
+  /// Harrbor opens only for someone who is signed in. A saved sign-in counts,
+  /// also while the server cannot be reached.
+  bool get needsSignIn =>
+      sessionPersistence != null && connection.config.apiToken.trim().isEmpty;
+
+  /// Removes the sign-in from this device.
+  Future<void> forgetSession() async {
+    connection.updateConfig(
+      HarrborServerConfig(baseUrl: connection.config.normalizedBaseUrl),
+    );
+    connection.disconnect();
+    try {
+      await sessionPersistence?.clear();
+    } on FileSystemException {
+      // The server has ended the session, so what is left cannot sign in.
+    }
+  }
+
+  /// Starts using a new sign-in and keeps it for next time.
+  Future<void> signIn(HarrborServerConfig config) async {
+    try {
+      await sessionPersistence?.save(config);
+    } on FileSystemException {
+      // Signed in for now; Harrbor asks again next time.
+    }
+    await _goOnline(config);
+    settings.setShared<String>(
+      HarrborSettingKeys.syncServerUrl,
+      config.normalizedBaseUrl,
+    );
+    unawaited(wallpapers.syncFromServer());
+  }
+
+  Future<void> _goOnline(HarrborServerConfig config) async {
+    connection.updateConfig(config);
+    final api = HarrborApiClient(config: config);
+    final health = await api.checkHealth();
+    // Settings come down BEFORE wallpapers sync and before anything is sent
+    // up, so this device never overwrites newer choices.
+    if (health.ok) {
+      try {
+        await pullSettingsQuietly(api);
+      } catch (_) {
+        // Online but settings could not be read: use the saved ones.
+      }
+    }
+    if (connection.config.apiToken == config.apiToken) {
+      connection.setHealth(health);
+    }
+  }
+
   /// Runs a server pull without triggering the debounced auto-sync push loop.
+  ///
+  /// The server refusing the session means it was ended elsewhere, so this
+  /// device is signed out too.
   Future<void> pullSettingsQuietly(HarrborApiClient client) async {
     _isPullingSettings = true;
     try {
       await client.pullSettingsInto(settings);
       await _activePersistence?.save(settings);
+    } on HttpException catch (error) {
+      if (error.message.startsWith('HTTP 401') &&
+          connection.config.apiToken == client.config.apiToken) {
+        await forgetSession();
+      }
+      rethrow;
     } finally {
       _isPullingSettings = false;
     }
@@ -124,34 +184,25 @@ class HarrborRuntime {
     } catch (_) {
       // Missing or unreadable file: start from the defaults.
     }
-    connection.updateConfig(HarrborServerConfig(
-      baseUrl: settings.resolve<String>(
-        HarrborSettingKeys.syncServerUrl,
-        device: defaultDeviceKind,
-        fallback: HarrborSettingKeys.defaultSyncServerUrl,
-      ),
-    ));
+    // Known before the first frame, so it shows either home or the sign-in.
+    final saved = await sessionPersistence?.load();
+    connection.updateConfig(saved != null && saved.apiToken.isNotEmpty
+        ? saved
+        : HarrborServerConfig(
+            baseUrl: settings.resolve<String>(
+              HarrborSettingKeys.syncServerUrl,
+              device: defaultDeviceKind,
+              fallback: HarrborSettingKeys.defaultSyncServerUrl,
+            ),
+          ));
     await wallpapers.initFromCache();
   }
 
   /// Signs in with the saved session and brings settings up to date.
   Future<void> connect() async {
     try {
-      final saved = await sessionPersistence?.load();
-      if (saved != null && saved.apiToken.isNotEmpty) {
-        connection.updateConfig(saved);
-        final api = HarrborApiClient(config: saved);
-        final health = await api.checkHealth();
-        // Settings come down BEFORE wallpapers sync and before anything is
-        // sent up, so this device never overwrites newer choices.
-        if (health.ok) {
-          try {
-            await pullSettingsQuietly(api);
-          } catch (_) {
-            // Online but settings could not be read: use the saved ones.
-          }
-        }
-        connection.setHealth(health);
+      if (sessionPersistence != null && !needsSignIn) {
+        await _goOnline(connection.config);
       }
     } catch (_) {
       // Stay with what is saved on this device.

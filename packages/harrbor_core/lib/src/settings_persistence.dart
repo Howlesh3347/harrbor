@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'safe_file.dart';
 import 'settings_store.dart';
 
 /// Persistence boundary for lightweight [SettingsStore] preference snapshots.
@@ -15,20 +15,15 @@ class JsonFileSettingsPersistence implements SettingsPersistence {
   JsonFileSettingsPersistence(this.filePath);
 
   final String filePath;
+  late final SafeFile _file = SafeFile(filePath);
 
   @override
-  Future<void> save(SettingsStore store) async {
-    final file = File(filePath);
-    await file.parent.create(recursive: true);
-    await file.writeAsString(store.toJsonString(), flush: true);
-  }
+  Future<void> save(SettingsStore store) => _file.write(store.toJsonString());
 
   @override
   Future<bool> loadInto(SettingsStore store) async {
-    final file = File(filePath);
-    if (!await file.exists()) return false;
-    final raw = await file.readAsString();
-    if (raw.trim().isEmpty) return false;
+    final raw = await _file.read();
+    if (raw == null || raw.trim().isEmpty) return false;
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) return false;
     store.importSnapshot(decoded);

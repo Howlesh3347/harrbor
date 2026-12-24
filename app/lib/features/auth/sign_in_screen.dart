@@ -8,24 +8,22 @@ import '../../bootstrap.dart';
 
 enum _SignInMode { checking, setup, password, twoFactor }
 
-/// Umbrel-styled sign-in overlay (`01-login-2fa.jpg`) supporting initial password
-/// creation, password login, and optional 6-digit TOTP two-factor authentication.
+/// The way into Harrbor: password, then a 6-digit code when that is turned on.
+/// A new server asks for its first password here.
 class SignInScreen extends StatefulWidget {
   const SignInScreen({
     super.key,
     required this.runtime,
     required this.brandMarkId,
     required this.wallpaperId,
-    required this.onSignedIn,
-    required this.onContinueOffline,
+    this.onSignedIn,
     this.initialForceTwoFactor = false,
   });
 
   final HarrborRuntime runtime;
   final String brandMarkId;
   final String wallpaperId;
-  final VoidCallback onSignedIn;
-  final VoidCallback onContinueOffline;
+  final VoidCallback? onSignedIn;
   final bool initialForceTwoFactor;
 
   @override
@@ -102,7 +100,7 @@ class _SignInScreenState extends State<SignInScreen> {
       if (!mounted) return;
       setState(() {
         _mode = _SignInMode.password;
-        _error = 'Could not reach server. You can retry or continue offline.';
+        _error = 'The server did not answer. Check your connection and try again.';
       });
     }
   }
@@ -112,25 +110,8 @@ class _SignInScreenState extends State<SignInScreen> {
       baseUrl: _urlController.text.trim(),
       apiToken: token,
     );
-    await widget.runtime.sessionPersistence?.save(config);
-    widget.runtime.settings.setShared<String>(
-      HarrborSettingKeys.syncServerUrl,
-      config.normalizedBaseUrl,
-    );
-    final client = HarrborApiClient(config: config);
-    final health = await client.checkHealth();
-    widget.runtime.connection.updateConfig(config, health: health);
-    if (health.ok) {
-      client.pullSettingsInto(widget.runtime.settings).catchError((_) {});
-      widget.runtime.wallpapers.syncFromServer();
-    }
-    if (!mounted) return;
-    widget.runtime.notifications.show(
-      title: 'Signed in',
-      message: 'Connected to ${config.normalizedBaseUrl}.',
-      icon: Icons.verified_user_outlined,
-    );
-    widget.onSignedIn();
+    await widget.runtime.signIn(config);
+    widget.onSignedIn?.call();
   }
 
   Future<void> _submitSetup() async {
@@ -360,15 +341,9 @@ class _SignInScreenState extends State<SignInScreen> {
                               () => _showServerField = !_showServerField,
                             ),
                           ),
-                        const SizedBox(width: 12),
-                        HarrborButton(
-                          key: const ValueKey('continue_offline_btn'),
-                          label: 'Continue offline',
-                          variant: HarrborButtonVariant.ghost,
-                          onPressed: widget.onContinueOffline,
-                        ),
                       ],
                     ),
+                    _UpdateButton(updater: widget.runtime.updater),
                   ],
                 ),
               ),
@@ -496,6 +471,47 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Settings is behind the sign-in, so an update can be installed from here too.
+class _UpdateButton extends StatelessWidget {
+  const _UpdateButton({required this.updater});
+
+  final HarrborUpdateController updater;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: updater,
+      builder: (context, _) {
+        if (!updater.hasUpdate) return const SizedBox.shrink();
+        final busy = updater.status == HarrborUpdateStatus.downloading ||
+            updater.status == HarrborUpdateStatus.installing;
+        final note = updater.errorMessage ?? updater.statusMessage;
+        final t = HarrborTheme.tokensOf(context);
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Column(
+            children: [
+              HarrborButton(
+                key: const ValueKey('signin_update'),
+                label: 'Update to v${updater.availableRelease!.version}',
+                onPressed: busy ? null : updater.installAvailableUpdate,
+              ),
+              if (note != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  note,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: t.textSecondary, fontSize: 12.5),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

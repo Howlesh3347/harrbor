@@ -11,12 +11,12 @@ class AccountPage extends StatefulWidget {
   const AccountPage({
     super.key,
     required this.runtime,
-    required this.onOpenSignIn,
+    required this.onReconnect,
     this.beside = false,
   });
 
   final HarrborRuntime runtime;
-  final VoidCallback onOpenSignIn;
+  final VoidCallback onReconnect;
   final bool beside;
 
   @override
@@ -58,29 +58,14 @@ class _AccountPageState extends State<AccountPage> {
         await client.logout();
       } catch (_) {}
     }
-    await widget.runtime.sessionPersistence?.clear();
-    widget.runtime.connection.updateConfig(
-      HarrborServerConfig(
-        baseUrl: widget.runtime.connection.config.normalizedBaseUrl,
-      ),
-    );
-    widget.runtime.connection.disconnect();
-    if (!mounted) return;
-    setState(() {
-      _totpEnabled = null;
-      _passwordSet = null;
-    });
-    widget.runtime.notifications.show(
-      title: 'Signed out',
-      message: 'Local session removed from this device.',
-      icon: Icons.logout,
-    );
+    // Harrbor closes everything and asks to sign in.
+    await widget.runtime.forgetSession();
   }
 
   Future<void> _toggleTwoFactor(bool enable) async {
     final client = widget.runtime.connection.client;
     if (client == null) {
-      widget.onOpenSignIn();
+      widget.onReconnect();
       return;
     }
     if (enable) {
@@ -334,19 +319,19 @@ class _AccountPageState extends State<AccountPage> {
                 HarrborSettingsRow(
                   icon: Icons.lock_outline,
                   highlighted: online,
-                  title: online ? 'Signed in' : 'Not signed in',
+                  title: online ? 'Signed in' : 'Offline',
                   subtitle: online
                       ? (_passwordSet == false
                           ? 'Create a password to sign in on other devices.'
                           : 'Connected to your server.')
-                      : 'Sign in to sync files, wallpapers and settings.',
+                      : 'Files, wallpapers and settings sync again once connected.',
                   trailing: online
                       ? HarrborButton(label: 'Sign out', onPressed: _signOut)
                       : HarrborButton(
-                          key: const ValueKey('open_signin_screen'),
-                          label: 'Sign in',
+                          key: const ValueKey('connect_again'),
+                          label: 'Connect again',
                           variant: HarrborButtonVariant.primary,
-                          onPressed: widget.onOpenSignIn,
+                          onPressed: widget.onReconnect,
                         ),
                 ),
                 if (online)

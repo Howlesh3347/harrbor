@@ -189,7 +189,6 @@ void main() {
                 brandMarkId: 'umbrella',
                 wallpaperId: 'midnight_anchor',
                 onSignedIn: () {},
-                onContinueOffline: () {},
               ),
             ),
           ),

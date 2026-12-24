@@ -39,11 +39,18 @@ class SessionPersistence {
     return null;
   }
 
-  Future<HarrborServerConfig?> load() async {
+  SafeFile? _safe;
+
+  Future<SafeFile?> _store() async {
     final file = await _file();
-    if (file == null || !await file.exists()) return null;
+    return file == null ? null : _safe ??= SafeFile(file.path);
+  }
+
+  Future<HarrborServerConfig?> load() async {
     try {
-      final decoded = jsonDecode(await file.readAsString());
+      final raw = await (await _store())?.read();
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       final url = '${decoded['base_url'] ?? ''}'.trim();
       final token = '${decoded['token'] ?? ''}'.trim();
@@ -55,24 +62,11 @@ class SessionPersistence {
   }
 
   Future<void> save(HarrborServerConfig config) async {
-    final file = await _file();
-    if (file == null) return;
-    await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(
-      jsonEncode({
-        'base_url': config.normalizedBaseUrl,
-        'token': config.apiToken.trim(),
-      }),
-    );
-    if (await file.exists()) await file.delete();
-    await tmp.rename(file.path);
+    await (await _store())?.write(jsonEncode({
+      'base_url': config.normalizedBaseUrl,
+      'token': config.apiToken.trim(),
+    }));
   }
 
-  Future<void> clear() async {
-    final file = await _file();
-    if (file != null && await file.exists()) {
-      await file.delete();
-    }
-  }
+  Future<void> clear() async => (await _store())?.delete();
 }

@@ -155,7 +155,6 @@ void main() {
     final runtime = bootstrapHarrbor(deviceKind: DeviceKind.desktop);
     addTearDown(runtime.dispose);
 
-    var dismissed = false;
     await tester.pumpWidget(
       MaterialApp(
         theme: HarrborTheme.dark(),
@@ -166,7 +165,6 @@ void main() {
             wallpaperId: 'midnight_anchor',
             initialForceTwoFactor: true,
             onSignedIn: () {},
-            onContinueOffline: () => dismissed = true,
           ),
         ),
       ),
@@ -177,8 +175,7 @@ void main() {
     for (var i = 0; i < 6; i++) {
       expect(find.byKey(ValueKey('otp_box_$i')), findsOneWidget);
     }
-    await tester.tap(find.byKey(const ValueKey('continue_offline_btn')));
-    expect(dismissed, isTrue);
+    expect(find.text('Continue offline'), findsNothing);
   });
 
   testWidgets('Mobile shows unsupported-platform toast for desktop-only app on dial',

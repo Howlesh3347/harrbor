@@ -5,6 +5,7 @@ export 'src/look.dart';
 export 'src/module_contract.dart';
 export 'src/module_registry.dart';
 export 'src/poller.dart';
+export 'src/safe_file.dart';
 export 'src/setting_keys.dart';
 export 'src/server_apps.dart';
 export 'src/settings_persistence.dart';

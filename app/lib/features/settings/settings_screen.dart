@@ -25,14 +25,14 @@ class SettingsScreen extends StatefulWidget {
     required this.runtime,
     required this.onLaunchApp,
     required this.onOpenEditor,
-    required this.onOpenSignIn,
+    required this.onReconnect,
     this.initialPage,
   });
 
   final HarrborRuntime runtime;
   final ValueChanged<InstalledAppEntry> onLaunchApp;
   final VoidCallback onOpenEditor;
-  final VoidCallback onOpenSignIn;
+  final VoidCallback onReconnect;
 
   /// Opens straight on a page, for links from elsewhere in the app.
   final SettingsPage? initialPage;
@@ -141,7 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         const SizedBox(height: 18),
                         _Profile(
                           runtime: widget.runtime,
-                          onOpenSignIn: widget.onOpenSignIn,
+                          onReconnect: widget.onReconnect,
                         ),
                       ],
                     ),
@@ -181,7 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       SettingsPage.account => AccountPage(
           runtime: runtime,
           beside: beside,
-          onOpenSignIn: widget.onOpenSignIn,
+          onReconnect: widget.onReconnect,
         ),
       SettingsPage.backups => BackupsSheet(runtime: runtime, beside: beside),
       SettingsPage.remoteAccess =>
@@ -230,7 +230,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (!wide && _query.trim().isEmpty) ...[
                     _Profile(
                       runtime: widget.runtime,
-                      onOpenSignIn: widget.onOpenSignIn,
+                      onReconnect: widget.onReconnect,
                     ),
                     const SizedBox(height: 22),
                   ],
@@ -361,10 +361,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 /// Small live picture of the home screen, who you are, and server meters.
 class _Profile extends StatelessWidget {
-  const _Profile({required this.runtime, required this.onOpenSignIn});
+  const _Profile({required this.runtime, required this.onReconnect});
 
   final HarrborRuntime runtime;
-  final VoidCallback onOpenSignIn;
+  final VoidCallback onReconnect;
 
   @override
   Widget build(BuildContext context) {
@@ -528,10 +528,10 @@ class _Profile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: HarrborButton(
-              label: 'Sign in',
+              label: 'Connect again',
               variant: HarrborButtonVariant.primary,
               expand: true,
-              onPressed: onOpenSignIn,
+              onPressed: onReconnect,
             ),
           ),
       ],

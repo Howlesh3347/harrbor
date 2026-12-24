@@ -122,7 +122,7 @@ class HarrborApp extends StatelessWidget {
   }
 }
 
-enum _OverlayMode { none, settings, store, module, customise, signIn }
+enum _OverlayMode { none, settings, store, module, customise }
 
 class HarrborShell extends StatefulWidget {
   const HarrborShell({
@@ -180,6 +180,7 @@ class _HarrborShellState extends State<HarrborShell>
     _bootVisible = widget.showBootOverlay && bootEnabled;
     widget.runtime.notifications.suspended = _bootVisible;
     widget.runtime.updater.addListener(_onUpdaterChanged);
+    widget.runtime.connection.addListener(_onConnection);
     // A short tick that asks "is a check due?", so changing the interval in
     // Settings takes effect without a restart.
     _updateTimer = Timer.periodic(
@@ -252,7 +253,7 @@ class _HarrborShellState extends State<HarrborShell>
 
   void _openNoticeApp(String urn) {
     final app = widget.runtime.serverApps.byUrn(urn);
-    if (app != null && mounted) unawaited(_openServerApp(app));
+    if (app != null && mounted && !_locked) unawaited(_openServerApp(app));
   }
 
   void _matchAppIcon() => unawaited(
@@ -292,6 +293,7 @@ class _HarrborShellState extends State<HarrborShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.runtime.updater.removeListener(_onUpdaterChanged);
+    widget.runtime.connection.removeListener(_onConnection);
     widget.runtime.settings.removeListener(_matchAppIcon);
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
@@ -336,6 +338,7 @@ class _HarrborShellState extends State<HarrborShell>
     final rel = updater.availableRelease;
     if (updater.hasUpdate &&
         rel != null &&
+        !_locked && // The sign-in screen has its own update button.
         rel.version != _notifiedUpdateVersion) {
       _notifiedUpdateVersion = rel.version;
       widget.runtime.notifications.show(
@@ -438,6 +441,7 @@ class _HarrborShellState extends State<HarrborShell>
   }
 
   void _openSettings([SettingsPage? page]) {
+    if (_locked) return;
     setState(() {
       _dialOpen = false;
       _editing = null;
@@ -454,11 +458,37 @@ class _HarrborShellState extends State<HarrborShell>
     });
   }
 
-  void _openSignIn() {
+  late bool _locked = widget.runtime.needsSignIn;
+
+  /// Signing out, here or from another device, closes everything that is open.
+  void _onConnection() {
+    if (_locked == widget.runtime.needsSignIn) return;
     setState(() {
+      _locked = !_locked;
+      _overlay = _OverlayMode.none;
       _dialOpen = false;
-      _overlay = _OverlayMode.signIn;
+      _editing = null;
+      _activeModuleId = null;
     });
+    if (!_locked) return;
+    _openModuleIds.clear();
+    _webApps.keys.toList().forEach(_forgetWebApp);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  bool _connecting = false;
+
+  Future<void> _reconnect() async {
+    if (_connecting) return;
+    _connecting = true;
+    await widget.runtime.connect();
+    _connecting = false;
+    if (!mounted || _locked || widget.runtime.connection.isConnected) return;
+    widget.runtime.notifications.show(
+      title: 'Still offline',
+      message: 'The server did not answer.',
+      icon: Icons.cloud_off_outlined,
+    );
   }
 
   void _previewBootAnimation() {
@@ -757,10 +787,39 @@ class _HarrborShellState extends State<HarrborShell>
     );
   }
 
+  Widget _opening(HomeLook look) => HarrborBootOverlay(
+        key: const ValueKey('opening'),
+        markId: look.logoId,
+        ready: _wallpaperReady,
+        onCompleted: () {
+          if (!mounted) return;
+          setState(() => _bootVisible = false);
+          widget.runtime.notifications.suspended = false;
+          _opened();
+        },
+      );
+
   Widget _content(BuildContext context, Widget? _) {
     final runtime = widget.runtime;
     final registry = runtime.registry;
     final look = HomeLook.of(runtime.settings, _device);
+    // Nothing of Harrbor is built behind the sign-in, so there is no way past.
+    if (_locked) {
+      return Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            SignInScreen(
+              key: const ValueKey('sign_in'),
+              runtime: runtime,
+              brandMarkId: look.logoId,
+              wallpaperId: look.fallbackWallpaperId,
+            ),
+            if (_bootVisible) _opening(look),
+          ],
+        ),
+      );
+    }
     final items = hubItems(
       modules: registry.enabledModulesFor(_device),
       apps: runtime.installedApps.apps,
@@ -816,7 +875,7 @@ class _HarrborShellState extends State<HarrborShell>
             onContext: _onContext,
             selected: _editing,
             showOfflinePill: runtime.connection.health?.ok == false,
-            onRetryConnection: _openSignIn,
+            onRetryConnection: _reconnect,
             showUpdateBadge: runtime.updater.hasUpdate,
             onOpenUpdates: () => _openSettings(SettingsPage.updates),
             foregroundVisible: _overlay == _OverlayMode.none,
@@ -876,7 +935,7 @@ class _HarrborShellState extends State<HarrborShell>
                 initialPage: _settingsPage,
                 onLaunchApp: _openCustomApp,
                 onOpenEditor: _openCustomise,
-                onOpenSignIn: _openSignIn,
+                onReconnect: _reconnect,
               ),
             ),
           if (_overlay == _OverlayMode.store)
@@ -899,27 +958,7 @@ class _HarrborShellState extends State<HarrborShell>
               onOpenWallpapers: () => _openSettings(SettingsPage.wallpaper),
               onPlayOpening: _previewBootAnimation,
             ),
-          if (_overlay == _OverlayMode.signIn)
-            SignInScreen(
-              key: const ValueKey('sign_in'),
-              runtime: runtime,
-              brandMarkId: look.logoId,
-              wallpaperId: look.fallbackWallpaperId,
-              onSignedIn: _returnToHub,
-              onContinueOffline: _returnToHub,
-            ),
-          if (_bootVisible)
-            HarrborBootOverlay(
-              key: const ValueKey('opening'),
-              markId: look.logoId,
-              ready: _wallpaperReady,
-              onCompleted: () {
-                if (!mounted) return;
-                setState(() => _bootVisible = false);
-                runtime.notifications.suspended = false;
-                _opened();
-              },
-            ),
+          if (_bootVisible) _opening(look),
         ],
       ),
     );
