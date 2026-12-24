@@ -3,6 +3,13 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-24
+
+### Added
+- **Phone apps:** the App store links to an app's own Android app on Google Play, such as Immich. Once it is installed, the phone's dial opens it instead of the web version, which stays available on the app's page in the store.
+- Searching the App store also offers the same search on Google Play.
+- **Immich and Foto Scale** on Harrbor's server.
+
 ## [0.13.0] - 2026-12-23
 
 ### Added

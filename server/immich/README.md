@@ -24,7 +24,8 @@ Immich up to date; the changes stay.
 ## New server
 
 1. `server/immich/setup.sh`
-2. Install Immich from the App store, with the sign-in on.
+2. Install Immich from the App store, with the sign-in on. Its own phone app
+   cannot pass that sign-in, so switch it off only after step 4.
 3. `server/immich/defaults.sh`
 4. Create the owner account straight away: whoever comes first owns it.
 5. To restore, choose "Restore from backup" on Immich's first page.

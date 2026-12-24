@@ -108,6 +108,30 @@ Future<AppLaunchOutcome> launchInstalledApp(
   }
 }
 
+/// Whether an Android app is on this phone. Always false on a PC.
+Future<bool> isPhoneAppInstalled(String package) async {
+  if (!Platform.isAndroid) return false;
+  try {
+    return await _nativeChannel
+            .invokeMethod<bool>('canLaunchApp', {'package': package}) ??
+        false;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Opens an Android app. False when it is not on this phone.
+Future<bool> openPhoneApp(String package) async {
+  if (!Platform.isAndroid) return false;
+  try {
+    return await _nativeChannel
+            .invokeMethod<String>('launchApp', {'package': package}) ==
+        'launched';
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Opens a secure web address in the browser. Anything else is refused: the
 /// address comes from the server.
 Future<bool> openWebAddress(String address) async {

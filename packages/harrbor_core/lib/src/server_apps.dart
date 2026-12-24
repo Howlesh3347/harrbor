@@ -38,6 +38,23 @@ class ServerApp {
       {'urn': urn, 'name': name, 'status': status, 'url': url};
 }
 
+/// Server apps whose makers also have an Android app: app id to package name.
+/// Only packages checked against the maker's own site.
+const Map<String, String> kPhoneApps = {
+  'immich': 'app.alextran.immich',
+  'jellyfin': 'org.jellyfin.mobile',
+  'nextcloud': 'com.nextcloud.client',
+};
+
+/// The Android package that belongs to a server app, or null.
+String? phoneAppFor(String urn) => kPhoneApps[urn.split(':').first];
+
+/// Google Play pages. Android opens them in the Play Store itself.
+String playStorePage(String package) =>
+    '${Uri.https('play.google.com', '/store/apps/details', {'id': package})}';
+String playStoreSearch(String words) =>
+    '${Uri.https('play.google.com', '/store/search', {'q': words, 'c': 'apps'})}';
+
 /// A message from an app on the server, such as a price alert.
 @immutable
 class ServerNotice {

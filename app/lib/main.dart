@@ -511,7 +511,9 @@ class _HarrborShellState extends State<HarrborShell>
         _editing = null;
       });
 
-  Future<void> _openServerApp(ServerApp app) async {
+  /// Opens the maker's own Android app when it is on this phone, else the app's
+  /// page in a Harrbor window. [web] always opens the page.
+  Future<void> _openServerApp(ServerApp app, {bool web = false}) async {
     setState(() => _dialOpen = false);
     final notifications = widget.runtime.notifications;
     if (!app.isRunning) {
@@ -524,6 +526,9 @@ class _HarrborShellState extends State<HarrborShell>
       );
       return;
     }
+    final package = web ? null : phoneAppFor(app.urn);
+    if (package != null && await openPhoneApp(package)) return;
+    if (!mounted) return;
     final url = Uri.tryParse(app.url);
     if (widget.webPages != null && url?.scheme == 'https') {
       final id = '${HubItem.serverPrefix}${app.urn}';
@@ -879,7 +884,11 @@ class _HarrborShellState extends State<HarrborShell>
               key: const ValueKey('window_store'),
               onClose: _returnToHub,
               backdrop: backdrop,
-              child: AppStoreView(runtime: runtime, openApp: _openServerApp),
+              child: AppStoreView(
+                runtime: runtime,
+                openApp: _openServerApp,
+                openWebVersion: (app) => _openServerApp(app, web: true),
+              ),
             ),
           if (_overlay == _OverlayMode.customise)
             CustomiseScreen(

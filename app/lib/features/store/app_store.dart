@@ -35,6 +35,8 @@ class AppStoreView extends StatefulWidget {
     required this.runtime,
     this.openAddress = openWebAddress,
     this.openApp,
+    this.openWebVersion,
+    this.phoneAppInstalled = isPhoneAppInstalled,
   });
 
   final HarrborRuntime runtime;
@@ -42,6 +44,10 @@ class AppStoreView extends StatefulWidget {
 
   /// Opens an app in a Harrbor window. Null opens its address instead.
   final ValueChanged<ServerApp>? openApp;
+
+  /// Opens it in a Harrbor window even when its phone app is installed.
+  final ValueChanged<ServerApp>? openWebVersion;
+  final Future<bool> Function(String package) phoneAppInstalled;
 
   void open(ServerApp app) =>
       openApp == null ? openAddress(app.url) : openApp!(app);
@@ -57,7 +63,8 @@ class AppStoreView extends StatefulWidget {
   State<AppStoreView> createState() => _AppStoreViewState();
 }
 
-class _AppStoreViewState extends State<AppStoreView> {
+class _AppStoreViewState extends State<AppStoreView>
+    with WidgetsBindingObserver {
   final _search = TextEditingController();
   final _key = TextEditingController();
   Timer? _typing;
@@ -70,6 +77,9 @@ class _AppStoreViewState extends State<AppStoreView> {
   ServerAppListing? _app;
   ServerAppDetails? _details;
   String? _detailsError;
+
+  /// The open app's own Android app is on this phone.
+  bool _hasPhoneApp = false;
   bool _connecting = false;
   String? _searchError;
   String? _keyError;
@@ -82,7 +92,23 @@ class _AppStoreViewState extends State<AppStoreView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_start());
+  }
+
+  /// Back from Google Play: the app may be installed now.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_checkPhoneApp());
+  }
+
+  Future<void> _checkPhoneApp() async {
+    final urn = _app?.urn;
+    final package = urn == null ? null : phoneAppFor(urn);
+    final has = package != null && await widget.phoneAppInstalled(package);
+    if (mounted && _app?.urn == urn && has != _hasPhoneApp) {
+      setState(() => _hasPhoneApp = has);
+    }
   }
 
   Future<void> _start() async {
@@ -92,6 +118,7 @@ class _AppStoreViewState extends State<AppStoreView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _typing?.cancel();
     _search.dispose();
     _key.dispose();
@@ -136,10 +163,12 @@ class _AppStoreViewState extends State<AppStoreView> {
 
   Future<void> _openApp(ServerAppListing app) async {
     setState(() {
+      if (_app?.urn != app.urn) _hasPhoneApp = false;
       _app = app;
       _details = null;
       _detailsError = null;
     });
+    unawaited(_checkPhoneApp());
     try {
       final details = await _store.details(app.urn);
       if (mounted && _app?.urn == app.urn) setState(() => _details = details);
@@ -547,6 +576,20 @@ class _AppStoreViewState extends State<AppStoreView> {
                 : null,
           ),
       ]),
+      if (_search.text.trim().isNotEmpty && !_searching)
+        Align(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: HarrborButton(
+              key: const ValueKey('search_play'),
+              label: 'Look for a phone app on Google Play',
+              icon: Icons.phone_android_rounded,
+              variant: HarrborButtonVariant.ghost,
+              onPressed: () =>
+                  widget.openAddress(playStoreSearch(_search.text.trim())),
+            ),
+          ),
+        ),
       if (_cursor.isNotEmpty)
         Align(
           child: Padding(
@@ -701,6 +744,7 @@ class _AppStoreViewState extends State<AppStoreView> {
                       variant: HarrborButtonVariant.destructive,
                     ),
                   ],
+                  ..._phoneButtons(listing, app),
                   if (details != null && details.website.isNotEmpty)
                     HarrborButton(
                       label: 'Website',
@@ -741,6 +785,32 @@ class _AppStoreViewState extends State<AppStoreView> {
           ),
       ],
     );
+  }
+
+  /// Its Android app: get it from Google Play, or the web version once it is
+  /// installed, because Open then opens the phone app.
+  List<Widget> _phoneButtons(ServerAppListing listing, ServerApp? app) {
+    final package = phoneAppFor(listing.urn);
+    if (package == null) return const [];
+    final web = widget.openWebVersion;
+    if (_hasPhoneApp) {
+      return [
+        if (web != null && app != null && app.isRunning && app.url.isNotEmpty)
+          HarrborButton(
+            key: const ValueKey('open_web_version'),
+            label: 'Open web version',
+            onPressed: () => web(app),
+          ),
+      ];
+    }
+    return [
+      HarrborButton(
+        key: const ValueKey('get_phone_app'),
+        label: 'Phone app on Google Play',
+        icon: Icons.phone_android_rounded,
+        onPressed: () => widget.openAddress(playStorePage(package)),
+      ),
+    ];
   }
 
   Widget _description(String text) {

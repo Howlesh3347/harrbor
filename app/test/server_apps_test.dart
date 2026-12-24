@@ -13,13 +13,24 @@ void main() {
   late FakeServerApps server;
   late HarrborRuntime runtime;
   final opened = <String>[];
+  final webVersions = <String>[];
+  var phoneApps = <String>{};
 
-  Future<void> open(WidgetTester tester, {bool connected = true, Size size = const Size(900, 1000)}) async {
+  Future<void> open(WidgetTester tester, {bool connected = true, bool immich = false, Size size = const Size(900, 1000)}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     opened.clear();
+    webVersions.clear();
     server = FakeServerApps(connected: connected);
+    if (immich) {
+      server.installed.add({
+        'urn': 'immich:shop',
+        'name': 'Immich',
+        'status': 'running',
+        'url': 'https://immich.example.com',
+      });
+    }
     runtime = bootstrapHarrbor(
       deviceKind: DeviceKind.desktop,
       connection: server.connection,
@@ -38,6 +49,8 @@ void main() {
             opened.add(a);
             return true;
           },
+          openWebVersion: (app) => webVersions.add(app.urn),
+          phoneAppInstalled: (package) async => phoneApps.contains(package),
         ),
       ),
     ));
@@ -112,6 +125,41 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
     });
   }
+
+  testWidgets('an app with a phone app leads to Google Play, then opens on the web', (tester) async {
+    phoneApps = {};
+    await open(tester, immich: true);
+    await tester.tap(find.byKey(const ValueKey('installed_notes:shop')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('get_phone_app')), findsNothing,
+        reason: 'Notes has none');
+    await tester.tap(find.byKey(const ValueKey('page_back')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('installed_immich:shop')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('get_phone_app')));
+    expect(opened, ['https://play.google.com/store/apps/details?id=app.alextran.immich']);
+    // Installed there, and back in Harrbor.
+    phoneApps = {'app.alextran.immich'};
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('get_phone_app')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('open_web_version')));
+    expect(webVersions, ['immich:shop']);
+  });
+
+  testWidgets('a search also goes to Google Play', (tester) async {
+    await open(tester);
+    expect(find.byKey(const ValueKey('search_play')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('server_app_search')), 'photo & video');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    final play = find.byKey(const ValueKey('search_play'));
+    await tester.scrollUntilVisible(play, 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(play);
+    expect(Uri.parse(opened.single).queryParameters, {'q': 'photo & video', 'c': 'apps'});
+  });
 
   testWidgets('categories and search ask the server', (tester) async {
     await open(tester);
