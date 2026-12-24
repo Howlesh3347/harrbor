@@ -1,4 +1,4 @@
-"""The entrance past Cloudflare serves Immich only."""
+"""The entrance past Cloudflare serves few names, each behind a sign-in."""
 
 import re
 from pathlib import Path
@@ -7,11 +7,21 @@ ROOT = Path(__file__).resolve().parent.parent / "server/direct"
 caddy = re.sub(r"#.*", "", (ROOT / "Caddyfile").read_text())
 compose = (ROOT / "docker-compose.yml").read_text()
 
-sites = re.findall(r"^(\S.*?)\s*\{$", caddy, re.M)
-assert sites == ["immich.harrbor.com"], f"only Immich may be reached directly, not {sites}"
-assert re.findall(r"reverse_proxy (.+)", caddy) == ["immich_migrated-immich-1:2283"]
+sites = {}
+for names, body in re.findall(r"^([a-z][^{\n]*?)\s*\{\n(.*?)^\}", caddy, re.M | re.S):
+    for name in names.split(", "):
+        sites[name] = re.findall(r"reverse_proxy (\S+)", body)
+ROUTER = ["https://runtipi-reverse-proxy:443"]
+assert sites == {
+    "immich.harrbor.com": ["immich_migrated-immich-1:2283"],
+    "foto-scale.harrbor.com": ROUTER,
+    "wealthfolio.harrbor.com": ROUTER,
+}, f"only Immich may be reached without the Runtipi sign-in: {sites}"
 assert "admin off" in caddy
+assert "insecure_skip_verify" not in caddy
 assert re.findall(r"^      - (\S*\d+:\d+)$", compose, re.M) == ["443:443"], "one open port"
 assert "docker.sock" not in compose and "network_mode" not in compose
 assert "mem_limit:" in compose and "cap_drop:" in compose
+
+# The router believes forwarded details only from the tunnel on the host.
 print("Direct entrance OK")

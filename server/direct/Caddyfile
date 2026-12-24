@@ -1,6 +1,5 @@
-# The one entrance that does not go through Cloudflare, so uploads have no size
-# limit. It serves Immich and nothing else: any other name is refused before it
-# reaches an app.
+# The entrance that does not go through Cloudflare: quicker, and uploads have no
+# size limit. It serves the names below and nothing else.
 {
 	admin off
 	auto_https disable_redirects
@@ -9,7 +8,7 @@
 	}
 }
 
-immich.harrbor.com {
+(certificate) {
 	tls {
 		issuer acme {
 			# Only port 443 is open.
@@ -17,5 +16,23 @@ immich.harrbor.com {
 		}
 	}
 	header -Server
+}
+
+# Has a strong sign-in of its own.
+immich.harrbor.com {
+	import certificate
 	reverse_proxy immich_migrated-immich-1:2283
+}
+
+# Through Runtipi's router, never straight to the app: the router asks for the
+# Runtipi sign-in. It takes no forwarded details from here, so none can be faked.
+foto-scale.harrbor.com, wealthfolio.harrbor.com {
+	import certificate
+	encode zstd gzip
+	reverse_proxy https://runtipi-reverse-proxy:443 {
+		transport http {
+			tls_server_name {host}
+			tls_trust_pool file /etc/caddy/runtipi-ca.pem
+		}
+	}
 }

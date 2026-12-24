@@ -8,6 +8,8 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data:/data
+      # Lets it check Runtipi's own certificate.
+      - /opt/harrbor/runtipi/traefik/tls/ca.pem:/etc/caddy/runtipi-ca.pem:ro
     read_only: true
     tmpfs:
       - /config
