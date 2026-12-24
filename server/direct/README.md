@@ -21,3 +21,14 @@ certificates are made and renewed by themselves.
   when it has a strong sign-in of its own. Remove `Cf-*` headers for an app that
   reads them: here anyone could send them.
 - Take a name back: delete its DNS record (the tunnel takes over) and its name here.
+
+## When a new certificate does not arrive
+
+Let's Encrypt sometimes issues a certificate and then answers "Certificate not
+found" when Caddy fetches it. Caddy drops the key and orders again, and only five
+identical certificates a week are allowed. After two such errors in
+`docker logs harrbor-direct`, stop restarting it. Make a key and a request with
+`openssl`, stop Caddy for the moment, and get the certificate with
+`acme.sh --signcsr --alpn`: the key is then kept, so a failed download loses
+nothing. Put the result in `data/caddy/certificates/.../<name>/` as `.crt`, `.key`
+and `.json` like the names beside it. Caddy renews it from there.
