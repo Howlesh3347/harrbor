@@ -18,7 +18,8 @@ Immich up to date; the changes stay.
 - Keep the storage template on in Immich. Without it, originals stay on the
   server and fill it up.
 - Face grouping and smart search are off, to keep the server free.
-- Cloudflare refuses uploads over 100 MB, so a longer video fails from outside.
+- It has its own entrance past Cloudflare, which refuses uploads over 100 MB:
+  `server/direct`.
 - Do not rename or delete files in the `Immich` folder. Immich would lose them.
 
 ## New server
