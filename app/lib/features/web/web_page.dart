@@ -99,6 +99,7 @@ class _WindowsWebPage extends WebPage {
     ),
   );
   bool _ready = false;
+  bool _failed = false;
   Timer? _stillLoading;
 
   Future<void> _start() async {
@@ -112,7 +113,7 @@ class _WindowsWebPage extends WebPage {
         // Not onNavigationRequest: it stops every link and loads it again, and
         // the second load is often lost.
         onPageStarted: (address) {
-          problem = null;
+          _failed = false;
           if (_isOutside(address)) {
             _setLoading(false);
             unawaited(_web.cancelNavigate());
@@ -122,6 +123,9 @@ class _WindowsWebPage extends WebPage {
           }
         },
         onPageFinished: (address) {
+          // Also reported after an error. The web engine tries again by itself,
+          // so the message stays until a page really arrived.
+          if (!_failed) problem = null;
           _setLoading(false);
           // It was there before it could be stopped.
           if (_isOutside(address)) unawaited(_web.goBack());
@@ -130,6 +134,7 @@ class _WindowsWebPage extends WebPage {
         onHistoryChanged: () => unawaited(_checkBack()),
         onWebResourceError: (error) {
           if (error.errorCode == _connectionAborted) return;
+          _failed = true;
           update(() => problem = 'The page could not be reached.');
         },
       ));
