@@ -38,3 +38,16 @@ foto-scale.harrbor.com, wealthfolio.harrbor.com {
 		}
 	}
 }
+
+# Harrbor itself, which has its own sign-in. It limits wrong passwords by the
+# address Cloudflare reports, so nobody here may claim to be Cloudflare. Caddy
+# sends the real address instead.
+api.harrbor.com {
+	import certificate
+	@whole not header Range *
+	encode @whole zstd gzip
+	reverse_proxy harrbor-api:8080 {
+		header_up -Cf-*
+		header_up X-Forwarded-For {remote_host}
+	}
+}
