@@ -35,6 +35,23 @@ void main() {
     }
   });
 
+  testWidgets('opening an app right after closing another always works',
+      (tester) async {
+    for (var i = 0; i < 25; i++) {
+      final page = makeWebPage(Uri.parse('data:text/html,<p>$i</p>'));
+      final watch = Stopwatch()..start();
+      await show(tester, page);
+      debugPrint('page $i: ${watch.elapsedMilliseconds} ms, '
+          'asked again: $webPageRetries');
+      expect(page.problem, isNull);
+      expect(page.loading, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      page.dispose();
+      // From at once to long enough for the web engine to be closing.
+      await tester.pump(Duration(milliseconds: (i % 8) * 60));
+    }
+  });
+
   /// Colours on the screen itself, as Windows shows it.
   Future<List<String>> pixels(List<Offset> points) async {
     final at = points.map((p) => '${p.dx.round()},${p.dy.round()}').join(';');

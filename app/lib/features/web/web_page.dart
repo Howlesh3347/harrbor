@@ -74,6 +74,9 @@ abstract class WebPage extends ChangeNotifier {
   }
 }
 
+@visibleForTesting
+int get webPageRetries => _WindowsWebPage.retries;
+
 /// Windows shows the page itself, as Edge does. Drawing it into Harrbor's
 /// picture instead means filming it frame by frame, which stutters.
 class _WindowsWebPage extends WebPage {
@@ -89,17 +92,36 @@ class _WindowsWebPage extends WebPage {
   /// Reported when a link turns out to be a download.
   static const _connectionAborted = 9;
 
-  final _web = win.WinWebViewController(
-    params: win.WindowsWebViewControllerCreationParams(
-      userDataFolder: _profile,
-    ),
-  );
+  static win.WinWebViewController _create() => win.WinWebViewController(
+        params: win.WindowsWebViewControllerCreationParams(
+          userDataFolder: _profile,
+        ),
+      );
+
+  /// How often a page had to be asked for again.
+  static int retries = 0;
+
+  var _web = _create();
   bool _ready = false;
   Timer? _stillLoading;
 
   Future<void> _start() async {
     try {
-      await _web.setBackgroundColor(WebPage.background);
+      // The web engine closes with the last page. A page asked for just then
+      // is forgotten without an answer, so ask again.
+      for (var attempt = 1;; attempt++) {
+        try {
+          await _web
+              .setBackgroundColor(WebPage.background)
+              .timeout(const Duration(seconds: 5));
+          break;
+        } on TimeoutException {
+          if (attempt == 4 || _disposed) rethrow;
+          retries++;
+          unawaited(_web.dispose().catchError((Object _) {}));
+          _web = _create();
+        }
+      }
       await _web.setDefaultContextMenu(win.WinContextMenuMode.all);
       await _web.setNavigationDelegate(win.WinNavigationDelegate(
         onNavigationRequest: (request) {
