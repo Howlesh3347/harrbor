@@ -3,6 +3,8 @@
 # under Harrbor's bar, in a full window and in a small one.
 set -euo pipefail
 cd "$(dirname "$0")/../app"
+# The emulator is slow; its own apps would cover the screen with warnings.
+adb shell settings put global hide_error_dialogs 1
 flutter test integration_test/android/page_on_screen_test.dart -d emulator-5554 > /tmp/page.log 2>&1 &
 run=$!
 seen=""
