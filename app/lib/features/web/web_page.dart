@@ -40,6 +40,10 @@ abstract class WebPage extends ChangeNotifier {
   static final Color background =
       HarrborThemeTokens.darkDefaults.windowFill.withAlpha(255);
 
+  /// Opens a link to another site. Tests replace it.
+  @visibleForTesting
+  static Future<bool> Function(String address) openOutside = openWebAddress;
+
   final Uri home;
   bool loading = true;
   bool canGoBack = false;
@@ -74,9 +78,6 @@ abstract class WebPage extends ChangeNotifier {
   }
 }
 
-@visibleForTesting
-int get webPageRetries => _WindowsWebPage.retries;
-
 /// Windows shows the page itself, as Edge does. Drawing it into Harrbor's
 /// picture instead means filming it frame by frame, which stutters.
 class _WindowsWebPage extends WebPage {
@@ -92,51 +93,39 @@ class _WindowsWebPage extends WebPage {
   /// Reported when a link turns out to be a download.
   static const _connectionAborted = 9;
 
-  static win.WinWebViewController _create() => win.WinWebViewController(
-        params: win.WindowsWebViewControllerCreationParams(
-          userDataFolder: _profile,
-        ),
-      );
-
-  /// How often a page had to be asked for again.
-  static int retries = 0;
-
-  var _web = _create();
+  final _web = win.WinWebViewController(
+    params: win.WindowsWebViewControllerCreationParams(
+      userDataFolder: _profile,
+    ),
+  );
   bool _ready = false;
   Timer? _stillLoading;
 
   Future<void> _start() async {
     try {
-      // The web engine closes with the last page. A page asked for just then
-      // is forgotten without an answer, so ask again.
-      for (var attempt = 1;; attempt++) {
-        try {
-          await _web
-              .setBackgroundColor(WebPage.background)
-              .timeout(Duration(seconds: 1 + 2 * attempt));
-          break;
-        } on TimeoutException {
-          if (attempt == 4 || _disposed) rethrow;
-          retries++;
-          unawaited(_web.dispose().catchError((Object _) {}));
-          _web = _create();
-        }
-      }
+      // The first page on a PC has to set up the web engine.
+      await _web
+          .setBackgroundColor(WebPage.background)
+          .timeout(const Duration(seconds: 60));
       await _web.setDefaultContextMenu(win.WinContextMenuMode.all);
       await _web.setNavigationDelegate(win.WinNavigationDelegate(
-        onNavigationRequest: (request) {
-          final url = Uri.tryParse(request.url);
-          if (url != null && staysInside(home, url)) {
-            return NavigationDecision.navigate;
-          }
-          unawaited(openWebAddress(request.url));
-          return NavigationDecision.prevent;
-        },
-        onPageStarted: (_) {
+        // Not onNavigationRequest: it stops every link and loads it again, and
+        // the second load is often lost.
+        onPageStarted: (address) {
           problem = null;
-          _setLoading(true);
+          if (_isOutside(address)) {
+            _setLoading(false);
+            unawaited(_web.cancelNavigate());
+            unawaited(WebPage.openOutside(address));
+          } else {
+            _setLoading(true);
+          }
         },
-        onPageFinished: (_) => _setLoading(false),
+        onPageFinished: (address) {
+          _setLoading(false);
+          // It was there before it could be stopped.
+          if (_isOutside(address)) unawaited(_web.goBack());
+        },
         onHttpError: (_) {},
         onHistoryChanged: () => unawaited(_checkBack()),
         onWebResourceError: (error) {
@@ -152,6 +141,13 @@ class _WindowsWebPage extends WebPage {
         problem = 'Harrbor needs Microsoft Edge WebView2 to show this page.';
       });
     }
+  }
+
+  bool _isOutside(String address) {
+    final url = Uri.tryParse(address);
+    return url != null &&
+        (url.scheme == 'https' || url.scheme == 'http') &&
+        !staysInside(home, url);
   }
 
   void _setLoading(bool value) {
@@ -209,7 +205,7 @@ class _AndroidWebPage extends WebPage {
           if (url != null && staysInside(home, url)) {
             return NavigationDecision.navigate;
           }
-          if (request.isMainFrame) unawaited(openWebAddress(request.url));
+          if (request.isMainFrame) unawaited(WebPage.openOutside(request.url));
           return NavigationDecision.prevent;
         },
         onPageStarted: (_) => update(() {

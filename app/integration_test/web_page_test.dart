@@ -41,14 +41,45 @@ void main() {
       final page = makeWebPage(Uri.parse('data:text/html,<p>$i</p>'));
       final watch = Stopwatch()..start();
       await show(tester, page);
-      debugPrint('page $i: ${watch.elapsedMilliseconds} ms, '
-          'asked again: $webPageRetries');
+      debugPrint('page $i: ${watch.elapsedMilliseconds} ms');
       expect(page.problem, isNull);
       expect(page.loading, isFalse);
       await tester.pumpWidget(const SizedBox());
       page.dispose();
       // From at once to long enough for the web engine to be closing.
       await tester.pump(Duration(milliseconds: (i % 8) * 60));
+    }
+  });
+
+  testWidgets('links inside an app load, links to other sites open outside',
+      (tester) async {
+    final outside = <String>[];
+    final before = WebPage.openOutside;
+    WebPage.openOutside = (address) async {
+      outside.add(address);
+      return true;
+    };
+    addTearDown(() => WebPage.openOutside = before);
+    Future<void> wait(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    // A page that follows a link by itself, ten times over.
+    for (var i = 0; i < 10; i++) {
+      final page = makeWebPage(Uri.parse(
+        'data:text/html,<script>setTimeout(()=>{location.href="https://example.com/$i"},300)</script>',
+      ));
+      await show(tester, page);
+      await wait(() => outside.length > i);
+      expect(outside, hasLength(i + 1));
+      expect(outside.last, 'https://example.com/$i');
+      expect(page.problem, isNull);
+      expect(page.loading, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      page.dispose();
     }
   });
 
