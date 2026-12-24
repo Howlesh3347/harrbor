@@ -294,7 +294,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _row(
             SettingsPage.account,
             'Sign-in, two-factor codes, devices',
-            value: online ? 'Signed in' : 'Signed out',
+            value: online ? 'Signed in' : 'Offline',
           ),
         ],
       ),

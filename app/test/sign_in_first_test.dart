@@ -106,7 +106,7 @@ void main() {
         final settings = request.uri.path == '/api/v1/settings';
         request.response.statusCode = settings ? status : 200;
         request.response.write(jsonEncode(
-          settings ? <String, Object?>{} : {'status': 'ok', 'db_ok': true},
+          settings ? <String, Object?>{} : {'ok': true, 'db_ok': true},
         ));
         request.response.close();
       });
