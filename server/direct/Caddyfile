@@ -30,8 +30,10 @@ foto-scale.harrbor.com, wealthfolio.harrbor.com {
 	import certificate
 	encode zstd gzip
 	reverse_proxy https://runtipi-reverse-proxy:443 {
+		header_up Host {host}
 		transport http {
-			tls_server_name {host}
+			# The name on Runtipi's own certificate.
+			tls_server_name direct.tipi.local
 			tls_trust_pool file /etc/caddy/runtipi-ca.pem
 		}
 	}
