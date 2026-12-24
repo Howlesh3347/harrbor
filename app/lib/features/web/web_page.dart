@@ -113,7 +113,7 @@ class _WindowsWebPage extends WebPage {
         try {
           await _web
               .setBackgroundColor(WebPage.background)
-              .timeout(const Duration(seconds: 5));
+              .timeout(Duration(seconds: 1 + 2 * attempt));
           break;
         } on TimeoutException {
           if (attempt == 4 || _disposed) rethrow;
