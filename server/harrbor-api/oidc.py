@@ -305,7 +305,7 @@ class ImmichSignIn(AuthorizationServer):
         except httpx.HTTPError:
             raise HTTPException(status_code=503, detail="Immich is not answering. It may be restarting.")
         if answer.status_code in (401, 403):
-            raise HTTPException(status_code=409, detail="Immich did not accept this key. It needs all permissions of the owner.")
+            raise HTTPException(status_code=409, detail="Immich did not accept this key. It needs user.read, systemConfig.read and systemConfig.update.")
         if answer.status_code >= 400:
             raise HTTPException(status_code=502, detail=f"Immich answered with an error ({answer.status_code}).")
         return answer.json()

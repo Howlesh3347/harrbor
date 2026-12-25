@@ -12,13 +12,17 @@ import '../../services/app_launcher.dart';
 import '../../services/page_holes.dart';
 
 /// Makes the page for an address. Tests pass their own.
-typedef WebPageMaker = WebPage Function(Uri home);
+typedef WebPageMaker = WebPage Function(Uri home, {Future<Uri>? start});
 
 /// Pages can be shown inside Harrbor on these systems.
 bool get canShowWebPages => Platform.isWindows || Platform.isAndroid;
 
-WebPage makeWebPage(Uri home) =>
-    Platform.isWindows ? _WindowsWebPage(home) : _AndroidWebPage(home);
+///
+/// [start] is where the first visit goes when that is not [home]: a link that is
+/// already signed in. It must not fail.
+WebPage makeWebPage(Uri home, {Future<Uri>? start}) => Platform.isWindows
+    ? _WindowsWebPage(home, start)
+    : _AndroidWebPage(home, start);
 
 /// True when [url] belongs to the app at [home]. The sign-in page is on the
 /// same domain, so it stays inside; links to other sites open in the browser.
@@ -82,7 +86,7 @@ abstract class WebPage extends ChangeNotifier {
 /// Windows shows the page itself, as Edge does. Drawing it into Harrbor's
 /// picture instead means filming it frame by frame, which stutters.
 class _WindowsWebPage extends WebPage {
-  _WindowsWebPage(super.home) {
+  _WindowsWebPage(super.home, this._first) {
     unawaited(_start());
   }
 
@@ -99,6 +103,7 @@ class _WindowsWebPage extends WebPage {
       userDataFolder: _profile,
     ),
   );
+  final Future<Uri>? _first;
   bool _ready = false;
   bool _failed = false;
   Timer? _stillLoading;
@@ -139,7 +144,7 @@ class _WindowsWebPage extends WebPage {
           update(() => problem = 'The page could not be reached.');
         },
       ));
-      await _web.loadRequest(home);
+      await _web.loadRequest(await _first ?? home);
       update(() => _ready = true);
       // It is a new window to Windows, still without holes.
       PageHoles.refresh();
@@ -203,7 +208,7 @@ class _WindowsWebPage extends WebPage {
 }
 
 class _AndroidWebPage extends WebPage {
-  _AndroidWebPage(super.home) {
+  _AndroidWebPage(super.home, Future<Uri>? first) {
     _web
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(WebPage.background)
@@ -229,8 +234,12 @@ class _AndroidWebPage extends WebPage {
             problem = 'The page could not be reached.';
           });
         },
-      ))
-      ..loadRequest(home);
+      ));
+    if (first == null) {
+      unawaited(_web.loadRequest(home));
+    } else {
+      unawaited(first.then(_web.loadRequest));
+    }
     final platform = _web.platform;
     if (platform is AndroidWebViewController) {
       platform.setOnShowFileSelector((_) async {

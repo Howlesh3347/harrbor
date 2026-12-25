@@ -204,17 +204,29 @@ class _AccountPageState extends State<AccountPage> {
       return;
     }
 
-    // Disable 2FA (requires password confirmation).
     final pwCtrl = TextEditingController();
+    final offCode = TextEditingController();
     final confirmed = await showHarrborDialog<bool>(
       context: context,
       title: 'Turn off two-factor sign-in',
-      message: 'Enter your password to confirm.',
-      content: HarrborField(
-        controller: pwCtrl,
-        label: 'Password',
-        obscure: true,
-        autofocus: true,
+      message: 'Harrbor and the apps on your server will ask for the password only.',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HarrborField(
+            controller: pwCtrl,
+            label: 'Password',
+            obscure: true,
+            autofocus: true,
+          ),
+          const SizedBox(height: 12),
+          HarrborField(
+            key: const ValueKey('two_factor_off_code'),
+            controller: offCode,
+            label: 'Current 6-digit code',
+          ),
+        ],
       ),
       actions: const [
         HarrborDialogAction(label: 'Cancel', result: false),
@@ -227,7 +239,7 @@ class _AccountPageState extends State<AccountPage> {
     );
     if (confirmed == true) {
       try {
-        await client.disableTwoFactor(pwCtrl.text);
+        await client.disableTwoFactor(pwCtrl.text, offCode.text.trim());
         if (!mounted) return;
         setState(() => _totpEnabled = false);
         widget.runtime.notifications.show(
@@ -244,6 +256,7 @@ class _AccountPageState extends State<AccountPage> {
       }
     }
     pwCtrl.dispose();
+    offCode.dispose();
   }
 
   Future<void> _showSessionsDialog() async {
@@ -338,7 +351,7 @@ class _AccountPageState extends State<AccountPage> {
                   HarrborSettingsRow(
                     icon: Icons.security_outlined,
                     title: 'Two-factor authentication',
-                    subtitle: 'Ask for a 6-digit code when signing in on a new device.',
+                    subtitle: 'Ask for a 6-digit code on a new device, and in a browser for your server apps.',
                     trailing: Switch(
                       value: _totpEnabled == true,
                       onChanged: _totpEnabled == null ? null : _toggleTwoFactor,

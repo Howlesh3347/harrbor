@@ -25,6 +25,7 @@ const List<(String, String, SettingsPage?)> kSettingsIndex = [
   ('Wallpaper gallery', 'background photo picture upload add delete', SettingsPage.wallpaper),
   ('Wallpaper rotation', 'rotate schedule interval timer minutes change', SettingsPage.wallpaper),
   ('Wallpaper collection', 'folder group album select choose tick', SettingsPage.wallpaper),
+  ('Sign-in for server apps', 'password code two-factor 2fa browser immich foto scale wealthfolio runtipi', SettingsPage.apps),
   ('Adjust a wallpaper', 'crop frame zoom position fit phone desktop', SettingsPage.wallpaper),
   ('Dim and blur the wallpaper', 'dark brightness soft', null),
   ('Themes', 'look preset save clear frosted midnight', SettingsPage.themes),

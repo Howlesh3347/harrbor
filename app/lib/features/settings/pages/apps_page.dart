@@ -7,6 +7,7 @@ import '../../../bootstrap.dart';
 import '../../../services/app_launcher.dart';
 import '../../hub/app_icons.dart';
 import '../settings_page.dart';
+import 'app_sign_in_group.dart';
 
 /// Built-in modules and the apps you added.
 class AppsPage extends StatefulWidget {
@@ -235,6 +236,7 @@ class _AppsPageState extends State<AppsPage> {
                 ),
               ],
             ),
+            AppSignInGroup(runtime: runtime),
             SettingsGroup(
               title: 'Your apps',
               children: [

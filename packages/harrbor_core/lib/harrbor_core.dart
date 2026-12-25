@@ -1,4 +1,5 @@
 export 'src/api_client.dart';
+export 'src/app_sign_in.dart';
 export 'src/app_updater.dart';
 export 'src/installed_apps.dart';
 export 'src/look.dart';
@@ -6,8 +7,8 @@ export 'src/module_contract.dart';
 export 'src/module_registry.dart';
 export 'src/poller.dart';
 export 'src/safe_file.dart';
-export 'src/setting_keys.dart';
 export 'src/server_apps.dart';
+export 'src/setting_keys.dart';
 export 'src/settings_persistence.dart';
 export 'src/settings_store.dart';
 export 'src/shell_open.dart';

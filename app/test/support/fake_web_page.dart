@@ -3,7 +3,8 @@ import 'package:harrbor_app/features/web/web_page.dart';
 
 /// A page without a web engine.
 class FakeWebPage extends WebPage {
-  FakeWebPage(super.home) {
+  FakeWebPage(super.home, {Future<Uri>? start}) {
+    start?.then((at) => startedAt = at);
     loading = false;
     made.add(this);
   }
@@ -14,6 +15,9 @@ class FakeWebPage extends WebPage {
 
   @override
   bool get drawsOnTop => onTop;
+
+  /// Where the first visit went.
+  Uri? startedAt;
 
   final List<String> calls = [];
   bool closed = false;

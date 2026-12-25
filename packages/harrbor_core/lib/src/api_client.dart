@@ -216,6 +216,18 @@ class HarrborApiClient {
         maxAttempts: method == 'GET' ? 2 : 1,
       )._requestJson(method, '/api/v1/apps$path', body: body);
 
+  /// The shared sign-in of the server apps, see `app_sign_in.dart`.
+  Future<Map<String, dynamic>> signIn(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) =>
+      HarrborApiClient(
+        config: config,
+        timeout: const Duration(seconds: 30),
+        maxAttempts: method == 'GET' ? 2 : 1,
+      )._requestJson(method, '/api/v1/sign-in$path', body: body);
+
   /// Messages from server apps, newest first.
   Future<List<ServerNotice>> notices() async {
     final json = await _requestJson('GET', '/api/v1/notices');
@@ -408,11 +420,11 @@ class HarrborApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> disableTwoFactor(String password) {
+  Future<Map<String, dynamic>> disableTwoFactor(String password, String code) {
     return _requestJson(
       'POST',
       '/api/v1/auth/2fa/disable',
-      body: {'password': password},
+      body: {'password': password, 'code': code},
     );
   }
 

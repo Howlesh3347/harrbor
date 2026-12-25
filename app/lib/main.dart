@@ -652,6 +652,17 @@ class _HarrborShellState extends State<HarrborShell>
         _editing = null;
       });
 
+  /// [page] by a link that is already signed in, so an app never asks again
+  /// inside Harrbor. Falls back to the page itself.
+  Future<Uri> _entrance(Uri page) async {
+    try {
+      final link = widget.runtime.connection.client?.entrance(page);
+      return link == null ? page : await link.timeout(const Duration(seconds: 5));
+    } catch (_) {
+      return page;
+    }
+  }
+
   /// Opens the maker's own Android app when it is on this phone, else the app's
   /// page in a Harrbor window. [web] always opens the page.
   Future<void> _openServerApp(ServerApp app, {bool web = false}) async {
@@ -675,7 +686,7 @@ class _HarrborShellState extends State<HarrborShell>
       final id = '${HubItem.serverPrefix}${app.urn}';
       if (_webApps[id]?.page.home != url) {
         _forgetWebApp(id);
-        _webApps[id] = (app: app, page: widget.webPages!(url!));
+        _webApps[id] = (app: app, page: widget.webPages!(url!, start: _entrance(url)));
       }
       _openModule(id);
       return;

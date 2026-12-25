@@ -24,6 +24,45 @@ class FakeServerApps {
   List<String> task = ['succeeded'];
   String taskMessage = '';
 
+  /// The shared sign-in: what each app asks for.
+  final Map<String, Map<String, Object?>> signIns = {
+    'foto-scale': {'name': 'Foto Scale', 'mode': 'both', 'choices': ['both', 'password']},
+    'immich': {
+      'name': 'Immich',
+      'mode': 'own',
+      'choices': ['both', 'password', 'own'],
+      'connected': false,
+      'own_password': true,
+      'worked': false,
+    },
+    'runtipi': {'name': 'Runtipi', 'mode': 'both', 'choices': ['both']},
+  };
+  bool codes = true;
+
+  Map<String, dynamic> answerSignIn(String method, String path, Map<String, Object?>? body) {
+    calls.add('$method sign-in$path');
+    if (body != null) lastBody = body;
+    if (path == '/ticket') {
+      return {'url': 'https://api.example.com/sign-in/enter?ticket=1'};
+    }
+    if (path == '/immich') {
+      if (body!['key'] != 'good') {
+        throw const HttpException('HTTP 409: {"detail":"Immich did not accept this key."}');
+      }
+      signIns['immich']!['connected'] = true;
+      return {};
+    }
+    if (method == 'PUT') {
+      signIns[path.split('/').last]!.addAll(body!);
+    }
+    return {
+      'two_factor': codes,
+      'apps': [
+        for (final e in signIns.entries) {'app': e.key, ...e.value},
+      ],
+    };
+  }
+
   late final HarrborConnectionController connection = _Connection(this);
 
   Never _refuse(int status, String code, String message) => throw HttpException(
@@ -136,6 +175,14 @@ class _Client extends HarrborApiClient {
     Map<String, Object?>? body,
   }) async =>
       fake.answer(method, path, body);
+
+  @override
+  Future<Map<String, dynamic>> signIn(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async =>
+      fake.answerSignIn(method, path, body);
 
   // Nothing else in these tests may reach a network.
   @override

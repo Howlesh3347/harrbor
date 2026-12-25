@@ -3,6 +3,24 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-25
+
+### Added
+- **One sign-in for every server app.** The Harrbor password and authenticator code also open Foto Scale, Wealthfolio, Immich and Runtipi. Apps opened inside Harrbor do not ask again; in a browser they show a sign-in page in their own look.
+- Settings > Apps chooses per app: password and code, password only, or (Immich) its own password. Runtipi always needs both.
+
+### Changed
+- Turning off two-factor sign-in also needs a current code.
+- Changing the password signs out browsers that used the old one.
+
+## [0.16.0] - 2026-12-25
+
+### Added
+- **Full screen without a bar:** a small tab on the edge opens Home, your apps, Back, Reload, Browser and Window. It can be dragged along either side.
+
+### Changed
+- Logos of other apps sit in the same icon as Harrbor's own, with one rim and one even highlight.
+
 ## [0.14.0] - 2026-12-24
 
 ### Added

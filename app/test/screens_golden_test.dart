@@ -108,6 +108,14 @@ void main() {
         });
       }
 
+      testWidgets('settings apps, with the shared sign-in', (tester) async {
+        final server = FakeServerApps();
+        server.signIns['immich']!.addAll({'connected': true, 'mode': 'both'});
+        await _openHub(tester, size, connection: server.connection);
+        await _openSettingsPage(tester, 'apps');
+        await _expectGolden('settings_apps', size);
+      });
+
       testWidgets('app store', (tester) async {
         await _openHub(tester, size, connection: FakeServerApps().connection);
         await _openFromDial(tester, 'half_dial__store');
