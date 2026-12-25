@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -12,13 +11,17 @@ import 'package:material_ui/material_ui.dart';
 /// background around them is taken off. A tile then fills the icon to its rim;
 /// a loose symbol sits on the same dark disc as Harrbor's own symbols.
 class HarrborLogo {
-  HarrborLogo._(this.image, this.part, this.isTile);
+  HarrborLogo._(this.image, this.part, this.isTile, this.fill);
 
   final ui.Image image;
 
   /// The part of [image] with the logo in it.
   final Rect part;
   final bool isTile;
+
+  /// The colour around a logo that is a plain coloured square. It fills the icon,
+  /// so the drawing can keep clear of the rim.
+  final Color? fill;
 
   /// Enough for any icon in Harrbor, and quick to work through.
   static const int size = 256;
@@ -70,7 +73,9 @@ class HarrborLogo {
       image.width,
       image.height,
     );
-    if (cut.pixels == null) return HarrborLogo._(image, cut.part, cut.isTile);
+    if (cut.pixels == null) {
+      return HarrborLogo._(image, cut.part, cut.isTile, cut.fill);
+    }
     // Images are drawn from pixels that already carry their transparency.
     final pixels = cut.pixels!;
     for (var i = 0; i < pixels.length; i += 4) {
@@ -88,7 +93,12 @@ class HarrborLogo {
       ui.PixelFormat.rgba8888,
       done.complete,
     );
-    final result = HarrborLogo._(await done.future, cut.part, cut.isTile);
+    final result = HarrborLogo._(
+      await done.future,
+      cut.part,
+      cut.isTile,
+      cut.fill,
+    );
     image.dispose();
     return result;
   }
@@ -96,7 +106,7 @@ class HarrborLogo {
   /// Takes the plain background off [pixels] (RGBA). `pixels` is null in the
   /// answer when there was none.
   @visibleForTesting
-  static ({Uint8List? pixels, Rect part, bool isTile}) cutOut(
+  static ({Uint8List? pixels, Rect part, bool isTile, Color? fill}) cutOut(
     Uint8List pixels,
     int width,
     int height,
@@ -113,14 +123,19 @@ class HarrborLogo {
     final g = pixels[corners[0] + 1];
     final b = pixels[corners[0] + 2];
     final clear = corners.every((c) => pixels[c + 3] < 16);
-    final light = corners.every((c) =>
+    final plain = corners.every((c) =>
         pixels[c + 3] > 240 &&
-        pixels[c] > 228 &&
-        pixels[c + 1] > 228 &&
-        pixels[c + 2] > 228 &&
         (pixels[c] - r).abs() + (pixels[c + 1] - g).abs() + (pixels[c + 2] - b).abs() < 24);
+    final light = plain && math.min(r, math.min(g, b)) > 228;
     // A dark or coloured square is the app's own tile.
-    if (!clear && !light) return (pixels: null, part: whole, isTile: true);
+    if (!clear && !light) {
+      return (
+        pixels: null,
+        part: whole,
+        isTile: true,
+        fill: plain ? Color.fromARGB(255, r, g, b) : null,
+      );
+    }
 
     int away(int i) => clear
         ? pixels[i + 3]
@@ -191,7 +206,9 @@ class HarrborLogo {
         if (y > bottom) bottom = y;
       }
     }
-    if (right < left) return (pixels: null, part: whole, isTile: true);
+    if (right < left) {
+      return (pixels: null, part: whole, isTile: true, fill: null);
+    }
     final part = Rect.fromLTRB(
       left.toDouble(),
       top.toDouble(),
@@ -202,7 +219,7 @@ class HarrborLogo {
     final isTile = square > 0.92 &&
         square < 1.09 &&
         filled / (part.width * part.height) > 0.9;
-    return (pixels: out, part: part, isTile: isTile);
+    return (pixels: out, part: part, isTile: isTile, fill: null);
   }
 }
 
@@ -215,8 +232,10 @@ class HarrborLogoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final part = logo.part;
+    if (logo.fill case final fill?) canvas.drawColor(fill, BlendMode.srcOver);
     // The rim of a tile goes just outside the icon, so none of it shows.
-    final room = logo.isTile ? size.shortestSide * 1.03 : size.shortestSide * 0.62;
+    final share = logo.fill != null ? 0.84 : (logo.isTile ? 1.03 : 0.62);
+    final room = size.shortestSide * share;
     final scale = room / (logo.isTile ? part.shortestSide : part.longestSide);
     canvas.drawImageRect(
       logo.image,

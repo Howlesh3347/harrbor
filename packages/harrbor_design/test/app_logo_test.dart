@@ -47,7 +47,7 @@ Future<ui.Image> _draw(void Function(Canvas) what) {
   return recorder.endRecording().toImage(_s.toInt(), _s.toInt());
 }
 
-Future<({Uint8List? pixels, Rect part, bool isTile})> _cut(
+Future<({Uint8List? pixels, Rect part, bool isTile, Color? fill})> _cut(
   void Function(Canvas) what,
 ) async {
   final image = await _draw(what);
@@ -62,6 +62,7 @@ void main() {
       final dark = await _cut(_dark);
       expect(dark.isTile, isTrue);
       expect(dark.pixels, isNull, reason: 'left as it is');
+      expect(dark.fill, const Color(0xFF14161F));
 
       final loose = await _cut(_loose);
       expect(loose.isTile, isFalse);
