@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.util.Log
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.ProgressBar
@@ -96,6 +97,7 @@ class ShareActivity : Activity() {
         }
         mapOf("path" to target.absolutePath, "name" to name, "type" to type)
     } catch (e: Exception) {
+        Log.w("HarrborShare", "Could not copy a shared file", e)
         null
     }
 
@@ -108,6 +110,7 @@ class ShareActivity : Activity() {
             val top = it.taskInfo.baseIntent.component?.className.orEmpty()
             top.endsWith(".MainActivity") || top.contains(".Logo_")
         }
+        Log.i("HarrborShare", "Handing over; Harrbor is ${if (open == null) "closed" else "open"}")
         if (open != null) {
             open.moveToFront()
             MainActivity.live?.sharedArrived()
