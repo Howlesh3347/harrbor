@@ -3,6 +3,17 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-25
+
+### Added
+- **Harrbor in Android's share menu:** pictures go to Immich, as they are or enlarged by Foto Scale, and any file to a folder in Files.
+
+### Changed
+- The side panel of a full-screen app has Home, Reload, Window and the apps that are open. Back and Browser are gone.
+- The home screen is drawn once for the opening animation instead of again under every step of it.
+- App logos stay on the device, and Settings and Live Usage open with what they showed last, so nothing blinks in.
+- Values in settings lists line up on phones.
+
 ## [0.17.0] - 2026-12-25
 
 ### Added

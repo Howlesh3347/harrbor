@@ -29,7 +29,7 @@ class HarrborEdgePlace {
   String toString() => '${left ? 'left' : 'right'}:${at.toStringAsFixed(3)}';
 }
 
-/// An app in the panel.
+/// An open app in the panel.
 class HarrborEdgeApp {
   const HarrborEdgeApp({
     required this.id,
@@ -37,7 +37,6 @@ class HarrborEdgeApp {
     required this.icon,
     this.image,
     this.color,
-    this.isOpen = false,
     this.isActive = false,
   });
 
@@ -46,7 +45,6 @@ class HarrborEdgeApp {
   final IconData icon;
   final ImageProvider? image;
   final Color? color;
-  final bool isOpen;
   final bool isActive;
 }
 
@@ -63,13 +61,12 @@ class HarrborEdgeAction {
   final String label;
   final IconData icon;
 
-  /// Null shows it greyed out.
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 }
 
 /// The controls of an app that fills the screen: a small tab on the edge that
 /// can be dragged anywhere along either side. Tapped, it opens a slim panel
-/// with Home, your apps and what can be done with the current one.
+/// with Home, the open apps and what can be done with the current one.
 class HarrborEdgePanel extends StatefulWidget {
   const HarrborEdgePanel({
     super.key,
@@ -345,7 +342,7 @@ class _HarrborEdgePanelState extends State<HarrborEdgePanel> {
                           id: a.id,
                           label: a.label,
                           icon: a.icon,
-                          onTap: a.onTap == null ? null : () => _then(a.onTap!),
+                          onTap: () => _then(a.onTap),
                         ),
                     ],
                   ),
@@ -394,31 +391,30 @@ class _HarrborEdgePanelState extends State<HarrborEdgePanel> {
                           highlighted: app.isActive,
                         ),
                       ),
-                      if (app.isOpen)
-                        Positioned(
-                          top: -4,
-                          right: -2,
-                          child: InkResponse(
-                            key: ValueKey('edge_close_${app.id}'),
-                            radius: 14,
-                            onTap: () => _then(() => widget.onCloseApp(app.id)),
-                            child: Container(
-                              width: 22,
-                              height: 22,
-                              decoration: BoxDecoration(
-                                color: t.windowFill.withAlpha(255),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: t.borderStrong, width: 0.8),
-                              ),
-                              child: Icon(
-                                Icons.close_rounded,
-                                size: 13,
-                                color: t.textPrimary,
-                                semanticLabel: 'Close ${app.label}',
-                              ),
+                      Positioned(
+                        top: -4,
+                        right: -2,
+                        child: InkResponse(
+                          key: ValueKey('edge_close_${app.id}'),
+                          radius: 14,
+                          onTap: () => _then(() => widget.onCloseApp(app.id)),
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: t.windowFill.withAlpha(255),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: t.borderStrong, width: 0.8),
+                            ),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 13,
+                              color: t.textPrimary,
+                              semanticLabel: 'Close ${app.label}',
                             ),
                           ),
                         ),
+                      ),
                     ],
                   ),
                 ),
@@ -432,7 +428,7 @@ class _HarrborEdgePanelState extends State<HarrborEdgePanel> {
                     style: TextStyle(
                       color: app.isActive ? t.textPrimary : t.textSecondary,
                       fontSize: 11,
-                      fontWeight: app.isOpen ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: app.isActive ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                 ),
@@ -457,15 +453,14 @@ class _EdgeButton extends StatelessWidget {
   final String id;
   final String label;
   final IconData icon;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final color = t.textPrimary.withAlpha(onTap == null ? 90 : 255);
+    final color = t.textPrimary;
     return Semantics(
       button: true,
-      enabled: onTap != null,
       label: label,
       excludeSemantics: true,
       child: InkWell(
@@ -483,7 +478,7 @@ class _EdgeButton extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: color.withAlpha(onTap == null ? 90 : 190), fontSize: 10.5),
+                style: TextStyle(color: color.withAlpha(190), fontSize: 10.5),
               ),
             ],
           ),

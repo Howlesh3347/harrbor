@@ -20,9 +20,13 @@ class _ServerMetersState extends State<ServerMeters> {
     every: const Duration(seconds: 3),
     run: _load,
   );
-  Map<String, dynamic> _data = const {};
-  double? _driveUsed;
-  double? _driveTotal;
+
+  /// Starts with the last answers, so nothing is empty while new ones come.
+  LastKnown get _known => widget.connection.lastKnown;
+  Map<String, dynamic> get _data => _known.get('telemetry') ?? const {};
+  Map<String, dynamic> get _quota => _known.get('drive_quota') ?? const {};
+  double? get _driveUsed => (_quota['used_tb'] as num?)?.toDouble();
+  double? get _driveTotal => (_quota['total_tb'] as num?)?.toDouble();
   bool _quotaAsked = false;
 
   @override
@@ -46,17 +50,14 @@ class _ServerMetersState extends State<ServerMeters> {
       _quotaAsked = true;
       // Google's own numbers, once: they hardly move.
       unawaited(client.fetchDriveQuota().then((q) {
-        if (!mounted) return;
-        setState(() {
-          _driveUsed = (q['used_tb'] as num?)?.toDouble();
-          _driveTotal = (q['total_tb'] as num?)?.toDouble();
-        });
+        _known.keep('drive_quota', q);
+        if (mounted) setState(() {});
       }).catchError((Object _) {
         _quotaAsked = false;
       }));
     }
-    final data = await client.fetchTelemetry();
-    if (mounted) setState(() => _data = data);
+    _known.keep('telemetry', await client.fetchTelemetry());
+    if (mounted) setState(() {});
   }
 
   double? _number(String key) => (_data[key] as num?)?.toDouble();

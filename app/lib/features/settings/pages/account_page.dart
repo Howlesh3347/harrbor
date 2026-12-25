@@ -30,6 +30,10 @@ class _AccountPageState extends State<AccountPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.runtime.connection.lastKnown.get<Map<String, dynamic>>('auth_status')
+        case final status?) {
+      _show(status);
+    }
     _load();
   }
 
@@ -41,14 +45,16 @@ class _AccountPageState extends State<AccountPage> {
           baseUrl: widget.runtime.connection.config.normalizedBaseUrl,
         ),
       ).fetchAuthStatus();
-      if (!mounted) return;
-      setState(() {
-        _passwordSet = status['password_set'] == true;
-        _totpEnabled = status['totp_enabled'] == true;
-      });
+      widget.runtime.connection.lastKnown.keep('auth_status', status);
+      if (mounted) setState(() => _show(status));
     } catch (_) {
       // Shown as unknown until the server answers.
     }
+  }
+
+  void _show(Map<String, dynamic> status) {
+    _passwordSet = status['password_set'] == true;
+    _totpEnabled = status['totp_enabled'] == true;
   }
 
   Future<void> _signOut() async {

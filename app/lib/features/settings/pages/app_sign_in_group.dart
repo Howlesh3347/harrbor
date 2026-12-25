@@ -16,7 +16,12 @@ class AppSignInGroup extends StatefulWidget {
 }
 
 class _AppSignInGroupState extends State<AppSignInGroup> {
-  AppSignIns? _shown;
+  AppSignIns? get _shown => widget.runtime.connection.lastKnown.get('sign_ins');
+  void _keep(AppSignIns got) {
+    widget.runtime.connection.lastKnown.keep('sign_ins', got);
+    if (mounted) setState(() {});
+  }
+
   String? _problem;
 
   /// The app being changed.
@@ -33,8 +38,7 @@ class _AppSignInGroupState extends State<AppSignInGroup> {
     if (client == null) return;
     setState(() => _problem = null);
     try {
-      final got = await client.appSignIns();
-      if (mounted) setState(() => _shown = got);
+      _keep(await client.appSignIns());
     } on AppSignInException catch (err) {
       if (mounted) setState(() => _problem = err.message);
     }
@@ -45,8 +49,7 @@ class _AppSignInGroupState extends State<AppSignInGroup> {
     if (client == null || _busy != null) return;
     setState(() => _busy = app.app);
     try {
-      final got = await client.setAppSignIn(app.app, mode, ownPassword: ownPassword);
-      if (mounted) setState(() => _shown = got);
+      _keep(await client.setAppSignIn(app.app, mode, ownPassword: ownPassword));
     } on AppSignInException catch (err) {
       widget.runtime.notifications.show(
         title: 'Sign-in not changed',
@@ -129,24 +132,21 @@ class _AppSignInGroupState extends State<AppSignInGroup> {
         HarrborSettingsRow(
           key: ValueKey('sign_in_${app.app}'),
           title: app.name,
-          value: app.connected && app.choices.length < 2 ? app.mode.label : null,
           subtitle: app.connected ? null : 'Uses its own password now.',
           trailing: !app.connected
               ? HarrborButton(
                   label: 'Use Harrbor sign-in',
                   onPressed: _busy == null ? () => _connect(app) : null,
                 )
-              : app.choices.length < 2
-                  ? null
-                  : HarrborSelect<AppSignInMode>(
-                      semanticLabel: 'Sign-in for ${app.name}',
-                      value: app.mode,
-                      options: [
-                        for (final m in app.choices)
-                          HarrborOption(value: m, label: m.label),
-                      ],
-                      onChanged: _busy == null ? (m) => _change(app, m) : null,
-                    ),
+              : HarrborSelect<AppSignInMode>(
+                  semanticLabel: 'Sign-in for ${app.name}',
+                  value: app.mode,
+                  options: [
+                    for (final m in app.choices)
+                      HarrborOption(value: m, label: m.label),
+                  ],
+                  onChanged: _busy == null ? (m) => _change(app, m) : null,
+                ),
         ),
         if (app.connected && app.ownPassword != null && app.mode != AppSignInMode.own)
           HarrborSettingsRow(

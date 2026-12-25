@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -100,6 +102,25 @@ void main() {
     expect(find.text('Harrbor'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(done, isTrue);
+  });
+
+  testWidgets('the opening waits for the screen behind it before it moves',
+      (tester) async {
+    final ready = Completer<void>();
+    final events = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      theme: HarrborTheme.dark(),
+      home: HarrborBootOverlay(
+        ready: ready.future,
+        onStart: () => events.add('start'),
+        onCompleted: () => events.add('done'),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(events, isEmpty);
+    ready.complete();
+    await tester.pumpAndSettle();
+    expect(events, ['start', 'done']);
   });
 
   testWidgets('Settings primitives render and fire callbacks', (tester) async {

@@ -48,6 +48,17 @@ class MainActivity : FlutterActivity() {
     }
 
     private var notices: MethodChannel? = null
+    private var share: MethodChannel? = null
+
+    /** Something was shared while Harrbor was open. */
+    fun sharedArrived() {
+        share?.invokeMethod("shared", null)
+    }
+
+    override fun onDestroy() {
+        if (live === this) live = null
+        super.onDestroy()
+    }
 
     /** App whose message was tapped, until Harrbor asks for it. */
     private var openedApp: String? = null
@@ -113,9 +124,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private companion object {
-        const val DEFAULT_LOGO = "night"
-        val LOGOS = listOf(
+    companion object {
+        /** The one Harrbor that is open. */
+        var live: MainActivity? = null
+            private set
+
+        private const val DEFAULT_LOGO = "night"
+        private val LOGOS = listOf(
             "umbrella",
             "anchor",
             "night",
@@ -131,6 +146,16 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         openedApp = takeApp(intent)
+        live = this
+        share = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.harrbor.harrbor_app/share",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "take") result.success(SharedFiles.take())
+                else result.notImplemented()
+            }
+        }
         notices = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.harrbor.harrbor_app/notices",

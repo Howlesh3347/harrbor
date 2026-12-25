@@ -126,6 +126,19 @@ class HarrborSettingsRow extends StatelessWidget {
   }
 }
 
+/// Tells a control that it sits in a row. On a phone a dropdown then shows its
+/// value as plain text at the right edge, so every row of a list lines up.
+class HarrborInRow extends InheritedWidget {
+  const HarrborInRow({super.key, required super.child});
+
+  static bool onPhone(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<HarrborInRow>() != null &&
+      MediaQuery.sizeOf(context).width < 600;
+
+  @override
+  bool updateShouldNotify(HarrborInRow old) => false;
+}
+
 /// Lays [control] beside [text], or below it when the text would get less than
 /// about 170 px.
 class HarrborTextAndControl extends MultiChildRenderObjectWidget {
@@ -133,7 +146,7 @@ class HarrborTextAndControl extends MultiChildRenderObjectWidget {
     super.key,
     required Widget text,
     required Widget control,
-  }) : super(children: [text, control]);
+  }) : super(children: [text, HarrborInRow(child: control)]);
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderTextAndControl();

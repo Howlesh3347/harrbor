@@ -411,6 +411,9 @@ class _Profile extends StatelessWidget {
                     frame: wp.frameFor(wp.activeItem?.id, DeviceKind.desktop),
                     dim: look(LookSliders.wallpaperDim),
                     softVignette: false,
+                    // The home screen's own picture, which is loaded already.
+                    blur: look(LookSliders.wallpaperBlur),
+                    loadAs: MediaQuery.sizeOf(context),
                     child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,

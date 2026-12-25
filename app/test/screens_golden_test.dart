@@ -9,6 +9,7 @@ import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/features/auth/sign_in_screen.dart';
 import 'package:harrbor_app/features/hub/hub_screen.dart';
 import 'package:harrbor_app/main.dart';
+import 'package:harrbor_app/services/share_inbox.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:harrbor_design/testing.dart';
@@ -16,12 +17,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mod_files/mod_files.dart';
 
 import 'support/fake_server_apps.dart';
+import 'support/fake_share_inbox.dart';
 import 'support/fake_web_page.dart';
 
 Future<HarrborRuntime> _openHub(
   WidgetTester tester,
   HarrborGoldenSize size, {
   HarrborConnectionController? connection,
+  ShareInbox shared = const ShareInbox(),
 }) async {
   tester.view.physicalSize = size.size;
   tester.view.devicePixelRatio = 1.0;
@@ -41,6 +44,7 @@ Future<HarrborRuntime> _openHub(
     runtime: runtime,
     showBootOverlay: false,
     webPages: FakeWebPage.new,
+    shared: shared,
   ));
   await tester.pumpAndSettle();
   return runtime;
@@ -196,6 +200,17 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('edge_tab')));
         await tester.pumpAndSettle();
         await _expectGolden('app_full_panel', size);
+      });
+
+      testWidgets('share from another app', (tester) async {
+        final server = FakeServerApps();
+        await _openHub(
+          tester,
+          size,
+          connection: server.connection,
+          shared: FakeShareInbox([sharedFile('IMG_2041.jpg'), sharedFile('IMG_2042.jpg')]),
+        );
+        await _expectGolden('share', size);
       });
 
       testWidgets('sign in', (tester) async {

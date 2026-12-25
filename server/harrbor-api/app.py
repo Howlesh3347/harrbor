@@ -2008,6 +2008,20 @@ immich_sign_in = ImmichSignIn(
 app.include_router(create_sign_in_router(sign_in, immich_sign_in))
 app.include_router(create_oidc_router(immich_sign_in))
 
+# --- Pictures shared from the phone ---
+
+from share import ShareConfig, create_share_router  # noqa: E402
+
+app.include_router(
+    create_share_router(
+        ShareConfig(
+            require_auth=require_auth,
+            log_event=_log_event,
+            foto_scale_url=os.environ.get("HARRBOR_FOTO_SCALE_URL", "http://foto-scale_harrbor-foto-scale-1:8765"),
+        )
+    )
+)
+
 # --- Messages from server apps ---
 
 from notices import NoticesConfig, create_notices_router  # noqa: E402

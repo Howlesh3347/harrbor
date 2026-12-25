@@ -154,14 +154,24 @@ void main() {
       final notes = FakeWebPage.made.single;
       await inPanel('edge_reload');
       expect(notes.calls.last, 'reload');
-      notes.set(back: true);
-      await tester.pump();
-      await inPanel('edge_back');
-      expect(notes.calls.last, 'back');
 
-      // Another app opens from the panel, and both stay open.
-      await inPanel('edge_app_server:music:shop');
+      // Only Home, Reload, Window and the apps that are open.
+      final inThere = find.descendant(
+        of: find.byKey(const ValueKey('edge_panel')),
+        matching: find.byType(InkWell),
+      );
+      await tester.tap(find.byKey(const ValueKey('edge_tab')));
+      await tester.pumpAndSettle();
+      expect(inThere, findsNWidgets(4));
+      await tester.tap(find.byKey(const ValueKey('edge_home')));
+      await tester.pumpAndSettle();
+      await tapInDial(tester, 'server:music:shop');
       expect(tester.getRect(find.text('page music.example.com')).left, 0);
+      await tester.tap(find.byKey(const ValueKey('edge_tab')));
+      await tester.pumpAndSettle();
+      expect(inThere, findsNWidgets(5));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       expect(find.byType(HarrborOpenModulesBar), findsNothing);
       await inPanel('edge_app_server:notes:shop');
       expect(text, findsOneWidget);

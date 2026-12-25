@@ -260,7 +260,12 @@ class HarrborWallpaperBackdrop extends StatefulWidget {
     this.dim = 0,
     this.blur = 0,
     this.softVignette = true,
+    this.loadAs,
   });
+
+  /// Uses the picture as already loaded for a screen of this size. A small
+  /// preview then shows at once instead of loading its own copy.
+  final Size? loadAs;
 
   /// Gradient shown without a picture.
   final String wallpaperId;
@@ -387,7 +392,12 @@ class _HarrborWallpaperBackdropState extends State<HarrborWallpaperBackdrop> {
                   ? _WallpaperLayer(key: ValueKey(preset.id), preset: preset)
                   : KeyedSubtree(
                       key: ValueKey(file.path),
-                      child: _picture(file, box.biggest, dpr, preset),
+                      child: _picture(
+                        file,
+                        widget.loadAs ?? box.biggest,
+                        dpr,
+                        preset,
+                      ),
                     ),
             ),
           ),

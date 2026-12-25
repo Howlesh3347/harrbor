@@ -39,6 +39,17 @@ class FakeServerApps {
   };
   bool codes = true;
 
+  /// Foto Scale, for pictures shared from the phone.
+  Map<String, dynamic> shareTargets = {
+    'ready': true,
+    'problem': '',
+    'albums': [
+      {'id': 'a1', 'name': 'Trips'},
+    ],
+  };
+  bool shareFails = false;
+  final List<String> pictures = [];
+
   Map<String, dynamic> answerSignIn(String method, String path, Map<String, Object?>? body) {
     calls.add('$method sign-in$path');
     if (body != null) lastBody = body;
@@ -183,6 +194,20 @@ class _Client extends HarrborApiClient {
     Map<String, Object?>? body,
   }) async =>
       fake.answerSignIn(method, path, body);
+
+  @override
+  Future<Map<String, dynamic>> shareTargets() async => fake.shareTargets;
+
+  @override
+  Future<void> sharePicture(
+    File file, {
+    required String name,
+    required bool enlarge,
+    String album = '',
+  }) async {
+    if (fake.shareFails) throw const HttpException('HTTP 503');
+    fake.pictures.add('$name ${enlarge ? 'enlarge' : 'keep'} $album');
+  }
 
   // Nothing else in these tests may reach a network.
   @override

@@ -72,6 +72,10 @@ class HarrborConnectionController extends ChangeNotifier {
   HarrborServerConfig _config;
   HarrborApiHealth? _health;
 
+  /// The last answers of the server, for pages to start with. They then change
+  /// in place instead of starting empty each time they open.
+  final LastKnown lastKnown = LastKnown();
+
   HarrborServerConfig get config => _config;
   HarrborApiHealth? get health => _health;
 
@@ -102,8 +106,27 @@ class HarrborConnectionController extends ChangeNotifier {
 
   void disconnect() {
     _health = null;
+    lastKnown.clear();
     notifyListeners();
   }
+}
+
+/// Remembers one value per name, in memory only.
+class LastKnown {
+  final Map<String, Object> _values = {};
+
+  T? get<T extends Object>(String name) => switch (_values[name]) {
+        final T value => value,
+        _ => null,
+      };
+
+  /// Returns [value], so it can be kept and used in one go.
+  T keep<T extends Object>(String name, T value) {
+    _values[name] = value;
+    return value;
+  }
+
+  void clear() => _values.clear();
 }
 
 /// Lightweight HTTP client for `harrbor-api` using standard `dart:io`.
@@ -569,6 +592,42 @@ class HarrborApiClient {
   Future<Map<String, dynamic>> extractArchive(String path, String destination) =>
       _requestJson('POST', '/api/v1/files/archive/extract',
           body: {'path': path, 'destination': destination});
+
+  /// Where a picture shared from the phone can go: Foto Scale and its albums.
+  Future<Map<String, dynamic>> shareTargets() =>
+      _requestJson('GET', '/api/v1/share');
+
+  /// Hands a picture to Foto Scale. [enlarge] runs it through Topaz first.
+  Future<void> sharePicture(
+    File file, {
+    required String name,
+    required bool enlarge,
+    String album = '',
+  }) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final request = await client.openUrl(
+        'POST',
+        _uri('/api/v1/share/pictures?name=${_q(name)}'
+            '&mode=${enlarge ? 'process' : 'send'}&album=${_q(album)}'),
+      );
+      request.headers.contentType = ContentType.binary;
+      request.contentLength = await file.length();
+      authHeaders.forEach(request.headers.set);
+      await request.addStream(file.openRead());
+      final response = await request.close().timeout(const Duration(minutes: 5));
+      final raw = await response.transform(utf8.decoder).join();
+      if (response.statusCode != 201) {
+        throw HttpException('HTTP ${response.statusCode}: $raw');
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Tells the server how smooth the opening animation was.
+  Future<void> reportOpening(Map<String, Object?> numbers) =>
+      _requestJson('POST', '/api/v1/app/opening', body: numbers);
 
   /// Uploads a file in 8 MB chunks. If the connection drops, it asks the
   /// server how much arrived and continues from there (up to [maxRetries]).

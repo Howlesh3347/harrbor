@@ -44,6 +44,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('dropdowns of a list line up on a phone, whatever the names', (tester) async {
+    for (final width in [320.0, 360.0, 412.0]) {
+      await _pump(
+        tester,
+        Column(
+          children: [
+            for (final (name, choices) in [
+              ('Foto Scale', 2),
+              ('Immich', 3),
+              ('Wealthfolio', 2),
+              ('Runtipi', 1),
+            ])
+              HarrborSettingsRow(
+                title: name,
+                trailing: HarrborSelect<int>(
+                  value: 0,
+                  options: [
+                    for (var i = 0; i < choices; i++)
+                      HarrborOption(value: i, label: 'Password and code'),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ),
+            HarrborSettingsRow(
+              title: 'Also accept its own password',
+              trailing: Switch(value: true, onChanged: (_) {}),
+            ),
+          ],
+        ),
+        size: Size(width, 700),
+      );
+      final right = {
+        for (final e in find.byType(HarrborSelect<int>).evaluate())
+          tester.getRect(find.byWidget(e.widget)).right.round(),
+        tester.getRect(find.byType(Switch)).right.round(),
+      };
+      expect(right, {(width - 18).round()}, reason: 'one edge at $width');
+      for (final name in ['Foto Scale', 'Immich', 'Wealthfolio', 'Runtipi']) {
+        final row = find.ancestor(of: find.text(name), matching: find.byType(HarrborSettingsRow));
+        final value = find.descendant(of: row, matching: find.text('Password and code'));
+        expect(tester.getCenter(value).dy, closeTo(tester.getCenter(find.text(name)).dy, 1),
+            reason: '$name beside its value at $width');
+      }
+      expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('a full-width switch never leaves the screen', (tester) async {
     await _pump(
       tester,

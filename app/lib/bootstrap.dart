@@ -10,6 +10,7 @@ import 'package:mod_files/mod_files.dart';
 import 'package:mod_system/mod_system.dart';
 
 import 'services/platform_updater.dart';
+import 'services/server_logo.dart';
 import 'services/session_store.dart';
 import 'services/theme_clock.dart';
 import 'services/wallpaper_manager.dart';
@@ -59,7 +60,26 @@ class HarrborRuntime {
   bool _initialLoadDone = false;
 
   /// Logo of a server app, from the server.
-  ImageProvider serverLogo(ServerApp app) => serverLogoFor(app.urn);
+  ServerLogo serverLogo(ServerApp app) => ServerLogo(
+        app.urn,
+        address: serverApps.logoUri(app.urn),
+        headers: connection.authHeaders,
+        folder: switch (_activePersistence) {
+          JsonFileSettingsPersistence(:final filePath) => Directory(
+              '${File(filePath).parent.path}${Platform.pathSeparator}logos',
+            ),
+          _ => null,
+        },
+      );
+
+  /// Prepares the logos of the installed apps, so the dial opens with them.
+  /// [keptOnly] leaves out those that still have to come from the server.
+  Future<void> prepareLogos({bool keptOnly = false}) async {
+    for (final app in serverApps.apps) {
+      final logo = serverLogo(app);
+      if (!keptOnly || logo.isKept) await HarrborLogo.of(logo);
+    }
+  }
 
   ImageProvider serverLogoFor(String urn) => NetworkImage(
         '${serverApps.logoUri(urn)}',
@@ -210,7 +230,27 @@ class HarrborRuntime {
     _initialLoadDone = true;
     // After settings are up to date, so an old schedule is not applied.
     themeClock.start();
-    if (connection.isConnected) unawaited(serverApps.refresh());
+    if (connection.isConnected) {
+      unawaited(serverApps.refresh().then((_) => prepareLogos()));
+      unawaited(_askAhead());
+    }
+  }
+
+  /// Asks for what Settings shows first, so it opens filled in.
+  Future<void> _askAhead() async {
+    final client = connection.client;
+    if (client == null) return;
+    for (final (name, ask) in [
+      ('telemetry', client.fetchTelemetry),
+      ('drive_quota', client.fetchDriveQuota),
+      ('auth_status', client.fetchAuthStatus),
+    ]) {
+      try {
+        connection.lastKnown.keep(name, await ask());
+      } catch (_) {
+        // The page asks again when it opens.
+      }
+    }
   }
 
   void dispose() {

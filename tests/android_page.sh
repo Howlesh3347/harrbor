@@ -33,3 +33,31 @@ tail -4 /tmp/page.log
 [ "$(echo "$seen" | grep -o 'top=[0-9.]*' | sort -u | wc -l)" -ge 2 ] || { echo "The page was not seen in both windows"; exit 1; }
 echo "$seen" | grep '^page' | grep -vq 'edges=True,True' && { echo "The page does not reach the edges"; exit 1; }
 echo "Android draws the page in both windows."
+
+# Another app shares a picture with Harrbor, through Android's share menu.
+python3 - <<'P'
+import random
+from PIL import Image
+im = Image.new('RGB', (64, 64)); im.putdata([tuple(random.randrange(256) for _ in range(3)) for _ in range(4096)])
+im.save('/tmp/harrbor_share.png')
+P
+adb push /tmp/harrbor_share.png /sdcard/Pictures/harrbor_share.png >/dev/null
+adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1 || true
+flutter test integration_test/android/share_test.dart -d emulator-5554 > /tmp/share.log 2>&1 &
+run=$!
+sent=""
+while kill -0 $run 2>/dev/null; do
+  sleep 3
+  if [ -z "$sent" ] && adb logcat -d 2>/dev/null | grep -q "ready for sharing"; then
+    id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep harrbor_share.png | grep -o '_id=[0-9]*' | head -1 | cut -d= -f2)
+    [ -n "$id" ] || { echo "The picture is not in the gallery yet"; continue; }
+    adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep -q com.harrbor || { echo "Harrbor is not in the share menu"; kill $run; exit 1; }
+    adb shell am start -a android.intent.action.SEND -t image/png --grant-read-uri-permission \
+      --eu android.intent.extra.STREAM "content://media/external/images/media/$id" \
+      -n com.harrbor.harrbor_app/.ShareActivity
+    sent=1
+  fi
+done
+wait $run || { tail -40 /tmp/share.log; exit 1; }
+tail -3 /tmp/share.log
+echo "A shared picture arrives in Harrbor."

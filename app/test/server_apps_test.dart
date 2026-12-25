@@ -3,6 +3,7 @@ import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/features/hub/hub_screen.dart';
 import 'package:harrbor_app/features/store/app_store.dart';
 import 'package:harrbor_app/services/app_launcher.dart';
+import 'package:harrbor_app/services/server_logo.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -232,7 +233,7 @@ void main() {
     );
     final notes = items.firstWhere((i) => i.id == 'server:notes:shop');
     expect(notes.label, 'Notes');
-    expect((notes.image! as NetworkImage).url, endsWith('/api/v1/apps/notes:shop/logo'));
+    expect('${(notes.image! as ServerLogo).address}', endsWith('/api/v1/apps/notes:shop/logo'));
   });
 
   test('a failed task says why; a dropped answer does not end it', () async {

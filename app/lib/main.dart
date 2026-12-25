@@ -16,6 +16,7 @@ import 'features/look/look_editor.dart';
 import 'features/look/look_panel.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/share/share_screen.dart';
 import 'features/store/app_store.dart';
 import 'features/web/web_app_view.dart';
 import 'features/web/web_page.dart';
@@ -25,6 +26,7 @@ import 'services/notices.dart';
 import 'services/page_holes.dart';
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
+import 'services/share_inbox.dart';
 import 'services/update_apply.dart';
 import 'version.dart';
 
@@ -61,10 +63,14 @@ class HarrborApp extends StatelessWidget {
     this.onOpened,
     this.webPages,
     this.windowFrame,
+    this.shared = const ShareInbox(),
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
+
+  /// What other apps on the phone shared with Harrbor.
+  final ShareInbox shared;
 
   /// Makes the pages server apps are shown in. Null opens them in the browser
   /// where Harrbor cannot show them itself.
@@ -125,6 +131,7 @@ class HarrborApp extends StatelessWidget {
             checkForUpdates: checkForUpdates,
             onOpened: onOpened,
             webPages: webPages ?? (canShowWebPages ? makeWebPage : null),
+            shared: shared,
           ),
         );
       },
@@ -132,7 +139,7 @@ class HarrborApp extends StatelessWidget {
   }
 }
 
-enum _OverlayMode { none, settings, store, module, customise }
+enum _OverlayMode { none, settings, store, module, customise, share }
 
 class HarrborShell extends StatefulWidget {
   const HarrborShell({
@@ -142,9 +149,11 @@ class HarrborShell extends StatefulWidget {
     this.checkForUpdates = false,
     this.onOpened,
     this.webPages,
+    this.shared = const ShareInbox(),
   });
 
   final HarrborRuntime runtime;
+  final ShareInbox shared;
   final WebPageMaker? webPages;
   final bool showBootOverlay;
   final bool checkForUpdates;
@@ -166,6 +175,11 @@ class _HarrborShellState extends State<HarrborShell>
   late final DeviceKind _device = widget.runtime.defaultDeviceKind;
   late bool _bootVisible;
   Future<void>? _wallpaperReady;
+
+  /// The home screen as one still picture while the opening animation plays.
+  /// Otherwise it is drawn again under every step of it, blur and all.
+  final _still = SnapshotController();
+  List<SharedFile> _shared = const [];
   SettingsPage? _settingsPage;
 
   /// Part of the home screen whose panel is open, and where it was clicked.
@@ -219,6 +233,59 @@ class _HarrborShellState extends State<HarrborShell>
     if (widget.checkForUpdates) _startNotices();
     widget.runtime.settings.addListener(_matchAppIcon);
     _matchAppIcon();
+    unawaited(widget.runtime.prepareLogos(keptOnly: true));
+    if (Platform.isAndroid || widget.shared.runtimeType != ShareInbox) {
+      widget.shared.onShared(_takeShared);
+      unawaited(_takeShared());
+    }
+  }
+
+  /// Shows where to put what another app shared. One lot at a time; more waits.
+  Future<void> _takeShared() async {
+    if (!mounted || !_hasOpened || _locked || _overlay == _OverlayMode.share) {
+      return;
+    }
+    final files = await widget.shared.take();
+    if (files.isEmpty || !mounted) return;
+    setState(() {
+      _dialOpen = false;
+      _editing = null;
+      _shared = files;
+      _overlay = _OverlayMode.share;
+    });
+  }
+
+  void _reportOpening(List<FrameTiming> frames) {
+    final hz = View.of(context).display.refreshRate;
+    final limit = Duration(microseconds: (1500000 / (hz < 30 ? 60 : hz)).round());
+    int middle(Duration Function(FrameTiming) part) {
+      final all = [for (final f in frames) part(f).inMicroseconds]..sort();
+      return (all[all.length ~/ 2] / 1000).round();
+    }
+
+    var slowest = Duration.zero;
+    var late = 0;
+    for (final f in frames) {
+      final work = f.buildDuration > f.rasterDuration
+          ? f.buildDuration
+          : f.rasterDuration;
+      if (work > slowest) slowest = work;
+      if (work > limit) late++;
+    }
+    final numbers = {
+      'device': _device.name,
+      'frames': frames.length,
+      'late': late,
+      'slowest_ms': slowest.inMilliseconds,
+      'build_ms': middle((f) => f.buildDuration),
+      'raster_ms': middle((f) => f.rasterDuration),
+      'hz': hz.round(),
+    };
+    // Harrbor is still connecting then.
+    Timer(const Duration(seconds: 8), () {
+      if (!mounted) return;
+      widget.runtime.connection.client?.reportOpening(numbers).ignore();
+    });
   }
 
   NoticeWatcher? _notices;
@@ -273,7 +340,12 @@ class _HarrborShellState extends State<HarrborShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_bootVisible) _wallpaperReady ??= _loadWallpaper();
+    if (_bootVisible) {
+      _wallpaperReady ??= Future.wait([
+        ?_loadWallpaper(),
+        widget.runtime.prepareLogos(keptOnly: true),
+      ]);
+    }
   }
 
   /// Loads the wallpaper before the opening animation uncovers it.
@@ -305,6 +377,7 @@ class _HarrborShellState extends State<HarrborShell>
     widget.runtime.updater.removeListener(_onUpdaterChanged);
     widget.runtime.connection.removeListener(_onConnection);
     widget.runtime.settings.removeListener(_matchAppIcon);
+    _still.dispose();
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
     _notices?.dispose();
@@ -318,6 +391,7 @@ class _HarrborShellState extends State<HarrborShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (Platform.isAndroid) unawaited(_takeShared());
       final client = widget.runtime.connection.client;
       if (client != null) {
         unawaited(
@@ -505,15 +579,15 @@ class _HarrborShellState extends State<HarrborShell>
       onTabPlace: PageHoles.keepBackAwayFrom,
       apps: [
         for (final item in items)
-          HarrborEdgeApp(
-            id: item.id,
-            label: item.label,
-            icon: item.icon,
-            image: item.image,
-            color: item.color,
-            isOpen: _openModuleIds.contains(item.id),
-            isActive: id == item.id,
-          ),
+          if (_openModuleIds.contains(item.id))
+            HarrborEdgeApp(
+              id: item.id,
+              label: item.label,
+              icon: item.icon,
+              image: item.image,
+              color: item.color,
+              isActive: id == item.id,
+            ),
         // Open, but not on the dial: a hidden app, or the server's own page.
         for (final open in _openModuleIds)
           if (_webApps[open] case final app?
@@ -522,31 +596,17 @@ class _HarrborShellState extends State<HarrborShell>
               id: open,
               label: app.app.name,
               icon: Icons.public_outlined,
-              isOpen: true,
               isActive: id == open,
             ),
       ],
       actions: [
-        if (page != null) ...[
-          HarrborEdgeAction(
-            id: 'back',
-            label: 'Back',
-            icon: Icons.arrow_back_rounded,
-            onTap: page.canGoBack ? page.goBack : null,
-          ),
+        if (page != null)
           HarrborEdgeAction(
             id: 'reload',
             label: 'Reload',
             icon: Icons.refresh_rounded,
             onTap: page.reload,
           ),
-          HarrborEdgeAction(
-            id: 'browser',
-            label: 'Browser',
-            icon: Icons.open_in_new_rounded,
-            onTap: () => unawaited(openWebAddress('${page.home}')),
-          ),
-        ],
         HarrborEdgeAction(
           id: 'window',
           label: 'Window',
@@ -555,8 +615,7 @@ class _HarrborShellState extends State<HarrborShell>
         ),
       ],
       onHome: _returnToHub,
-      onSelect: (id) =>
-          _openModuleIds.contains(id) ? _openModule(id) : _openItem(id),
+      onSelect: _openModule,
       onCloseApp: _closeModule,
     );
   }
@@ -581,7 +640,10 @@ class _HarrborShellState extends State<HarrborShell>
       _editing = null;
       _activeModuleId = null;
     });
-    if (!_locked) return;
+    if (!_locked) {
+      unawaited(_takeShared());
+      return;
+    }
     _openModuleIds.clear();
     _webApps.keys.toList().forEach(_forgetWebApp);
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -913,8 +975,11 @@ class _HarrborShellState extends State<HarrborShell>
         key: const ValueKey('opening'),
         markId: look.logoId,
         ready: _wallpaperReady,
+        onStart: () => _still.allowSnapshotting = true,
+        onTimings: widget.checkForUpdates ? _reportOpening : null,
         onCompleted: () {
           if (!mounted) return;
+          _still.allowSnapshotting = false;
           setState(() => _bootVisible = false);
           widget.runtime.notifications.suspended = false;
           _opened();
@@ -985,22 +1050,26 @@ class _HarrborShellState extends State<HarrborShell>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          HubScreen(
-            key: const ValueKey('hub'),
-            look: look,
-            items: items,
-            photoFile: runtime.wallpapers.activePhotoFile,
-            frame: _frame,
-            isDialOpen: _dialOpen,
-            onToggleDial: () => setState(() => _dialOpen = !_dialOpen),
-            onOpenItem: _openItem,
-            onContext: _onContext,
-            selected: _editing,
-            showOfflinePill: runtime.connection.health?.ok == false,
-            onRetryConnection: _reconnect,
-            showUpdateBadge: runtime.updater.hasUpdate,
-            onOpenUpdates: () => _openSettings(SettingsPage.updates),
-            foregroundVisible: _overlay == _OverlayMode.none,
+          SnapshotWidget(
+            controller: _still,
+            autoresize: true,
+            child: HubScreen(
+              key: const ValueKey('hub'),
+              look: look,
+              items: items,
+              photoFile: runtime.wallpapers.activePhotoFile,
+              frame: _frame,
+              isDialOpen: _dialOpen,
+              onToggleDial: () => setState(() => _dialOpen = !_dialOpen),
+              onOpenItem: _openItem,
+              onContext: _onContext,
+              selected: _editing,
+              showOfflinePill: runtime.connection.health?.ok == false,
+              onRetryConnection: _reconnect,
+              showUpdateBadge: runtime.updater.hasUpdate,
+              onOpenUpdates: () => _openSettings(SettingsPage.updates),
+              foregroundVisible: _overlay == _OverlayMode.none,
+            ),
           ),
           if (_overlay == _OverlayMode.none && _editing != null) _editPanel(items),
 
@@ -1081,6 +1150,22 @@ class _HarrborShellState extends State<HarrborShell>
                 onLaunchApp: _openCustomApp,
                 onOpenEditor: _openCustomise,
                 onReconnect: _reconnect,
+              ),
+            ),
+          if (_overlay == _OverlayMode.share)
+            HarrborWindow(
+              key: const ValueKey('window_share'),
+              size: HarrborWindowSize.medium,
+              onClose: _returnToHub,
+              backdrop: backdrop,
+              child: ShareScreen(
+                key: ObjectKey(_shared),
+                runtime: runtime,
+                files: _shared,
+                onDone: () {
+                  _returnToHub();
+                  unawaited(_takeShared());
+                },
               ),
             ),
           if (_overlay == _OverlayMode.store)

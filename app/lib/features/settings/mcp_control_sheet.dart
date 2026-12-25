@@ -44,6 +44,7 @@ class _McpControlSheetState extends State<McpControlSheet> {
   void initState() {
     super.initState();
     _labelController = TextEditingController();
+    _status = widget.runtime.connection.lastKnown.get('mcp');
     _loadStatus();
   }
 
@@ -57,11 +58,12 @@ class _McpControlSheetState extends State<McpControlSheet> {
     final client = widget.runtime.connection.client;
     if (client == null) return;
     setState(() {
-      _loading = true;
+      _loading = _status == null;
       _error = null;
     });
     try {
       final data = await client.fetchMcpStatus();
+      widget.runtime.connection.lastKnown.keep('mcp', data);
       if (!mounted) return;
       setState(() {
         _status = data;

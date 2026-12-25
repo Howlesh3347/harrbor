@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'rows.dart';
 import 'tokens.dart';
 import 'umbrel_primitives.dart';
 
@@ -527,18 +528,69 @@ class HarrborSelect<T> extends StatelessWidget {
           ),
       ],
       builder: (context, controller, _) {
+        // Nothing to choose: says so, and stays in line with the others.
+        final fixed = options.length < 2;
+        final open = onChanged == null || fixed
+            ? null
+            : () => controller.isOpen ? controller.close() : controller.open();
+        if (HarrborInRow.onPhone(context)) {
+          return _inRow(t, current?.label ?? '', fixed, open);
+        }
         return HarrborButton(
           label: current?.label ?? '',
           icon: current?.icon,
-          trailingIcon: Icons.expand_more_rounded,
+          trailingIcon:
+              fixed ? Icons.lock_outline_rounded : Icons.expand_more_rounded,
           tooltip: semanticLabel,
-          onPressed: onChanged == null
-              ? null
-              : () => controller.isOpen ? controller.close() : controller.open(),
+          onPressed: open,
         );
       },
     );
   }
+
+  Widget _inRow(
+    HarrborThemeTokens t,
+    String label,
+    bool fixed,
+    VoidCallback? open,
+  ) =>
+      Semantics(
+        button: open != null,
+        label: semanticLabel,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: open,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: fixed ? t.textLabel : t.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 18,
+                  child: Icon(
+                    fixed ? Icons.lock_outline_rounded : Icons.unfold_more_rounded,
+                    size: fixed ? 15 : 18,
+                    color: t.textLabel,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 }
 
 /// Text input with a label above it, a white 6 % fill and no outline until

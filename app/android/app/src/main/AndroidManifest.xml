@@ -133,6 +133,24 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Harrbor in Android's share menu. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="Harrbor"
+            android:icon="@drawable/launcher_night"
+            android:theme="@style/ShareTheme"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".NoticeJob"
             android:exported="false"
