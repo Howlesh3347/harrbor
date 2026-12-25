@@ -43,6 +43,8 @@ im.save('/tmp/harrbor_share.png')
 P
 adb push /tmp/harrbor_share.png /sdcard/Pictures/harrbor_share.png >/dev/null
 adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1 || true
+# The one from the test above would take the picture.
+adb uninstall com.harrbor.harrbor_app >/dev/null 2>&1 || true
 flutter test integration_test/android/share_test.dart -d emulator-5554 > /tmp/share.log 2>&1 &
 run=$!
 sent=""
@@ -55,12 +57,14 @@ while kill -0 $run 2>/dev/null; do
     id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep harrbor_share.png | grep -o '_id=[0-9]*' | cut -d= -f2 | tail -1 || true)
     [ -n "$id" ] || { echo "The picture is not in the gallery yet: $focus"; continue; }
     [ "$(adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep -c com.harrbor || true)" -gt 0 ] || { echo "Harrbor is not in the share menu"; kill $run; exit 1; }
+    # Apps pass the permission along by themselves; this command only for -d.
     adb shell am start -a android.intent.action.SEND -t image/png --grant-read-uri-permission \
+      -d "content://media/external/images/media/$id" \
       --eu android.intent.extra.STREAM "content://media/external/images/media/$id" \
       -n com.harrbor.harrbor_app/.ShareActivity
     sent=1
   fi
 done
-wait $run || { tail -40 /tmp/share.log; echo "last seen: ${focus:-}"; adb logcat -d | grep -i 'ShareActivity\|AndroidRuntime' | tail -20 || true; exit 1; }
+wait $run || { tail -40 /tmp/share.log; echo "last seen: ${focus:-}"; adb logcat -d | grep -i 'HarrborShare\|AndroidRuntime\|MediaProvider\|Permission' | tail -30 || true; exit 1; }
 tail -3 /tmp/share.log
 echo "A shared picture arrives in Harrbor."
