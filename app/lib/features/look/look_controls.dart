@@ -477,6 +477,7 @@ class AppArranger extends StatelessWidget {
                 size: 34,
                 color: item.color,
                 round: look.roundIcons,
+                image: item.image,
               ),
               title: item.label,
               trailing: Row(

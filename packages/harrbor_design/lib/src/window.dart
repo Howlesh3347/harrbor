@@ -7,6 +7,9 @@ import 'tokens.dart';
 
 /// Widths a [HarrborWindow] comes in. The look never changes, only the size.
 enum HarrborWindowSize {
+  /// Server apps, which bring a whole page of their own.
+  large(1800, double.infinity),
+
   /// Settings, Files, and windows opened from Settings.
   wide(1320, double.infinity),
 
@@ -20,11 +23,12 @@ enum HarrborWindowSize {
 }
 
 /// The one window every Harrbor menu, module and tool opens in: a card that
-/// rises from the bottom edge, with a round close button in its corner.
+/// rises from the bottom edge, with round buttons in its corner. With [full] it
+/// fills the screen and has no buttons of its own: `HarrborEdgePanel` does that.
 ///
 /// The wallpaper around it stays as bright as it was. Do not add a scrim, and
 /// do not build a second window style: add a [HarrborWindowSize] instead.
-class HarrborWindow extends StatelessWidget {
+class HarrborWindow extends StatefulWidget {
   const HarrborWindow({
     super.key,
     required this.child,
@@ -34,10 +38,28 @@ class HarrborWindow extends StatelessWidget {
     this.backdrop,
     this.overWindow = false,
     this.footer,
+    this.full = false,
+    this.onToggleFull,
   });
 
-  /// Space content leaves at the top right for the close button.
-  static const double closeButtonSpace = 44;
+  static const double _button = 32;
+  static const double _buttonGap = 8;
+
+  static _WindowScope? _scope(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_WindowScope>();
+
+  /// Space content leaves at the top right for the corner buttons.
+  static double cornerSpace(BuildContext context) {
+    final buttons = _scope(context)?.buttons ?? 1;
+    return buttons == 0 ? 0 : buttons * (_button + _buttonGap) + 4;
+  }
+
+  /// Whether the window around [context] fills the screen.
+  static bool isFull(BuildContext context) => _scope(context)?.full ?? false;
+
+  /// False while the window is still moving into place.
+  static bool isInPlace(BuildContext context) =>
+      _scope(context)?.inPlace ?? true;
 
   /// Padding every window's content starts from.
   static EdgeInsets contentPadding(double width) => width >= 820
@@ -62,67 +84,136 @@ class HarrborWindow extends StatelessWidget {
   /// Optional bar below the content, inside the card.
   final Widget? footer;
 
+  /// Fills the whole screen.
+  final bool full;
+
+  /// Shows a button that makes it [full]. Null for windows that have one size.
+  final VoidCallback? onToggleFull;
+
+  @override
+  State<HarrborWindow> createState() => _HarrborWindowState();
+}
+
+class _WindowScope extends InheritedWidget {
+  const _WindowScope({
+    required this.full,
+    required this.inPlace,
+    required this.buttons,
+    required super.child,
+  });
+
+  final bool full;
+  final bool inPlace;
+  final int buttons;
+
+  @override
+  bool updateShouldNotify(_WindowScope old) =>
+      full != old.full || inPlace != old.inPlace || buttons != old.buttons;
+}
+
+class _HarrborWindowState extends State<HarrborWindow> {
+  bool _inPlace = false;
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     final mq = MediaQuery.of(context);
+    final full = widget.full;
+    final size = widget.size;
     final isDesktop = mq.size.width >= HarrborTheme.desktopBreakpoint;
     final minTopGap = isDesktop
         ? 48.0
         : math.max(mq.padding.top, (mq.size.height * 0.025).clamp(14.0, 28.0));
-    final topGap = isDesktop
-        ? math.max(minTopGap, mq.size.height - size.maxHeight)
-        : minTopGap;
-    final radius = BorderRadius.vertical(
-      top: Radius.circular(isDesktop ? t.radiusSheet : t.radiusWindow),
-    );
-    final fill = overWindow
+    final topGap = full
+        ? 0.0
+        : isDesktop
+            ? math.max(minTopGap, mq.size.height - size.maxHeight)
+            : minTopGap;
+    final radius = full
+        ? BorderRadius.zero
+        : BorderRadius.vertical(
+            top: Radius.circular(isDesktop ? t.radiusSheet : t.radiusWindow),
+          );
+    final fill = widget.overWindow || full
         ? t.windowFill.withAlpha(255)
         : t.windowFill;
-    final cardWidth = isDesktop
-        ? math.min(size.maxWidth, mq.size.width - 64)
-        : mq.size.width;
+    final sideGap = isDesktop && !full ? 32.0 : 0.0;
+    final maxWidth = isDesktop && !full ? size.maxWidth : double.infinity;
+    final cardWidth = math.min(maxWidth, mq.size.width - 2 * sideGap);
+    // Below the status bar of a phone.
+    final inset = full ? mq.padding.top : 0.0;
+    final corner = isDesktop ? 18.0 : 12.0;
+    final buttons = [
+      if (!full) ...[
+        if (widget.onToggleFull != null)
+          _CornerButton(
+            key: const ValueKey('card_full'),
+            label: 'Fill the screen',
+            icon: Icons.open_in_full_rounded,
+            onTap: widget.onToggleFull!,
+          ),
+        _CornerButton(
+          label: 'Close',
+          icon: Icons.close_rounded,
+          onTap: widget.onClose,
+        ),
+      ],
+    ];
 
+    // The same parts in the same order in both forms, so switching between
+    // them keeps the content as it is.
     final card = Container(
-      constraints: BoxConstraints(
-        maxWidth: isDesktop ? size.maxWidth : double.infinity,
-      ),
+      constraints: BoxConstraints(maxWidth: maxWidth),
       decoration: BoxDecoration(
         borderRadius: radius,
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x73000000),
-            blurRadius: 40,
-            offset: Offset(0, 8),
-          ),
+        boxShadow: [
+          if (!full)
+            const BoxShadow(
+              color: Color(0x73000000),
+              blurRadius: 40,
+              offset: Offset(0, 8),
+            ),
         ],
       ),
       child: ClipRRect(
         borderRadius: radius,
         child: Stack(
           children: [
-            if (backdrop != null && !overWindow)
+            if (widget.backdrop != null && !widget.overWindow && !full)
               Positioned(
+                key: const ValueKey('card_backdrop'),
                 left: (cardWidth - mq.size.width) / 2,
                 top: -topGap,
                 width: mq.size.width,
                 height: mq.size.height,
-                child: IgnorePointer(child: backdrop),
+                child: IgnorePointer(child: widget.backdrop),
               ),
             Positioned.fill(
+              key: const ValueKey('card_fill'),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: fill,
                   borderRadius: radius,
-                  border: Border.all(color: t.windowBorder, width: 0.8),
+                  border: full
+                      ? null
+                      : Border.all(color: t.windowBorder, width: 0.8),
                 ),
               ),
             ),
             Positioned.fill(
+              key: const ValueKey('card_content'),
+              top: inset,
               child: Column(
                 children: [
-                  Expanded(child: child),
-                  if (footer != null)
+                  Expanded(
+                    child: _WindowScope(
+                      full: full,
+                      inPlace: _inPlace,
+                      buttons: buttons.length,
+                      child: widget.child,
+                    ),
+                  ),
+                  if (widget.footer != null)
                     Padding(
                       padding: EdgeInsets.fromLTRB(
                         12,
@@ -130,15 +221,19 @@ class HarrborWindow extends StatelessWidget {
                         12,
                         mq.padding.bottom + 12,
                       ),
-                      child: footer,
+                      child: widget.footer,
                     ),
                 ],
               ),
             ),
             Positioned(
-              top: isDesktop ? 18 : 12,
-              right: isDesktop ? 18 : 12,
-              child: _CloseButton(onTap: onClose),
+              key: const ValueKey('card_corner'),
+              top: corner,
+              right: corner,
+              child: Row(
+                spacing: HarrborWindow._buttonGap,
+                children: buttons,
+              ),
             ),
           ],
         ),
@@ -150,19 +245,22 @@ class HarrborWindow extends StatelessWidget {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: onTapOutside ?? onClose,
+            onTap: widget.onTapOutside ?? widget.onClose,
           ),
         ),
         Positioned.fill(
           top: topGap,
-          left: isDesktop ? 32 : 0,
-          right: isDesktop ? 32 : 0,
+          left: sideGap,
+          right: sideGap,
           child: Align(
             alignment: Alignment.bottomCenter,
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: 1),
               duration: t.motionNormal,
               curve: const Cubic(0.23, 1, 0.32, 1),
+              onEnd: () {
+                if (mounted && !_inPlace) setState(() => _inPlace = true);
+              },
               builder: (context, v, content) => Opacity(
                 opacity: (v / 0.45).clamp(0.0, 1.0),
                 child: Transform.translate(
@@ -253,7 +351,7 @@ class HarrborWindowHeader extends StatelessWidget {
     );
     return Padding(
       padding: EdgeInsets.only(
-        right: clearCloseButton ? HarrborWindow.closeButtonSpace : 0,
+        right: clearCloseButton ? HarrborWindow.cornerSpace(context) : 0,
       ),
       child: trailing == null
           ? text
@@ -268,26 +366,32 @@ class HarrborWindowHeader extends StatelessWidget {
   }
 }
 
-class _CloseButton extends StatelessWidget {
-  const _CloseButton({required this.onTap});
+class _CornerButton extends StatelessWidget {
+  const _CornerButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
 
+  final String label;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     return Tooltip(
-      message: 'Close',
+      message: label,
       child: Material(
         color: t.dockButton,
         shape: CircleBorder(side: BorderSide(color: t.borderStrong, width: 0.8)),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
-          child: const SizedBox(
-            width: 32,
-            height: 32,
-            child: Icon(Icons.close_rounded, color: Colors.white, size: 16),
+          child: SizedBox.square(
+            dimension: HarrborWindow._button,
+            child: Icon(icon, color: Colors.white, size: 16),
           ),
         ),
       ),

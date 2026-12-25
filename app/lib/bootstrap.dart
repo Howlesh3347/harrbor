@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -9,6 +10,7 @@ import 'package:mod_files/mod_files.dart';
 import 'package:mod_system/mod_system.dart';
 
 import 'services/platform_updater.dart';
+import 'services/server_logo.dart';
 import 'services/session_store.dart';
 import 'services/theme_clock.dart';
 import 'services/wallpaper_manager.dart';
@@ -23,6 +25,7 @@ class HarrborRuntime {
     required this.connection,
     required this.updater,
     required this.installedApps,
+    required this.serverApps,
     required this.wallpapers,
     required this.notifications,
     required this.defaultDeviceKind,
@@ -44,6 +47,7 @@ class HarrborRuntime {
   final HarrborConnectionController connection;
   final HarrborUpdateController updater;
   final InstalledAppsStore installedApps;
+  final ServerAppsStore serverApps;
   final WallpaperManager wallpapers;
   final HarrborNotificationController notifications;
   final DeviceKind defaultDeviceKind;
@@ -54,6 +58,33 @@ class HarrborRuntime {
   Timer? _syncTimer;
   bool _isPullingSettings = false;
   bool _initialLoadDone = false;
+
+  /// Logo of a server app, from the server.
+  ServerLogo serverLogo(ServerApp app) => ServerLogo(
+        app.urn,
+        address: serverApps.logoUri(app.urn),
+        headers: connection.authHeaders,
+        folder: switch (_activePersistence) {
+          JsonFileSettingsPersistence(:final filePath) => Directory(
+              '${File(filePath).parent.path}${Platform.pathSeparator}logos',
+            ),
+          _ => null,
+        },
+      );
+
+  /// Prepares the logos of the installed apps, so the dial opens with them.
+  /// [keptOnly] leaves out those that still have to come from the server.
+  Future<void> prepareLogos({bool keptOnly = false}) async {
+    for (final app in serverApps.apps) {
+      final logo = serverLogo(app);
+      if (!keptOnly || logo.isKept) await HarrborLogo.of(logo);
+    }
+  }
+
+  ImageProvider serverLogoFor(String urn) => NetworkImage(
+        '${serverApps.logoUri(urn)}',
+        headers: connection.authHeaders,
+      );
 
   SettingsPersistence? get _activePersistence => _resolvedPersistence ?? persistence;
 
@@ -76,12 +107,72 @@ class HarrborRuntime {
     });
   }
 
+  /// Harrbor opens only for someone who is signed in. A saved sign-in counts,
+  /// also while the server cannot be reached.
+  bool get needsSignIn =>
+      sessionPersistence != null && connection.config.apiToken.trim().isEmpty;
+
+  /// Removes the sign-in from this device.
+  Future<void> forgetSession() async {
+    connection.updateConfig(
+      HarrborServerConfig(baseUrl: connection.config.normalizedBaseUrl),
+    );
+    connection.disconnect();
+    try {
+      await sessionPersistence?.clear();
+    } on FileSystemException {
+      // The server has ended the session, so what is left cannot sign in.
+    }
+  }
+
+  /// Starts using a new sign-in and keeps it for next time.
+  Future<void> signIn(HarrborServerConfig config) async {
+    try {
+      await sessionPersistence?.save(config);
+    } on FileSystemException {
+      // Signed in for now; Harrbor asks again next time.
+    }
+    await _goOnline(config);
+    settings.setShared<String>(
+      HarrborSettingKeys.syncServerUrl,
+      config.normalizedBaseUrl,
+    );
+    unawaited(wallpapers.syncFromServer());
+  }
+
+  Future<void> _goOnline(HarrborServerConfig config) async {
+    connection.updateConfig(config);
+    final api = HarrborApiClient(config: config);
+    final health = await api.checkHealth();
+    // Settings come down BEFORE wallpapers sync and before anything is sent
+    // up, so this device never overwrites newer choices.
+    if (health.ok) {
+      try {
+        await pullSettingsQuietly(api);
+      } catch (_) {
+        // Online but settings could not be read: use the saved ones.
+      }
+    }
+    if (connection.config.apiToken == config.apiToken) {
+      connection.setHealth(health);
+    }
+  }
+
   /// Runs a server pull without triggering the debounced auto-sync push loop.
+  ///
+  /// The server refusing the session means it was ended elsewhere, so this
+  /// device is signed out too.
   Future<void> pullSettingsQuietly(HarrborApiClient client) async {
     _isPullingSettings = true;
     try {
       await client.pullSettingsInto(settings);
       await _activePersistence?.save(settings);
+    } on HttpException catch (error) {
+      if (error.message.startsWith('HTTP 401') &&
+          connection.config.apiToken == client.config.apiToken) {
+        await forgetSession();
+      }
+      rethrow;
     } finally {
       _isPullingSettings = false;
     }
@@ -113,34 +204,25 @@ class HarrborRuntime {
     } catch (_) {
       // Missing or unreadable file: start from the defaults.
     }
-    connection.updateConfig(HarrborServerConfig(
-      baseUrl: settings.resolve<String>(
-        HarrborSettingKeys.syncServerUrl,
-        device: defaultDeviceKind,
-        fallback: HarrborSettingKeys.defaultSyncServerUrl,
-      ),
-    ));
+    // Known before the first frame, so it shows either home or the sign-in.
+    final saved = await sessionPersistence?.load();
+    connection.updateConfig(saved != null && saved.apiToken.isNotEmpty
+        ? saved
+        : HarrborServerConfig(
+            baseUrl: settings.resolve<String>(
+              HarrborSettingKeys.syncServerUrl,
+              device: defaultDeviceKind,
+              fallback: HarrborSettingKeys.defaultSyncServerUrl,
+            ),
+          ));
     await wallpapers.initFromCache();
   }
 
   /// Signs in with the saved session and brings settings up to date.
   Future<void> connect() async {
     try {
-      final saved = await sessionPersistence?.load();
-      if (saved != null && saved.apiToken.isNotEmpty) {
-        connection.updateConfig(saved);
-        final api = HarrborApiClient(config: saved);
-        final health = await api.checkHealth();
-        // Settings come down BEFORE wallpapers sync and before anything is
-        // sent up, so this device never overwrites newer choices.
-        if (health.ok) {
-          try {
-            await pullSettingsQuietly(api);
-          } catch (_) {
-            // Online but settings could not be read: use the saved ones.
-          }
-        }
-        connection.setHealth(health);
+      if (sessionPersistence != null && !needsSignIn) {
+        await _goOnline(connection.config);
       }
     } catch (_) {
       // Stay with what is saved on this device.
@@ -148,6 +230,27 @@ class HarrborRuntime {
     _initialLoadDone = true;
     // After settings are up to date, so an old schedule is not applied.
     themeClock.start();
+    if (connection.isConnected) {
+      unawaited(serverApps.refresh().then((_) => prepareLogos()));
+      unawaited(_askAhead());
+    }
+  }
+
+  /// Asks for what Settings shows first, so it opens filled in.
+  Future<void> _askAhead() async {
+    final client = connection.client;
+    if (client == null) return;
+    for (final (name, ask) in [
+      ('telemetry', client.fetchTelemetry),
+      ('drive_quota', client.fetchDriveQuota),
+      ('auth_status', client.fetchAuthStatus),
+    ]) {
+      try {
+        connection.lastKnown.keep(name, await ask());
+      } catch (_) {
+        // The page asks again when it opens.
+      }
+    }
   }
 
   void dispose() {
@@ -160,6 +263,7 @@ class HarrborRuntime {
     themeClock.dispose();
     wallpapers.dispose();
     installedApps.dispose();
+    serverApps.dispose();
     notifications.dispose();
     updater.dispose();
     connection.dispose();
@@ -229,13 +333,16 @@ HarrborRuntime bootstrapHarrbor({
   SessionPersistence? sessionPersistence,
   HarrborUpdateController? updater,
   DriveRepository offlineFiles = const SignedOutDriveRepository(),
+  HarrborConnectionController? connection,
 }) {
   final kind = deviceKind ?? detectDeviceKind();
   final settings = SettingsStore();
   final registry = ModuleRegistry(settings: settings);
   const storage = SystemFallbackStorageProvider();
-  final connection = HarrborConnectionController();
+  connection ??= HarrborConnectionController();
   final installedApps = InstalledAppsStore(settings: settings);
+  final serverApps =
+      ServerAppsStore(settings: settings, connection: connection);
   final wallpapers = WallpaperManager(
     settings: settings,
     connection: connection,
@@ -266,6 +373,7 @@ HarrborRuntime bootstrapHarrbor({
     connection: connection,
     updater: appUpdater,
     installedApps: installedApps,
+    serverApps: serverApps,
     wallpapers: wallpapers,
     notifications: notifications,
     defaultDeviceKind: kind,

@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_logo.dart';
 import 'tokens.dart';
 
 /// Item displayed on the inner or outer arc of [HarrborHalfDial].
@@ -20,6 +21,7 @@ class HarrborHalfDialItem {
     this.iconBgColor,
     this.isExternal = false,
     this.isSupportedHere = true,
+    this.image,
   });
 
   final String id;
@@ -30,6 +32,9 @@ class HarrborHalfDialItem {
   final Color? iconBgColor;
   final bool isExternal;
   final bool isSupportedHere;
+
+  /// The app's own logo, shown instead of [icon].
+  final ImageProvider? image;
 }
 
 /// Size, spacing and glass of the dock button and its dial.
@@ -471,6 +476,7 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
                   round: widget.style.round,
                   highlighted: hovered,
                   supported: item.isSupportedHere,
+                  image: item.image,
                 ),
               ),
               if (widget.style.nameUnderIcons)
@@ -566,7 +572,7 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
 
 /// The one app icon: a symbol on a circle or rounded square, on the dial and
 /// on the home screen grid alike.
-class HarrborAppIcon extends StatelessWidget {
+class HarrborAppIcon extends StatefulWidget {
   const HarrborAppIcon({
     super.key,
     required this.icon,
@@ -575,6 +581,7 @@ class HarrborAppIcon extends StatelessWidget {
     this.round = true,
     this.highlighted = false,
     this.supported = true,
+    this.image,
   });
 
   final IconData icon;
@@ -588,10 +595,48 @@ class HarrborAppIcon extends StatelessWidget {
   /// False for an app that only runs on the other device.
   final bool supported;
 
+  /// The app's own logo, see [HarrborLogo]. [icon] stands in until it is
+  /// loaded, or when it cannot be.
+  final ImageProvider? image;
+
+  @override
+  State<HarrborAppIcon> createState() => _HarrborAppIconState();
+}
+
+class _HarrborAppIconState extends State<HarrborAppIcon> {
+  HarrborLogo? _logo;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(HarrborAppIcon old) {
+    super.didUpdateWidget(old);
+    if (old.image != widget.image) _load();
+  }
+
+  Future<void> _load() async {
+    final image = widget.image;
+    _logo = image == null ? null : HarrborLogo.ready(image);
+    if (image == null || _logo != null) return;
+    final made = await HarrborLogo.of(image);
+    if (mounted && widget.image == image) setState(() => _logo = made);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final own = color;
+    final HarrborAppIcon(
+      :icon,
+      :size,
+      :round,
+      :highlighted,
+      :supported,
+      color: own,
+    ) = widget;
     final symbol = own != null && own.computeLuminance() > 0.45
         ? t.canvas
         : t.textPrimary;
@@ -599,27 +644,34 @@ class HarrborAppIcon extends StatelessWidget {
       color: highlighted ? t.brandLightest : t.borderStrong,
       width: highlighted ? 1.8 : 0.9,
     );
+    final logo = _logo;
+    ShapeBorder shape([BorderSide side = BorderSide.none]) => round
+        ? CircleBorder(side: side)
+        : RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(size * 0.28),
+            side: side,
+          );
     return Container(
       width: size,
       height: size,
-      decoration: ShapeDecoration(
-        color: own ?? t.appIconFill,
-        shape: round
-            ? CircleBorder(side: side)
-            : RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(size * 0.28),
-                side: side,
-              ),
-      ),
+      clipBehavior: logo == null ? Clip.none : Clip.antiAlias,
+      decoration: ShapeDecoration(color: own ?? t.appIconFill, shape: shape()),
+      // On top of the logo, so the rim looks the same on every app.
+      foregroundDecoration: ShapeDecoration(shape: shape(side)),
       child: Stack(
         children: [
-          Center(
-            child: Icon(
-              icon,
-              size: size * 0.44,
-              color: supported ? symbol : symbol.withAlpha(136),
+          if (logo == null)
+            Center(
+              child: Icon(
+                icon,
+                size: size * 0.44,
+                color: supported ? symbol : symbol.withAlpha(136),
+              ),
+            )
+          else
+            Positioned.fill(
+              child: CustomPaint(painter: HarrborLogoPainter(logo)),
             ),
-          ),
           if (!supported)
             Positioned(
               right: size * 0.05,

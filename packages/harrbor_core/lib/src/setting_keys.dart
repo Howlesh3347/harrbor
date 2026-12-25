@@ -77,6 +77,12 @@ class HarrborSettingKeys {
 
   /// Read once to turn the fixed groups of 0.9.0 into a collection.
   static const String oldWallpaperGroup = 'look.wallpaper_group';
+
+  /// Whether apps fill the screen instead of opening in a window. Per device.
+  static const String appsFull = 'apps.full';
+
+  /// Where the tab of a full-screen app is, as `HarrborEdgePlace` writes it.
+  static const String appsTab = 'apps.tab';
   static const String updateCheckMinutes = 'updates.check_minutes';
   static const String syncServerUrl = 'sync.server_url';
   static const String syncEnabled = 'sync.enabled';

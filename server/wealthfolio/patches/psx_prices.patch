@@ -1,0 +1,65 @@
+diff --git a/crates/core/src/assets/assets_service.rs b/crates/core/src/assets/assets_service.rs
+index 48fc5eb..ae58c08 100644
+--- a/crates/core/src/assets/assets_service.rs
++++ b/crates/core/src/assets/assets_service.rs
+@@ -984,6 +984,9 @@ impl AssetService {
+         let provider = provider_id
+             .map(str::trim)
+             .filter(|provider| !provider.is_empty())?;
++        if let Some(config) = crate::harrbor::psx::custom_source_config(provider) {
++            return Some(config);
++        }
+         let mut config = serde_json::json!({ "preferred_provider": provider });
+         let default_yahoo = provider.eq_ignore_ascii_case("YAHOO");
+ 
+diff --git a/crates/core/src/quotes/service.rs b/crates/core/src/quotes/service.rs
+index d5bc651..9b1a11e 100644
+--- a/crates/core/src/quotes/service.rs
++++ b/crates/core/src/quotes/service.rs
+@@ -1776,13 +1776,15 @@ where
+         }
+ 
+         // 2. Search provider for external results
+-        let provider_results = self
++        let mut provider_results = self
+             .client
+             .read()
+             .await
+             .search(query)
+             .await
+             .unwrap_or_default();
++        provider_results
++            .extend(crate::harrbor::psx::search(self.custom_provider_repo.as_deref(), query).await);
+ 
+         // 3. Convert existing assets to SymbolSearchResult with is_existing flag
+         let mut existing_summaries: Vec<SymbolSearchResult> = existing_assets
+diff --git a/crates/market-data/src/resolver/exchanges.json b/crates/market-data/src/resolver/exchanges.json
+index 7cd038f..a0639aa 100644
+--- a/crates/market-data/src/resolver/exchanges.json
++++ b/crates/market-data/src/resolver/exchanges.json
+@@ -652,6 +652,17 @@
+         "YAHOO": { "suffix": ".SI", "codes": ["SES", "SGX"] }
+       }
+     },
++    {
++      "mic": "XKAR",
++      "name": "PSX",
++      "long_name": "Pakistan Stock Exchange",
++      "currency": "PKR",
++      "timezone": "Asia/Karachi",
++      "close": [15, 30],
++      "providers": {
++        "YAHOO": { "suffix": ".KA", "codes": ["KAR"] }
++      }
++    },
+     {
+       "mic": "XBKK",
+       "name": "SET",
+@@ -891,6 +902,7 @@
+     "CNY": ["XSHG", "XSHE"],
+     "KRW": ["XKRX", "XKOS"],
+     "INR": ["XNSE", "XBOM"],
++    "PKR": ["XKAR"],
+     "BRL": ["BVMF"],
+     "MXN": ["XMEX"],
+     "SEK": ["XSTO"],

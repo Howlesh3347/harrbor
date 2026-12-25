@@ -48,6 +48,8 @@ class _BackupsSheetState extends State<BackupsSheet> {
     super.initState();
     _targetNameController = TextEditingController(text: 'Hetzner Storage Box');
     _scheduleController = TextEditingController(text: 'Daily 03:00 UTC');
+    final known = widget.runtime.connection.lastKnown;
+    if (known.get<Map<String, dynamic>>('backups') case final data?) _show(data);
     _loadStatus();
   }
 
@@ -58,29 +60,36 @@ class _BackupsSheetState extends State<BackupsSheet> {
     super.dispose();
   }
 
+  void _show(Map<String, dynamic> data) {
+    final retention = data['retention'] is Map
+        ? Map<String, dynamic>.from(data['retention'] as Map)
+        : const <String, dynamic>{};
+    final rawProv = '${data['provider_type'] ?? 'sftp'}'.toLowerCase();
+    _status = data;
+    _targetNameController.text =
+        '${data['target_name'] ?? 'Hetzner Storage Box'}';
+    _scheduleController.text = '${data['schedule'] ?? 'Daily 03:00 UTC'}';
+    _providerType = _providers.any((p) => p.$1 == rawProv) ? rawProv : 'sftp';
+    _keepDaily = (retention['daily'] as num?)?.toInt() ?? 7;
+    _keepWeekly = (retention['weekly'] as num?)?.toInt() ?? 4;
+    _keepMonthly = (retention['monthly'] as num?)?.toInt() ?? 6;
+  }
+
   Future<void> _loadStatus() async {
     final client = widget.runtime.connection.client;
     if (client == null) return;
     setState(() {
-      _loading = true;
+      _loading = _status == null;
       _error = null;
     });
     try {
+      final before = '$_status';
       final data = await client.fetchBackupStatus();
+      widget.runtime.connection.lastKnown.keep('backups', data);
       if (!mounted) return;
-      final retention = data['retention'] is Map
-          ? Map<String, dynamic>.from(data['retention'] as Map)
-          : const <String, dynamic>{};
-      final rawProv = '${data['provider_type'] ?? 'sftp'}'.toLowerCase();
       setState(() {
-        _status = data;
-        _targetNameController.text =
-            '${data['target_name'] ?? 'Hetzner Storage Box'}';
-        _scheduleController.text = '${data['schedule'] ?? 'Daily 03:00 UTC'}';
-        _providerType = _providers.any((p) => p.$1 == rawProv) ? rawProv : 'sftp';
-        _keepDaily = (retention['daily'] as num?)?.toInt() ?? 7;
-        _keepWeekly = (retention['weekly'] as num?)?.toInt() ?? 4;
-        _keepMonthly = (retention['monthly'] as num?)?.toInt() ?? 6;
+        // The same answer again must not undo what is being typed.
+        if (before != '$data') _show(data);
         _loading = false;
       });
     } catch (err) {

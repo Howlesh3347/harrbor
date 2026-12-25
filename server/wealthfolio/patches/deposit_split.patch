@@ -1,0 +1,25 @@
+diff --git a/apps/frontend/src/pages/allocation-targets/components/allocation-worksheet-setup.tsx b/apps/frontend/src/pages/allocation-targets/components/allocation-worksheet-setup.tsx
+index b65a1aa..9bfed6d 100644
+--- a/apps/frontend/src/pages/allocation-targets/components/allocation-worksheet-setup.tsx
++++ b/apps/frontend/src/pages/allocation-targets/components/allocation-worksheet-setup.tsx
+@@ -10,6 +10,7 @@ import {
+ import { useCallback, useState, type ReactNode } from "react";
+ import { useTranslation } from "react-i18next";
+ 
++import { DepositSplitRow } from "@/features/harrbor/deposit-split-row";
+ import { maskAccountNumber } from "@/lib/account-number";
+ import { AccountType } from "@/lib/constants";
+ import type { Account, AllocationTarget, DriftReport, WorksheetMode } from "@/lib/types";
+@@ -313,6 +314,12 @@ function AccountsLedger({
+         </div>
+       </div>
+ 
++      <DepositSplitRow
++        accounts={accounts.filter((account) => selected.has(account.id))}
++        currency={currency}
++        onUse={(accountId, amount) => onExternalCashChange(accountId, formatDecimalInput(amount))}
++      />
++
+       {/* The column headings. Past a handful of accounts, finding one takes the
+           Account heading's place: it filters the column it heads. */}
+       <div

@@ -18,6 +18,11 @@ services:
       - /opt/harrbor/harrbor-mcp/ctl:/mcp-ctl
     ports:
       - "127.0.0.1:8080:8080"
+    # The second network lets Harrbor manage the server apps in Runtipi. It is
+    # made by Runtipi, so Runtipi must have been started once.
+    networks:
+      - default
+      - runtipi
 
   # Converts Office documents to PDF for the Files viewer. Not exposed outside
   # the Docker network; LibreOffice starts on the first request.
@@ -27,3 +32,8 @@ services:
     restart: unless-stopped
     command: ["gotenberg", "--api-timeout=180s"]
     mem_limit: 1g
+
+networks:
+  runtipi:
+    name: runtipi_tipi_main_network
+    external: true

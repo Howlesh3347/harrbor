@@ -2,9 +2,12 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -28,6 +31,24 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Harrbor's own window buttons, which stand in for the title bar.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+  bool maximised_ = false;
+
+  void ConnectWindowButtons();
+
+  // Server apps are drawn by Windows on top of Harrbor. This opens holes in
+  // them, where Harrbor's own controls show through and take the mouse.
+  void CutHoles(const flutter::EncodableValue* arguments);
+
+  // Windows notifications for messages from server apps.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> notices_;
+  std::string notice_app_;
+
+  void ConnectNotices();
+  bool ShowNotice(const std::string& title, const std::string& message);
+  void RemoveNotice();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

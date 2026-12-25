@@ -1,0 +1,44 @@
+name: Wealthfolio features
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['server/wealthfolio/**', '.github/workflows/wealthfolio.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Wealthfolio version to try
+        default: ''
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Put the features into Wealthfolio
+        env:
+          ASKED: ${{ inputs.version }}
+        run: |
+          current=$(python3 -c "import json; print(json.load(open('server/app-store/apps/wealthfolio/config.json'))['version'].split('-')[0])")
+          server/wealthfolio/prepare.sh "${ASKED:-$current}" "$RUNNER_TEMP/wf"
+          test ! -s "$RUNNER_TEMP/wf/crates/core/src/harrbor/missing.txt"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check and test the pages
+        working-directory: ${{ runner.temp }}/wf
+        run: |
+          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+          pnpm install --frozen-lockfile
+          pnpm type-check
+          pnpm --filter frontend exec vitest run harrbor src/pages/asset src/pages/allocation-targets src/pages/settings/settings-layout src/i18n
+
+      - name: Test the rules, and check the server compiles
+        working-directory: ${{ runner.temp }}/wf
+        run: |
+          cargo test --locked -p wealthfolio-core harrbor
+          cargo check --locked -p wealthfolio-server

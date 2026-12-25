@@ -8,4 +8,6 @@
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@color/harrbor_canvas</item>
     </style>
+    <!-- For the moment it takes to copy what was shared. -->
+    <style name="ShareTheme" parent="@android:style/Theme.Translucent.NoTitleBar" />
 </resources>

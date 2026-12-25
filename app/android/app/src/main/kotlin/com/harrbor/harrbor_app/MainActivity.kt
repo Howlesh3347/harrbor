@@ -3,6 +3,7 @@ package com.harrbor.harrbor_app
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -46,6 +47,48 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private var notices: MethodChannel? = null
+    private var share: MethodChannel? = null
+
+    /** Something was shared while Harrbor was open. */
+    fun sharedArrived() {
+        share?.invokeMethod("shared", null)
+    }
+
+    override fun onDestroy() {
+        if (live === this) live = null
+        super.onDestroy()
+    }
+
+    /** App whose message was tapped, until Harrbor asks for it. */
+    private var openedApp: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeApp(intent)?.let { notices?.invokeMethod("opened", it) }
+    }
+
+    private fun takeApp(intent: Intent?): String? {
+        val app = intent?.getStringExtra(NoticeJob.EXTRA_APP)
+        // Once only: Android hands the same intent back after a rotation.
+        intent?.removeExtra(NoticeJob.EXTRA_APP)
+        return app
+    }
+
+    private fun watchNotices() {
+        NoticeJob.schedule(applicationContext)
+        val permission = "android.permission.POST_NOTIFICATIONS"
+        val asked = getSharedPreferences("notices", MODE_PRIVATE)
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+            !asked.getBoolean("asked", false)
+        ) {
+            asked.edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(permission), 1)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         pendingLogo?.let { applyLauncherIcon(it) }
@@ -81,9 +124,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private companion object {
-        const val DEFAULT_LOGO = "night"
-        val LOGOS = listOf(
+    companion object {
+        /** The one Harrbor that is open. */
+        var live: MainActivity? = null
+            private set
+
+        private const val DEFAULT_LOGO = "night"
+        private val LOGOS = listOf(
             "umbrella",
             "anchor",
             "night",
@@ -98,6 +145,37 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        openedApp = takeApp(intent)
+        live = this
+        share = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.harrbor.harrbor_app/share",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "take") result.success(SharedFiles.take())
+                else result.notImplemented()
+            }
+        }
+        notices = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.harrbor.harrbor_app/notices",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "watch" -> {
+                        watchNotices()
+                        result.success(null)
+                    }
+
+                    "takeOpened" -> {
+                        result.success(openedApp)
+                        openedApp = null
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.harrbor.harrbor_app/updater",
@@ -109,6 +187,17 @@ class MainActivity : FlutterActivity() {
                         dir.mkdirs()
                     }
                     result.success(dir.absolutePath)
+                }
+
+                "keepBackAwayFrom" -> {
+                    // Swiping in from the edge means Back, except on the tab.
+                    val at = call.argument<List<Int>>("place")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.decorView.systemGestureExclusionRects =
+                            if (at == null) emptyList()
+                            else listOf(Rect(at[0], at[1], at[2], at[3]))
+                    }
+                    result.success(null)
                 }
 
                 "setLauncherIcon" -> {
@@ -175,6 +264,23 @@ class MainActivity : FlutterActivity() {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(launchIntent)
                         result.success("launched")
+                    }
+                }
+
+                "openWeb" -> {
+                    val uri = Uri.parse(call.argument<String>("url") ?: "")
+                    if (uri.scheme != "https") {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW, uri)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                        result.success(true)
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        result.success(false)
                     }
                 }
 

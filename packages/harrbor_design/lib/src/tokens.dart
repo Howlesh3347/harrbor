@@ -419,6 +419,8 @@ class HarrborTheme {
       dividerColor: tokens.borderSubtle,
       textTheme: baseText,
       switchTheme: SwitchThemeData(
+        // Its right edge lines up with the other controls.
+        padding: EdgeInsets.zero,
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return tokens.accent;

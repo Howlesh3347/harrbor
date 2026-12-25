@@ -27,7 +27,12 @@ Everything on screen belongs to a category, and each category has exactly **one 
 
 | Category | Base | How it may vary |
 |---|---|---|
-| Window (Settings, Live Usage, Files, Backups, Remote access) | `HarrborWindow` | `HarrborWindowSize`, `footer`, `overWindow` |
+| Window (Settings, Live Usage, Files, Backups, Remote access) | `HarrborWindow` | `HarrborWindowSize`, `footer`, `overWindow`; apps can be `full` |
+| Web app in a window | `WebAppView` + `WebPage` (`app/lib/features/web`) | name, logo; `HarrborWindowSize.large`. The page is drawn by the system, never copied into a texture; on Windows Harrbor shows on top of it only through `PageHoles` |
+| What an app asks for when it opens | `AppSignInGroup`, `packages/harrbor_core/lib/src/app_sign_in.dart`; server: `sign_in.py` (page and check), `oidc.py` (Immich) | mode per app; the page takes the app's logo and colours (`LOOKS`) |
+| Controls of a full-screen app | `HarrborEdgePanel` | side and height of its tab; Home, open apps, Reload, Window and nothing more |
+| What other apps share with Harrbor | `ShareScreen`, `ShareInbox`, `ShareActivity.kt`; server: `share.py` | where it can go |
+| App icon | `HarrborAppIcon`, logos through `HarrborLogo` | symbol, colour, logo; the rim and the highlight are always the same |
 | Window title | `HarrborWindowHeader` | subtitle, trailing controls; shows a back arrow inside `HarrborSubpage` |
 | Page inside a window | `HarrborSubpage` + `HarrborPage` | its content |
 | Row | `HarrborSettingsRow` | icon, value, control, `opensPage` |
@@ -52,7 +57,11 @@ Before building something new:
 Fixed behaviour of the bases:
 
 - Windows rise from the bottom edge. **Nothing dims the screen** behind a window, dialog or dial.
+- On Windows there is no title bar. `WindowFrame` shows the window buttons only while the mouse is at the top edge; keep the top 8 pixels free of controls.
 - Settings pages open **inside** the Settings window, one level at a time. The back arrow, the phone's back button and Esc all go through `HarrborBackHandler`, so they always agree.
+- **Nothing opens empty twice.** A page that shows answers of the server starts with `connection.lastKnown` and changes in place. Logos stay on the device (`ServerLogo`) and are prepared before the dial opens.
+- A dropdown in a row is plain text at the right edge on a phone (`HarrborInRow`), so rows line up whatever their names. A choice of one shows a lock.
+- While the opening animation plays, the home screen is one still picture (`SnapshotWidget` in `main.dart`); put nothing else under it that redraws.
 - Anything on the home screen can be right-clicked or held to change it. A new adjustable number is one entry in `LookSliders`, not a new slider on one screen.
 - No live blur over content that scrolls: `HarrborWallpaperBackdrop` blurs the picture once.
 - A log ignores the scroll wheel until it is clicked, then shows an accent border and scrolls. Clicking elsewhere lets go.
@@ -80,6 +89,12 @@ Use a maintained package instead of hand-writing hard problems (video/audio play
 4. Is pinned with a caret version in the package's `pubspec.yaml` and listed in `docs/technical/DEPENDENCIES.md` with why it is used.
 
 Keep Layer 0 (`harrbor_core`, `harrbor_design`) free of heavy media dependencies; put them in the module that needs them.
+
+Harrbor opens only for someone who is signed in: while `HarrborRuntime.needsSignIn` is true the shell builds nothing but `SignInScreen`. A saved sign-in opens Harrbor without the server.
+
+Small files kept on a device are written with `SafeFile`, never in place, so closing Harrbor half-way cannot empty them.
+
+The Windows window takes its final size before Flutter starts and must not change size in `Show()`: a resize during the first frame leaves a stretched or empty picture (`tests/windows_start_picture.ps1`).
 
 ### Golden Screenshot Tests
 

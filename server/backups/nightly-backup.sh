@@ -129,12 +129,12 @@ payload = {
     "last_error": last_error,
     "last_duration_seconds": duration,
     "included_items": [
-        "harrbor.db (SQLite)",
-        "harrbor-mcp.db & .env",
-        "nextcloud.sql (MariaDB)",
-        "rclone.conf (Drive crypt keys)",
-        "docker-compose & systemd configs",
-        "service .env configs",
+        "Google Drive: personal Harrbor files, with Immich photos & database copies",
+        "Google Drive: team files",
+        "Strata uploads, templates & downloads",
+        "Nextcloud database, settings & apps",
+        "Harrbor API & MCP code, data & databases",
+        "Drive encryption keys, service & schedule configs",
     ],
     "snapshots": trimmed,
 }
@@ -192,7 +192,26 @@ if [[ "$STATUS_ONLY" -eq 1 ]]; then
   fi
 fi
 
-STAGE_DIR="$(mktemp -d /tmp/harrbor-backup.XXXXXX)"
+# Only one real backup at a time (cron and the manual trigger both land here).
+exec 9>/tmp/harrbor-backup-run.lock
+if ! flock -n 9; then
+  echo "[$RUN_AT] Another backup is already running; skipped."
+  exit 0
+fi
+
+# Never record an empty Drive as a good backup: every mount must be up.
+for m in /mnt/backup-ro/personal /mnt/work/data; do
+  if ! mountpoint -q "$m" || ! timeout 60 sudo ls "$m" >/dev/null; then
+    write_status "1" "error" "Google Drive link $m is down; backup not run." "" "$REPO_MASKED" "0"
+    echo "[$RUN_AT] ERROR: $m is not mounted."
+    exit 1
+  fi
+done
+
+# A fixed path lets restic compare each night with the last one.
+STAGE_DIR="/var/tmp/harrbor-backup-stage"
+rm -rf "$STAGE_DIR"
+install -d -m 700 "$STAGE_DIR"
 cleanup() {
   rm -rf "$STAGE_DIR"
 }
@@ -233,28 +252,87 @@ fi
 # 2. Consistent MariaDB dump for Team Nextcloud
 if sudo docker ps --format '{{.Names}}' | grep -q '^harrbor-nextcloud-db$'; then
   sudo docker exec harrbor-nextcloud-db sh -c \
-    'mariadb-dump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' \
+    'mariadb-dump --single-transaction --quick -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' \
     > "$STAGE_DIR/nextcloud.sql"
 fi
 
-# 3. Encrypted snapshot to configured restic repository (data + keys + configs)
+# 2b. Consistent dump of Runtipi's database (which apps are installed, and how)
+if sudo docker ps --format '{{.Names}}' | grep -q '^runtipi-db$'; then
+  sudo docker exec runtipi-db pg_dump -U tipi tipi > "$STAGE_DIR/runtipi.sql"
+fi
+
+# 2c. Atomic copies of the server apps' own SQLite databases (Wealthfolio)
+sudo python3 - <<'PY' "$STAGE_DIR" /opt/harrbor/runtipi/app-data
+import pathlib, sqlite3, sys
+stage, root = map(pathlib.Path, sys.argv[1:3])
+for path in sorted(root.glob("harrbor/wealthfolio/data/profiles/*/app.db")):
+    target = stage / f"wealthfolio-{path.parent.name}.db"
+    src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    dst = sqlite3.connect(target)
+    src.backup(dst)
+    dst.close()
+    src.close()
+PY
+
+crontab -l > "$STAGE_DIR/crontab-ubuntu.txt" 2>/dev/null || true
+
+# 3. Encrypted snapshot: databases, Google Drive, Nextcloud, server code + configs.
+#    (The Harrbor Windows/Android apps live on GitHub and are not included.)
 BACKUP_PATHS=("$STAGE_DIR")
-for cfg in \
-  /opt/harrbor/harrbor-api/.env \
-  /opt/harrbor/harrbor-api/docker-compose.yml \
-  /opt/harrbor/harrbor-mcp/.env \
+for item in \
+  /mnt/backup-ro/personal \
+  /mnt/work/data \
   /opt/harrbor/nextcloud-work/.env \
   /opt/harrbor/nextcloud-work/docker-compose.yml \
-  /opt/harrbor/cloudflared/docker-compose.yml \
-  /opt/harrbor/backups/rclone-gdrive.service \
-  /home/ubuntu/.config/rclone/rclone.conf; do
-  if [[ -f "$cfg" ]]; then
-    BACKUP_PATHS+=("$cfg")
+  /opt/harrbor/nextcloud-work/zz-nc-stability.ini \
+  /opt/harrbor/nextcloud-work/onlyoffice \
+  /opt/harrbor/nextcloud-work/html/config \
+  /opt/harrbor/nextcloud-work/html/custom_apps \
+  /opt/harrbor/nextcloud-work/html/data \
+  /opt/harrbor/harrbor-api \
+  /opt/harrbor/harrbor-mcp \
+  /opt/harrbor/cloudflared \
+  /opt/harrbor/direct \
+  /opt/harrbor/backups \
+  /home/ubuntu/.config/rclone/rclone.conf \
+  /etc/fuse.conf \
+  /etc/systemd/system/rclone-gdrive.service \
+  /etc/systemd/system/rclone-work-data.service \
+  /etc/systemd/system/rclone-backup-personal.service \
+  /etc/systemd/system/rclone-immich.service \
+  /opt/harrbor/bin \
+  /opt/harrbor/runtipi \
+  /opt/harrbor/immich/upload \
+  /etc/systemd/system/harrbor-mcp.service \
+  /etc/systemd/system/harrbor-mcp-ctl.service \
+  /etc/cron.d/nextcloud-work-watchdog \
+  /etc/cron.d/nextcloud-work-users-to-drive \
+  /usr/local/bin/nextcloud-work-watchdog.sh \
+  /usr/local/bin/nextcloud-work-users-to-drive.sh; do
+  if sudo test -e "$item"; then
+    BACKUP_PATHS+=("$item")
   fi
 done
 
-restic "${SFTP_OPT[@]}" backup "${BACKUP_PATHS[@]}"
-restic "${SFTP_OPT[@]}" forget \
+# Root is needed to read Nextcloud's files. Drive has no stable inode/ctime.
+RESTIC=(sudo --preserve-env=RESTIC_REPOSITORY,RESTIC_PASSWORD restic "${SFTP_OPT[@]}")
+NOTE=""
+RC=0
+"${RESTIC[@]}" backup --tag full --group-by host,tags --ignore-inode --ignore-ctime \
+  --exclude='/opt/harrbor/nextcloud-work/html/data/appdata_*/preview' \
+  --exclude='/opt/harrbor/nextcloud-work/html/data/nextcloud.log*' \
+  --exclude='/opt/harrbor/harrbor-mcp/.venv' \
+  --exclude='/opt/harrbor/runtipi/repos' --exclude='/opt/harrbor/runtipi/logs' \
+  --exclude='/opt/harrbor/runtipi/data/postgres' \
+  --exclude='/opt/harrbor/runtipi/app-data/migrated/immich/data/db' \
+  --exclude='__pycache__' --exclude='.pytest_cache' \
+  "${BACKUP_PATHS[@]}" || RC=$?
+if [[ "$RC" -eq 3 ]]; then
+  NOTE="Backup saved, but some files could not be read. Check /var/log/harrbor-backup.log."
+elif [[ "$RC" -ne 0 ]]; then
+  (exit "$RC")
+fi
+"${RESTIC[@]}" forget --tag full --group-by host,tags \
   --keep-daily "$KEEP_DAILY" \
   --keep-weekly "$KEEP_WEEKLY" \
   --keep-monthly "$KEEP_MONTHLY" \
@@ -262,6 +340,6 @@ restic "${SFTP_OPT[@]}" forget \
 
 SNAP_JSON="$(restic "${SFTP_OPT[@]}" snapshots --json)"
 DURATION=$(( $(date +%s) - START_EPOCH ))
-write_status "1" "ok" "" "$SNAP_JSON" "$REPO_MASKED" "$DURATION"
+write_status "1" "ok" "$NOTE" "$SNAP_JSON" "$REPO_MASKED" "$DURATION"
 
 echo "[$(date -u +%FT%TZ)] Backup completed successfully (${DURATION}s)."

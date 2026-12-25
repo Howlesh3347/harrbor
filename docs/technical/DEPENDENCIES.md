@@ -8,12 +8,14 @@ Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are 
 | `cupertino_icons` | `app` | Icon font required by the Flutter template |
 | `media_kit`, `media_kit_video`, `media_kit_libs_video` | `mod_files` | Video and audio playback with streaming and seeking (libmpv) |
 | `pdfrx` | `mod_files` | PDF viewing, and read-only previews of Office files converted to PDF |
-| `flutter_markdown_plus` | `mod_files` | Rendering Markdown files |
+| `flutter_markdown_plus` | `mod_files`, `app` | Rendering Markdown files and app descriptions |
 | `file_picker` | `mod_files` | Choosing files to upload |
 | `desktop_drop` | `mod_files` | Drag-and-drop upload on Windows |
 | `open_filex` | `mod_files` | Opening a file in another app on Android |
 | `crypto` | `mod_files`, `app` | Stable cache keys for recently opened files; checking update downloads |
 | `archive` | `app` | Unpacking updates inside the app, without starting a console tool |
+| `webview_flutter`, `webview_flutter_android` | `app` | Server apps in a Harrbor window on Android |
+| `webview_win_floating` | `app` | The same on Windows. Windows draws the page itself with WebView2; `webview_flutter_windows` filmed it into a texture, which stuttered |
 | `ffi` | `harrbor_core` | Calling the Windows shell to open files and programs without a console window |
 
 ## Server (harrbor-api)

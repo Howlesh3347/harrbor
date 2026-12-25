@@ -52,6 +52,29 @@ void main() {
     });
   }
 
+  testWidgets('a full window is all content', (tester) async {
+    late double corner;
+    await _pump(
+      tester,
+      HarrborWindow(
+        full: true,
+        onToggleFull: () {},
+        onClose: () {},
+        child: Builder(builder: (context) {
+          corner = HarrborWindow.cornerSpace(context);
+          expect(HarrborWindow.isFull(context), isTrue);
+          return const SizedBox.expand(key: ValueKey('content'));
+        }),
+      ),
+    );
+    expect(
+      tester.getRect(find.byKey(const ValueKey('content'))),
+      const Rect.fromLTWH(0, 0, 1440, 900),
+    );
+    expect(corner, 0);
+    expect(find.byType(Tooltip), findsNothing, reason: 'no buttons');
+  });
+
   testWidgets('log panel leaves the wheel to the page until it is clicked',
       (tester) async {
     final page = ScrollController();

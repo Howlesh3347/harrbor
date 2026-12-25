@@ -44,6 +44,12 @@ class HarrborApiV3Tests(unittest.TestCase):
             self.assertTrue(health["ok"])
             self.assertEqual(health["version"], "0.9.0")
             self.assertTrue(health["db_ok"])
+
+            # Browsers only accept a replacement script that is JavaScript.
+            worker = api.retired_worker()
+            self.assertTrue(worker.media_type == "text/javascript")
+            self.assertIn(b"registration.unregister()", worker.body)
+            self.assertEqual(worker.headers["cache-control"], "no-store")
             self.assertFalse(health["kvm_required"])
             self.assertFalse(health["immich_required"])
 
@@ -234,7 +240,7 @@ class HarrborApiV3Tests(unittest.TestCase):
             sessions = api.auth_list_sessions()["sessions"]
             self.assertGreaterEqual(len(sessions), 2)
             api.auth_revoke_session(sessions[0]["id"])
-            api.auth_disable_2fa({"password": "correct-horse-battery"})
+            api.auth_disable_2fa({"password": "correct-horse-battery", "code": valid_code})
             self.assertFalse(api.auth_status()["totp_enabled"])
 
             # Provider-neutral backup status, policy validation, and manual trigger

@@ -51,11 +51,14 @@ Future<void> showHarrborMenu(
                 color: item.destructive ? t.statusError : t.textSecondary,
               ),
               const SizedBox(width: 12),
-              Text(
-                item.label,
-                style: TextStyle(
-                  color: item.destructive ? t.statusError : t.textPrimary,
-                  fontSize: 13.5,
+              // Large text sizes must not push the label out of the menu.
+              Flexible(
+                child: Text(
+                  item.label,
+                  style: TextStyle(
+                    color: item.destructive ? t.statusError : t.textPrimary,
+                    fontSize: 13.5,
+                  ),
                 ),
               ),
             ],

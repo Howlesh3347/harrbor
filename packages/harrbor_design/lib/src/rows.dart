@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'controls.dart';
 import 'tokens.dart';
 import 'umbrel_primitives.dart';
 
@@ -96,23 +97,23 @@ class HarrborSettingsRow extends StatelessWidget {
                 ? text
                 : HarrborTextAndControl(text: text, control: trailing!),
           ),
-          if (opensPage) ...[
-            if (value != null)
-              Flexible(
-                flex: 0,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 130),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Text(
-                      value!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: t.textLabel, fontSize: 13),
-                    ),
+          if (value != null)
+            Flexible(
+              flex: 0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 170),
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Text(
+                    value!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.textLabel, fontSize: 13),
                   ),
                 ),
               ),
+            ),
+          if (opensPage) ...[
             const SizedBox(width: 6),
             Icon(Icons.chevron_right_rounded, size: 20, color: t.textLabel),
           ],
@@ -126,6 +127,19 @@ class HarrborSettingsRow extends StatelessWidget {
   }
 }
 
+/// Tells a control that it sits in a row. On a phone a dropdown then shows its
+/// value as plain text at the right edge, so every row of a list lines up.
+class HarrborInRow extends InheritedWidget {
+  const HarrborInRow({super.key, required super.child});
+
+  static bool onPhone(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<HarrborInRow>() != null &&
+      MediaQuery.sizeOf(context).width < 600;
+
+  @override
+  bool updateShouldNotify(HarrborInRow old) => false;
+}
+
 /// Lays [control] beside [text], or below it when the text would get less than
 /// about 170 px.
 class HarrborTextAndControl extends MultiChildRenderObjectWidget {
@@ -133,10 +147,22 @@ class HarrborTextAndControl extends MultiChildRenderObjectWidget {
     super.key,
     required Widget text,
     required Widget control,
-  }) : super(children: [text, control]);
+  })  : _isDropdown = control is HarrborSelect,
+        super(children: [text, HarrborInRow(child: control)]);
+
+  /// A dropdown on a phone may shorten its value to stay beside the text.
+  final bool _isDropdown;
+
+  bool _shrinks(BuildContext context) =>
+      _isDropdown && MediaQuery.sizeOf(context).width < 600;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderTextAndControl();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTextAndControl(_shrinks(context));
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderTextAndControl).shrinks = _shrinks(context);
 }
 
 class _TextAndControlData extends ContainerBoxParentData<RenderBox> {}
@@ -145,8 +171,18 @@ class _RenderTextAndControl extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _TextAndControlData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _TextAndControlData> {
+  _RenderTextAndControl(this._shrinksNow);
+
+  bool _shrinksNow;
+  set shrinks(bool value) {
+    if (value == _shrinksNow) return;
+    _shrinksNow = value;
+    markNeedsLayout();
+  }
+
   static const double _gap = 14;
   static const double _below = 10;
+  static const double _leastControl = 90;
   static const double _comfortable = 170;
 
   RenderBox get _text => firstChild!;
@@ -164,9 +200,18 @@ class _RenderTextAndControl extends RenderBox
     double width,
     Size Function(RenderBox child, BoxConstraints constraints) measure,
   ) {
-    final control = measure(_control, BoxConstraints(maxWidth: width));
-    final wanted =
-        math.min(_comfortable, _text.getMaxIntrinsicWidth(double.infinity));
+    // Text beside a dropdown may wrap sooner, so the value stays readable.
+    final wanted = math.min(
+      _shrinksNow ? 125.0 : _comfortable,
+      _text.getMaxIntrinsicWidth(double.infinity),
+    );
+    final left = width - wanted - _gap;
+    final control = measure(
+      _control,
+      BoxConstraints(
+        maxWidth: _shrinksNow && left >= _leastControl ? left : width,
+      ),
+    );
     final beside = width - control.width - _gap;
     if (beside >= wanted) {
       final text = measure(_text, BoxConstraints.tightFor(width: beside));

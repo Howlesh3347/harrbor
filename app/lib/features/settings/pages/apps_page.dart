@@ -7,6 +7,7 @@ import '../../../bootstrap.dart';
 import '../../../services/app_launcher.dart';
 import '../../hub/app_icons.dart';
 import '../settings_page.dart';
+import 'app_sign_in_group.dart';
 
 /// Built-in modules and the apps you added.
 class AppsPage extends StatefulWidget {
@@ -202,13 +203,40 @@ class _AppsPageState extends State<AppsPage> {
     final runtime = widget.runtime;
     final device = runtime.defaultDeviceKind;
     return ListenableBuilder(
-      listenable: Listenable.merge([runtime.registry, runtime.installedApps]),
+      listenable: Listenable.merge(
+          [runtime.registry, runtime.installedApps, runtime.settings]),
       builder: (context, _) {
         final apps = runtime.installedApps.apps;
         return SettingsPageBody(
           title: SettingsPage.apps.title,
           beside: widget.beside,
           children: [
+            SettingsGroup(
+              children: [
+                HarrborSettingsRow(
+                  title: 'Open apps in',
+                  subtitle: 'The button in the corner of an app does the same.',
+                  trailing: HarrborSegmented<bool>(
+                    key: const ValueKey('apps_full'),
+                    options: const [
+                      HarrborOption(value: false, label: 'Window'),
+                      HarrborOption(value: true, label: 'Full screen'),
+                    ],
+                    value: runtime.settings.resolve<bool>(
+                      HarrborSettingKeys.appsFull,
+                      device: device,
+                      fallback: false,
+                    ),
+                    onChanged: (v) => runtime.settings.setDeviceOverride(
+                      HarrborSettingKeys.appsFull,
+                      device,
+                      v,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            AppSignInGroup(runtime: runtime),
             SettingsGroup(
               title: 'Your apps',
               children: [

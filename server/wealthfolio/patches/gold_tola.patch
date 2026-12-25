@@ -1,0 +1,291 @@
+diff --git a/apps/frontend/src/i18n/locales/ar/asset.json b/apps/frontend/src/i18n/locales/ar/asset.json
+index 1f80550..0461c56 100644
+--- a/apps/frontend/src/i18n/locales/ar/asset.json
++++ b/apps/frontend/src/i18n/locales/ar/asset.json
+@@ -95,6 +95,7 @@
+     "weightUnit": {
+       "g": "غرام",
+       "kg": "كيلوغرام",
++      "tola": "تولة",
+       "oz": "أونصة تروي"
+     }
+   },
+diff --git a/apps/frontend/src/i18n/locales/de/asset.json b/apps/frontend/src/i18n/locales/de/asset.json
+index 811592c..5688dd7 100644
+--- a/apps/frontend/src/i18n/locales/de/asset.json
++++ b/apps/frontend/src/i18n/locales/de/asset.json
+@@ -551,7 +551,8 @@
+     "weightUnit": {
+       "oz": "Feinunze",
+       "g": "Gramm",
+-      "kg": "Kilogramm"
++      "kg": "Kilogramm",
++      "tola": "Tola"
+     },
+     "end_date": "Enddatum"
+   },
+diff --git a/apps/frontend/src/i18n/locales/en/asset.json b/apps/frontend/src/i18n/locales/en/asset.json
+index e49314c..9962253 100644
+--- a/apps/frontend/src/i18n/locales/en/asset.json
++++ b/apps/frontend/src/i18n/locales/en/asset.json
+@@ -552,7 +552,8 @@
+     "weightUnit": {
+       "oz": "Troy Ounce",
+       "g": "Gram",
+-      "kg": "Kilogram"
++      "kg": "Kilogram",
++      "tola": "Tola"
+     }
+   },
+   "quickAdd": {
+diff --git a/apps/frontend/src/i18n/locales/es/asset.json b/apps/frontend/src/i18n/locales/es/asset.json
+index 9bd7ccf..f1b1ef9 100644
+--- a/apps/frontend/src/i18n/locales/es/asset.json
++++ b/apps/frontend/src/i18n/locales/es/asset.json
+@@ -555,7 +555,8 @@
+     "weightUnit": {
+       "oz": "Onza troy",
+       "g": "Gramo",
+-      "kg": "Kilogramo"
++      "kg": "Kilogramo",
++      "tola": "Tola"
+     },
+     "end_date": "Fecha de vencimiento"
+   },
+diff --git a/apps/frontend/src/i18n/locales/fr/asset.json b/apps/frontend/src/i18n/locales/fr/asset.json
+index 95d6ebe..3499a61 100644
+--- a/apps/frontend/src/i18n/locales/fr/asset.json
++++ b/apps/frontend/src/i18n/locales/fr/asset.json
+@@ -555,7 +555,8 @@
+     "weightUnit": {
+       "oz": "Once troy",
+       "g": "Gramme",
+-      "kg": "Kilogramme"
++      "kg": "Kilogramme",
++      "tola": "Tola"
+     },
+     "end_date": "Date de fin"
+   },
+diff --git a/apps/frontend/src/i18n/locales/it/asset.json b/apps/frontend/src/i18n/locales/it/asset.json
+index fef9acf..ebd1e67 100644
+--- a/apps/frontend/src/i18n/locales/it/asset.json
++++ b/apps/frontend/src/i18n/locales/it/asset.json
+@@ -555,7 +555,8 @@
+     "weightUnit": {
+       "oz": "Oncia troy",
+       "g": "Grammo",
+-      "kg": "Chilogrammo"
++      "kg": "Chilogrammo",
++      "tola": "Tola"
+     },
+     "end_date": "Data di scadenza"
+   },
+diff --git a/apps/frontend/src/i18n/locales/ja/asset.json b/apps/frontend/src/i18n/locales/ja/asset.json
+index 13ade38..2c5a933 100644
+--- a/apps/frontend/src/i18n/locales/ja/asset.json
++++ b/apps/frontend/src/i18n/locales/ja/asset.json
+@@ -551,7 +551,8 @@
+     "weightUnit": {
+       "oz": "トロイオンス",
+       "g": "グラム",
+-      "kg": "キログラム"
++      "kg": "キログラム",
++      "tola": "トラ"
+     },
+     "end_date": "終了日"
+   },
+diff --git a/apps/frontend/src/i18n/locales/ko/asset.json b/apps/frontend/src/i18n/locales/ko/asset.json
+index 3359ac6..1c065ff 100644
+--- a/apps/frontend/src/i18n/locales/ko/asset.json
++++ b/apps/frontend/src/i18n/locales/ko/asset.json
+@@ -551,7 +551,8 @@
+     "weightUnit": {
+       "oz": "트로이온스",
+       "g": "그램",
+-      "kg": "킬로그램"
++      "kg": "킬로그램",
++      "tola": "톨라"
+     },
+     "end_date": "종료일"
+   },
+diff --git a/apps/frontend/src/i18n/locales/pt/asset.json b/apps/frontend/src/i18n/locales/pt/asset.json
+index 8f1b8cd..e1e8ad3 100644
+--- a/apps/frontend/src/i18n/locales/pt/asset.json
++++ b/apps/frontend/src/i18n/locales/pt/asset.json
+@@ -555,7 +555,8 @@
+     "weightUnit": {
+       "oz": "Onça troy",
+       "g": "Grama",
+-      "kg": "Quilograma"
++      "kg": "Quilograma",
++      "tola": "Tola"
+     },
+     "end_date": "Data de vencimento"
+   },
+diff --git a/apps/frontend/src/i18n/locales/zh-Hant/asset.json b/apps/frontend/src/i18n/locales/zh-Hant/asset.json
+index 827dda1..782627b 100644
+--- a/apps/frontend/src/i18n/locales/zh-Hant/asset.json
++++ b/apps/frontend/src/i18n/locales/zh-Hant/asset.json
+@@ -551,7 +551,8 @@
+     "weightUnit": {
+       "oz": "金衡盎司",
+       "g": "公克",
+-      "kg": "公斤"
++      "kg": "公斤",
++      "tola": "托拉"
+     },
+     "end_date": "結束日期"
+   },
+diff --git a/apps/frontend/src/i18n/locales/zh/asset.json b/apps/frontend/src/i18n/locales/zh/asset.json
+index 923d07e..870ef47 100644
+--- a/apps/frontend/src/i18n/locales/zh/asset.json
++++ b/apps/frontend/src/i18n/locales/zh/asset.json
+@@ -551,7 +551,8 @@
+     "weightUnit": {
+       "oz": "金衡盎司",
+       "g": "克",
+-      "kg": "千克"
++      "kg": "千克",
++      "tola": "托拉"
+     },
+     "end_date": "结束日期"
+   },
+diff --git a/apps/frontend/src/lib/types.ts b/apps/frontend/src/lib/types.ts
+index 1e2dc78..cd1acca 100644
+--- a/apps/frontend/src/lib/types.ts
++++ b/apps/frontend/src/lib/types.ts
+@@ -2279,7 +2279,7 @@ export interface CollectibleMetadata {
+  */
+ export interface PreciousMetalMetadata {
+   metalType?: "gold" | "silver" | "platinum" | "palladium";
+-  unit?: "oz" | "g" | "kg";
++  unit?: "oz" | "g" | "kg" | "tola";
+   purchasePricePerUnit?: string;
+   purchaseDate?: string;
+ }
+diff --git a/apps/frontend/src/pages/asset/alternative-asset-content.tsx b/apps/frontend/src/pages/asset/alternative-asset-content.tsx
+index 7512653..8387b78 100644
+--- a/apps/frontend/src/pages/asset/alternative-asset-content.tsx
++++ b/apps/frontend/src/pages/asset/alternative-asset-content.tsx
+@@ -430,6 +430,7 @@ const WEIGHT_UNIT_LABEL_KEYS: Record<string, string> = {
+   oz: "asset:altContent.weightUnit.oz",
+   g: "asset:altContent.weightUnit.g",
+   kg: "asset:altContent.weightUnit.kg",
++  tola: "asset:altContent.weightUnit.tola",
+ };
+ 
+ interface AlternativeAssetDetailCardProps {
+diff --git a/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-modal.tsx b/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-modal.tsx
+index 7bd96ca..4cb22a4 100644
+--- a/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-modal.tsx
++++ b/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-modal.tsx
+@@ -1,3 +1,4 @@
++import { useWeightUnits } from "@/features/harrbor/weight-units";
+ import {
+   isLoanRefusal,
+   loanErrorField,
+@@ -261,6 +262,7 @@ export function AlternativeAssetQuickAddModal({
+     }));
+   }, []);
+ 
++  const weightUnits = useWeightUnits(WEIGHT_UNITS, formData.unit);
+   const updateFormData = useCallback(
+     (field: keyof FormData, value: string | boolean | Date | number | undefined) => {
+       // Convert numbers to strings for numeric fields
+@@ -641,7 +643,7 @@ export function AlternativeAssetQuickAddModal({
+                           aria-label={t("asset:quickAdd.unit")}
+                           value={formData.unit || "oz"}
+                           onValueChange={(v) => updateFormData("unit", v)}
+-                          options={WEIGHT_UNITS.map((unit) => ({
++                          options={weightUnits.map((unit) => ({
+                             value: unit.value,
+                             label: t(`asset:altContent.weightUnit.${unit.value}`),
+                           }))}
+diff --git a/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-schema.ts b/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-schema.ts
+index ec99bbd..8bbbac5 100644
+--- a/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-schema.ts
++++ b/apps/frontend/src/pages/asset/alternative-assets/components/alternative-asset-quick-add-schema.ts
+@@ -18,6 +18,7 @@ export const WEIGHT_UNITS = [
+   { value: "oz", label: "Troy Ounce (oz)" },
+   { value: "g", label: "Gram (g)" },
+   { value: "kg", label: "Kilogram (kg)" },
++  { value: "tola", label: "Tola" },
+ ] as const;
+ 
+ // Liability types. Credit cards are accounts, so new liabilities can't use that type.
+@@ -95,7 +96,7 @@ export const alternativeAssetQuickAddSchema = z
+ 
+     // Precious metal-specific fields
+     metalType: z.enum(["gold", "silver", "platinum", "palladium"]).optional(),
+-    weightUnit: z.enum(["oz", "g", "kg"]).optional(),
++    weightUnit: z.enum(["oz", "g", "kg", "tola"]).optional(),
+ 
+     // Liability-specific fields
+     liabilityType: z
+diff --git a/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet-schema.ts b/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet-schema.ts
+index ea7558c..63eb182 100644
+--- a/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet-schema.ts
++++ b/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet-schema.ts
+@@ -36,6 +36,7 @@ export const WEIGHT_UNITS = [
+   { value: "oz", label: "Troy Ounce (oz)" },
+   { value: "g", label: "Gram (g)" },
+   { value: "kg", label: "Kilogram (kg)" },
++  { value: "tola", label: "Tola" },
+ ] as const;
+ 
+ // Liability types (re-exported for convenience)
+@@ -120,7 +121,7 @@ export const preciousMetalDetailsSchema = baseSchema.extend({
+     .positive("asset:detailsSheet.validation.quantity_must_be_greater_than_0")
+     .optional()
+     .nullable(),
+-  unit: z.enum(["oz", "g", "kg"]).optional().nullable(),
++  unit: z.enum(["oz", "g", "kg", "tola"]).optional().nullable(),
+   description: z
+     .string()
+     .max(200, "asset:detailsSheet.validation.description_must_be_less_than_200_characters")
+diff --git a/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet.tsx b/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet.tsx
+index b138115..71e9eee 100644
+--- a/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet.tsx
++++ b/apps/frontend/src/pages/asset/alternative-assets/components/asset-details-sheet.tsx
+@@ -1,3 +1,4 @@
++import { useWeightUnits } from "@/features/harrbor/weight-units";
+ import {
+   LoanSheetContent,
+   LoanSheetHeader,
+@@ -660,6 +661,7 @@ function PreciousMetalFields({
+   form: ReturnType<typeof useForm<AssetDetailsFormValues>>;
+ }) {
+   const { t } = useTranslation();
++  const weightUnits = useWeightUnits(WEIGHT_UNITS, form.watch("unit"));
+   return (
+     <div className="space-y-4">
+       <FormField
+@@ -716,7 +718,7 @@ function PreciousMetalFields({
+                 <ResponsiveSelect
+                   value={field.value ?? ""}
+                   onValueChange={(val) => field.onChange(val || null)}
+-                  options={WEIGHT_UNITS.map((opt) => ({
++                  options={weightUnits.map((opt) => ({
+                     value: opt.value,
+                     label: t(`asset:altContent.weightUnit.${opt.value}`),
+                   }))}
+diff --git a/crates/core/src/quotes/custom_scraper_provider.rs b/crates/core/src/quotes/custom_scraper_provider.rs
+index e83c90e..315a3ba 100644
+--- a/crates/core/src/quotes/custom_scraper_provider.rs
++++ b/crates/core/src/quotes/custom_scraper_provider.rs
+@@ -263,6 +263,15 @@ impl CustomScraperProvider {
+         from: Option<&str>,
+         to: Option<&str>,
+     ) -> Result<Vec<MarketQuote>, MarketDataError> {
++        if source.provider_id == crate::harrbor::gold::PROVIDER_CODE {
++            let context = context.ok_or_else(|| MarketDataError::ProviderError {
++                provider: DATA_SOURCE_CUSTOM_SCRAPER.to_string(),
++                message: "No currency given".to_string(),
++            })?;
++            let currency = currency_hint.unwrap_or("USD");
++            return crate::harrbor::gold::quotes(source, context, symbol, currency, from, to).await;
++        }
++
+         // Default price fallback — if URL is empty, return static price
+         if source.url.is_empty() {
+             if let Some(price) = source.default_price {

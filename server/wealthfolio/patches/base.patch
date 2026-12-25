@@ -1,0 +1,89 @@
+diff --git a/apps/frontend/src/app-screen-routes.tsx b/apps/frontend/src/app-screen-routes.tsx
+index 9896b90..fe02094 100644
+--- a/apps/frontend/src/app-screen-routes.tsx
++++ b/apps/frontend/src/app-screen-routes.tsx
+@@ -38,6 +38,7 @@ import ContributionLimitPage from "./pages/settings/contribution-limits/contribu
+ import { ContributionLimitDetailPage } from "./pages/settings/contribution-limits/contribution-limit-detail-page";
+ import ExportSettingsPage from "./pages/settings/exports/exports-page";
+ import GeneralSettingsPage from "./pages/settings/general/general-page";
++import HarrborFeaturesPage from "./pages/settings/harrbor/harrbor-features-page";
+ import MarketDataImportPage from "./pages/settings/market-data/market-data-import-page";
+ import MarketDataSettingsPage from "./pages/settings/market-data/market-data-settings";
+ import TaxonomiesPage from "./pages/settings/taxonomies/taxonomies-page";
+@@ -158,6 +159,7 @@ export const AppScreenRoutes = memo(function AppScreenRoutes({ location }: AppSc
+         <Route path="ai-providers" element={<AiProvidersPage />} />
+         <Route path="agent-access" element={<AgentAccessPage />} />
+         <Route path="addons" element={<AddonSettingsPage />} />
++        <Route path="harrbor" element={<HarrborFeaturesPage />} />
+       </Route>
+       <Route path="*" element={<NotFoundPage />} />
+     </Routes>
+diff --git a/apps/frontend/src/pages/settings/settings-layout.tsx b/apps/frontend/src/pages/settings/settings-layout.tsx
+index fa9f638..2156fc9 100644
+--- a/apps/frontend/src/pages/settings/settings-layout.tsx
++++ b/apps/frontend/src/pages/settings/settings-layout.tsx
+@@ -129,6 +129,12 @@ export default function SettingsLayout() {
+             subtitle: t("settings:nav.subtitles.addons"),
+             icon: <Icons.Package className="size-5" />,
+           },
++          {
++            title: "Harrbor features",
++            href: "harrbor",
++            subtitle: "Gold, dip alerts, deposits and price updates",
++            icon: <Icons.Coins className="size-5" />,
++          },
+         ],
+       },
+       {
+diff --git a/apps/server/src/api.rs b/apps/server/src/api.rs
+index 47bae44..56bcbc1 100644
+--- a/apps/server/src/api.rs
++++ b/apps/server/src/api.rs
+@@ -52,6 +52,7 @@ pub(crate) mod device_sync_engine;
+ mod entity_images;
+ mod exchange_rates;
+ mod goals;
++pub(crate) mod harrbor;
+ mod health;
+ mod holdings;
+ mod institutions;
+@@ -223,7 +224,8 @@ fn app_router_with_profiles(
+         .merge(custom_providers::router())
+         .merge(spending::router())
+         .merge(allocation_targets::router())
+-        .merge(agent_access::router());
++        .merge(agent_access::router())
++        .merge(harrbor::router());
+ 
+     #[cfg(feature = "device-sync")]
+     {
+diff --git a/apps/server/src/scheduler.rs b/apps/server/src/scheduler.rs
+index 70fc7eb..75effae 100644
+--- a/apps/server/src/scheduler.rs
++++ b/apps/server/src/scheduler.rs
+@@ -180,6 +180,13 @@ pub fn start_background_workers(state: Arc<AppState>) {
+     // Start background broker sync scheduler (4-hour interval)
+     start_broker_sync_scheduler(state.clone());
+ 
++    let worker = crate::api::harrbor::spawn_worker(state.clone());
++    state
++        .workers
++        .lock()
++        .unwrap_or_else(|poisoned| poisoned.into_inner())
++        .push(worker);
++
+     // Periodic market data sync plus portfolio update (6h interval, 2min
+     // initial delay): the coordinator rebuilds whatever the sync made stale.
+     let worker = crate::api::shared::spawn_periodic_update(state.clone());
+diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
+index 7108a31..88586cb 100644
+--- a/crates/core/src/lib.rs
++++ b/crates/core/src/lib.rs
+@@ -17,6 +17,7 @@ pub mod events;
+ pub mod exports;
+ pub mod fx;
+ pub mod goals;
++pub mod harrbor;
+ pub mod health;
+ pub mod limits;
+ pub mod lots;

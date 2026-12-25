@@ -1,0 +1,27 @@
+# Harrbor's changes to Immich from Runtipi's own store. Runtipi puts them on top
+# of the store's version each time, so Immich keeps getting its normal updates.
+services:
+  immich:
+    environment:
+      IMMICH_MEDIA_LOCATION: /usr/src/app/upload
+      IMMICH_MACHINE_LEARNING_ENABLED: "false"
+    volumes:
+      # Originals and database copies: Google Drive, in the folder "Immich".
+      - /mnt/immich:/usr/src/app/upload
+      # New uploads land on this server, so nobody waits for Google Drive. Immich
+      # moves them to the folder above within seconds (its storage template).
+      - /opt/harrbor/immich/upload:/usr/src/app/upload/upload
+      # Files Immich can make again: this server, because they are read constantly.
+      - /opt/harrbor/immich/thumbs:/usr/src/app/upload/thumbs
+      - /opt/harrbor/immich/encoded-video:/usr/src/app/upload/encoded-video
+      - /opt/harrbor/immich/profile:/usr/src/app/upload/profile
+    mem_limit: 2g
+    cpus: 1.5
+  # Face grouping and smart search. Off, to keep the server free for other work.
+  immich-machine-learning:
+    profiles: ["off"]
+  immich-redis:
+    mem_limit: 256m
+  immich-db:
+    mem_limit: 1g
+    shm_size: 128mb

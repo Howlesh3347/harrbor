@@ -12,7 +12,7 @@ import 'src/file_viewer.dart';
 import 'src/models.dart';
 import 'src/trash_view.dart';
 
-export 'src/file_actions.dart' show FileActions, UploadQueue;
+export 'src/file_actions.dart' show FileActions, UploadQueue, pickFolder;
 export 'src/file_cache.dart' show FileCache;
 export 'src/file_viewer.dart' show openFileViewer;
 export 'src/models.dart';
@@ -983,7 +983,7 @@ class _FilesExplorerViewState extends State<_FilesExplorerView> {
             children: [
               Padding(
                 padding: EdgeInsets.only(
-                  right: isDesktop ? HarrborWindow.closeButtonSpace : 0,
+                  right: isDesktop ? HarrborWindow.cornerSpace(context) : 0,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -11,12 +11,12 @@ class AccountPage extends StatefulWidget {
   const AccountPage({
     super.key,
     required this.runtime,
-    required this.onOpenSignIn,
+    required this.onReconnect,
     this.beside = false,
   });
 
   final HarrborRuntime runtime;
-  final VoidCallback onOpenSignIn;
+  final VoidCallback onReconnect;
   final bool beside;
 
   @override
@@ -30,6 +30,10 @@ class _AccountPageState extends State<AccountPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.runtime.connection.lastKnown.get<Map<String, dynamic>>('auth_status')
+        case final status?) {
+      _show(status);
+    }
     _load();
   }
 
@@ -41,14 +45,16 @@ class _AccountPageState extends State<AccountPage> {
           baseUrl: widget.runtime.connection.config.normalizedBaseUrl,
         ),
       ).fetchAuthStatus();
-      if (!mounted) return;
-      setState(() {
-        _passwordSet = status['password_set'] == true;
-        _totpEnabled = status['totp_enabled'] == true;
-      });
+      widget.runtime.connection.lastKnown.keep('auth_status', status);
+      if (mounted) setState(() => _show(status));
     } catch (_) {
       // Shown as unknown until the server answers.
     }
+  }
+
+  void _show(Map<String, dynamic> status) {
+    _passwordSet = status['password_set'] == true;
+    _totpEnabled = status['totp_enabled'] == true;
   }
 
   Future<void> _signOut() async {
@@ -58,29 +64,14 @@ class _AccountPageState extends State<AccountPage> {
         await client.logout();
       } catch (_) {}
     }
-    await widget.runtime.sessionPersistence?.clear();
-    widget.runtime.connection.updateConfig(
-      HarrborServerConfig(
-        baseUrl: widget.runtime.connection.config.normalizedBaseUrl,
-      ),
-    );
-    widget.runtime.connection.disconnect();
-    if (!mounted) return;
-    setState(() {
-      _totpEnabled = null;
-      _passwordSet = null;
-    });
-    widget.runtime.notifications.show(
-      title: 'Signed out',
-      message: 'Local session removed from this device.',
-      icon: Icons.logout,
-    );
+    // Harrbor closes everything and asks to sign in.
+    await widget.runtime.forgetSession();
   }
 
   Future<void> _toggleTwoFactor(bool enable) async {
     final client = widget.runtime.connection.client;
     if (client == null) {
-      widget.onOpenSignIn();
+      widget.onReconnect();
       return;
     }
     if (enable) {
@@ -219,17 +210,29 @@ class _AccountPageState extends State<AccountPage> {
       return;
     }
 
-    // Disable 2FA (requires password confirmation).
     final pwCtrl = TextEditingController();
+    final offCode = TextEditingController();
     final confirmed = await showHarrborDialog<bool>(
       context: context,
       title: 'Turn off two-factor sign-in',
-      message: 'Enter your password to confirm.',
-      content: HarrborField(
-        controller: pwCtrl,
-        label: 'Password',
-        obscure: true,
-        autofocus: true,
+      message: 'Harrbor and the apps on your server will ask for the password only.',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HarrborField(
+            controller: pwCtrl,
+            label: 'Password',
+            obscure: true,
+            autofocus: true,
+          ),
+          const SizedBox(height: 12),
+          HarrborField(
+            key: const ValueKey('two_factor_off_code'),
+            controller: offCode,
+            label: 'Current 6-digit code',
+          ),
+        ],
       ),
       actions: const [
         HarrborDialogAction(label: 'Cancel', result: false),
@@ -242,7 +245,7 @@ class _AccountPageState extends State<AccountPage> {
     );
     if (confirmed == true) {
       try {
-        await client.disableTwoFactor(pwCtrl.text);
+        await client.disableTwoFactor(pwCtrl.text, offCode.text.trim());
         if (!mounted) return;
         setState(() => _totpEnabled = false);
         widget.runtime.notifications.show(
@@ -259,6 +262,7 @@ class _AccountPageState extends State<AccountPage> {
       }
     }
     pwCtrl.dispose();
+    offCode.dispose();
   }
 
   Future<void> _showSessionsDialog() async {
@@ -334,26 +338,26 @@ class _AccountPageState extends State<AccountPage> {
                 HarrborSettingsRow(
                   icon: Icons.lock_outline,
                   highlighted: online,
-                  title: online ? 'Signed in' : 'Not signed in',
+                  title: online ? 'Signed in' : 'Offline',
                   subtitle: online
                       ? (_passwordSet == false
                           ? 'Create a password to sign in on other devices.'
                           : 'Connected to your server.')
-                      : 'Sign in to sync files, wallpapers and settings.',
+                      : 'Files, wallpapers and settings sync again once connected.',
                   trailing: online
                       ? HarrborButton(label: 'Sign out', onPressed: _signOut)
                       : HarrborButton(
-                          key: const ValueKey('open_signin_screen'),
-                          label: 'Sign in',
+                          key: const ValueKey('connect_again'),
+                          label: 'Connect again',
                           variant: HarrborButtonVariant.primary,
-                          onPressed: widget.onOpenSignIn,
+                          onPressed: widget.onReconnect,
                         ),
                 ),
                 if (online)
                   HarrborSettingsRow(
                     icon: Icons.security_outlined,
                     title: 'Two-factor authentication',
-                    subtitle: 'Ask for a 6-digit code when signing in on a new device.',
+                    subtitle: 'Ask for a 6-digit code on a new device, and in a browser for your server apps.',
                     trailing: Switch(
                       value: _totpEnabled == true,
                       onChanged: _totpEnabled == null ? null : _toggleTwoFactor,

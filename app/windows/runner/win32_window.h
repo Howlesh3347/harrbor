@@ -95,6 +95,12 @@ class Win32Window {
   // window handle for top level window.
   HWND window_handle_ = nullptr;
 
+  // Where the window opens, from the last time it was used.
+  WINDOWPLACEMENT placement_{};
+
+  // True once the window is on screen, so opening it is not remembered.
+  bool remember_placement_ = false;
+
   // window handle for hosted content.
   HWND child_content_ = nullptr;
 };

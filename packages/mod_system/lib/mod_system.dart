@@ -64,12 +64,15 @@ class _SystemDashboardView extends StatefulWidget {
 }
 
 class _SystemDashboardViewState extends State<_SystemDashboardView> {
-  SystemTelemetrySnapshot? _liveStats;
-  List<UmbrelReleaseEntry>? _liveReleases;
-  List<HarrborConsoleLogEntry>? _liveLogs;
-  Map<String, dynamic>? _liveBackup;
-  Map<String, dynamic>? _liveMcp;
-  final List<double> _cpuHistory = [];
+  /// Starts with what it showed last, so it never opens empty.
+  late final LastKnown _known = widget.connection.lastKnown;
+  late SystemTelemetrySnapshot? _liveStats = _known.get('system_stats');
+  late List<UmbrelReleaseEntry>? _liveReleases = _known.get('system_releases');
+  late List<HarrborConsoleLogEntry>? _liveLogs = _known.get('system_logs');
+  late Map<String, dynamic>? _liveBackup = _known.get('system_backup');
+  late Map<String, dynamic>? _liveMcp = _known.get('system_mcp');
+  late final List<double> _cpuHistory =
+      _known.get('system_cpu') ?? _known.keep('system_cpu', <double>[]);
   bool _loading = false;
   bool _triggeringBackup = false;
   bool _togglingMcp = false;
@@ -128,6 +131,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
       kvmRequired: tJson['kvm_required'] == true,
       dataModeLabel: 'Live',
     );
+    _known.keep('system_stats', liveStats);
     if (!mounted) return;
     setState(() {
       _liveStats = liveStats;
@@ -139,7 +143,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
   Future<void> _refreshIfConnected() async {
     final client = widget.connection.client;
     if (client == null) return;
-    if (mounted) setState(() => _loading = true);
+    if (mounted) setState(() => _loading = _liveLogs == null);
     try {
       final results = await Future.wait([
         client.fetchUmbrelReleases(),
@@ -181,6 +185,11 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
         );
       }).toList(growable: false);
 
+      _known
+        ..keep('system_releases', liveReleases)
+        ..keep('system_logs', liveLogs);
+      if (bJson.isNotEmpty) _known.keep('system_backup', bJson);
+      if (mJson.isNotEmpty) _known.keep('system_mcp', mJson);
       if (!mounted) return;
       setState(() {
         _liveReleases = liveReleases;
@@ -233,7 +242,7 @@ class _SystemDashboardViewState extends State<_SystemDashboardView> {
       final updated =
           start ? await client.startMcpServer() : await client.stopMcpServer();
       if (!mounted) return;
-      setState(() => _liveMcp = updated);
+      setState(() => _liveMcp = _known.keep('system_mcp', updated));
       showHarrborToast(
         context,
         title: start ? 'Remote access is on' : 'Remote access is off',

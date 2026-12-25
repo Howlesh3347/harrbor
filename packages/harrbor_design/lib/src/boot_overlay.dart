@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'umbrel_primitives.dart';
@@ -16,6 +17,8 @@ class HarrborBootOverlay extends StatefulWidget {
   const HarrborBootOverlay({
     super.key,
     required this.onCompleted,
+    this.onStart,
+    this.onTimings,
     this.ready,
     this.duration = const Duration(milliseconds: 2100),
     this.label = 'Harrbor',
@@ -26,6 +29,13 @@ class HarrborBootOverlay extends StatefulWidget {
   static const Duration patience = Duration(milliseconds: 1500);
 
   final VoidCallback onCompleted;
+
+  /// Everything behind the animation is on screen now, and may be swapped for a
+  /// still picture until [onCompleted].
+  final VoidCallback? onStart;
+
+  /// How long every picture of the animation took, once it has played whole.
+  final ValueChanged<List<FrameTiming>>? onTimings;
   final Future<void>? ready;
   final Duration duration;
   final String label;
@@ -36,7 +46,7 @@ class HarrborBootOverlay extends StatefulWidget {
 }
 
 class _HarrborBootOverlayState extends State<HarrborBootOverlay>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller;
   bool _notified = false;
 
@@ -59,7 +69,9 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
             .transform(((_controller.value - 0.70) / 0.30).clamp(0.0, 1.0));
       })
       ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) _finish();
+        if (status != AnimationStatus.completed) return;
+        _report();
+        _finish();
       });
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
@@ -72,7 +84,68 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
         Future<void>.delayed(HarrborBootOverlay.patience),
       ]);
     }
-    if (mounted && !_notified) unawaited(_controller.forward());
+    if (!mounted || _notified) return;
+    widget.onStart?.call();
+    // The still picture is taken now, before anything moves.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _settle();
+      if (!mounted || _notified) return;
+      if (widget.onTimings != null) {
+        _collecting = true;
+        SchedulerBinding.instance.addTimingsCallback(_collect);
+      }
+      unawaited(_controller.forward());
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// The logo is drawn once in every state, too faint to see, while pictures
+  /// are still slow. After a fresh start the first ones take many times longer:
+  /// the graphics card prepares each shape and letter when it first meets it.
+  double? _rehearsal;
+  Ticker? _warmUp;
+
+  /// Waits until several pictures in a row came on time, or [_longest].
+  Future<void> _settle() async {
+    if (!mounted) return;
+    final steady = Completer<void>();
+    var last = Duration.zero;
+    var good = 0;
+    var count = 0;
+    _warmUp = createTicker((now) {
+      final took = now - last;
+      last = now;
+      good = count > 0 && took < _onTime ? good + 1 : 0;
+      count++;
+      if (now >= _longest || (good >= 6 && count >= 10)) {
+        if (!steady.isCompleted) steady.complete();
+        return;
+      }
+      setState(() => _rehearsal = (count % 10 + 1) / 10);
+    });
+    unawaited(_warmUp!.start());
+    await steady.future;
+    _warmUp?.dispose();
+    _warmUp = null;
+    if (mounted) setState(() => _rehearsal = null);
+  }
+
+  static const Duration _onTime = Duration(milliseconds: 24);
+  static const Duration _longest = Duration(milliseconds: 700);
+
+  final List<FrameTiming> _timings = [];
+  bool _collecting = false;
+
+  void _collect(List<FrameTiming> some) => _timings.addAll(some);
+
+  void _report() {
+    final report = widget.onTimings;
+    if (report == null) return;
+    // The engine hands them over in groups, up to a second later.
+    Timer(const Duration(milliseconds: 1200), () {
+      SchedulerBinding.instance.removeTimingsCallback(_collect);
+      if (_timings.isNotEmpty) report(_timings);
+    });
   }
 
   void _finish() {
@@ -83,6 +156,11 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
 
   @override
   void dispose() {
+    // Skipped by a tap: half an animation says nothing.
+    if (_collecting && !_controller.isCompleted) {
+      SchedulerBinding.instance.removeTimingsCallback(_collect);
+    }
+    _warmUp?.dispose();
     _controller.dispose();
     _reveal.dispose();
     super.dispose();
@@ -110,9 +188,16 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   /// Fades by colour: an Opacity layer costs an extra full pass per frame.
   Widget _logo(BuildContext context, Widget? _) {
     final v = _controller.value;
-    final draw = Curves.easeInOutCubic.transform((v / 0.58).clamp(0.0, 1.0));
-    final shown = 1.0 - ((v - 0.66) / 0.14).clamp(0.0, 1.0);
-    final label = (draw * 1.4 - 0.3).clamp(0.0, 1.0) * shown;
+    final rehearsal = _rehearsal;
+    final draw = rehearsal ??
+        Curves.easeInOutCubic.transform((v / 0.58).clamp(0.0, 1.0));
+    const faint = 0.004;
+    final shown = rehearsal != null
+        ? faint
+        : 1.0 - ((v - 0.66) / 0.14).clamp(0.0, 1.0);
+    final label = rehearsal != null
+        ? faint
+        : (draw * 1.4 - 0.3).clamp(0.0, 1.0) * shown;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -158,12 +243,19 @@ class _CurtainPainter extends CustomPainter {
     final paint = Paint()..shader = _gradient.createShader(all);
     final open = reveal.value;
     if (open <= 0.001) {
+      // The graphics card prepares a shape the first time it is drawn, which
+      // takes longer than one frame. Better now, under the background.
+      _ring(canvas, const Rect.fromLTWH(0, 0, 48, 48), 0.5, paint);
       canvas.drawRect(all, paint);
       return;
     }
     if (open >= 1) return;
+    _ring(canvas, all, open, paint);
+  }
+
+  void _ring(Canvas canvas, Rect all, double open, Paint paint) {
     final full =
-        math.sqrt(size.width * size.width + size.height * size.height) * 0.55;
+        math.sqrt(all.width * all.width + all.height * all.height) * 0.55;
     final hole = Rect.fromCircle(center: all.center, radius: full * open);
     canvas
       ..save()

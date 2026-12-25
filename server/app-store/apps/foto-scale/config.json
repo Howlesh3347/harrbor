@@ -1,0 +1,26 @@
+{
+  "$schema": "../app-info-schema.json",
+  "id": "foto-scale",
+  "name": "Foto Scale",
+  "available": true,
+  "exposable": true,
+  "dynamic_config": true,
+  "port": 8765,
+  "tipi_version": 1,
+  "version": "0.3.1",
+  "categories": [
+    "photography"
+  ],
+  "short_desc": "Send artwork to Immich and upscale it with Topaz",
+  "description": "Send artwork from your browser to Immich, upscale it with Topaz and optimise it.",
+  "author": "Howlesh",
+  "source": "https://github.com/Howlesh3347/Foto-Scale",
+  "website": "https://github.com/Howlesh3347/Foto-Scale",
+  "form_fields": [],
+  "supported_architectures": [
+    "arm64"
+  ],
+  "min_tipi_version": "4.13.0",
+  "created_at": 1798053407000,
+  "updated_at": 1798053407000
+}

@@ -11,6 +11,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'file_cache.dart';
+import 'media_controls.dart';
 import 'models.dart';
 
 bool _mediaKitReady = false;
@@ -432,7 +433,10 @@ class _MediaViewState extends State<_MediaView> {
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
-    final video = Video(controller: _controller);
+    final video = HarrborMediaControls(
+      accent: t.brandLightest,
+      child: Video(controller: _controller),
+    );
     if (!widget.audioOnly) return video;
     return Stack(
       children: [

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -10,16 +11,25 @@ import 'package:material_ui/material_ui.dart';
 import 'bootstrap.dart';
 import 'features/auth/sign_in_screen.dart';
 import 'features/customise/customise_screen.dart';
+import 'features/frame/window_frame.dart';
 import 'features/hub/hub_screen.dart';
 import 'features/look/look_editor.dart';
 import 'features/look/look_panel.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/share/share_screen.dart';
+import 'features/store/app_store.dart';
+import 'features/web/web_app_view.dart';
+import 'features/web/web_page.dart';
 import 'services/app_icon.dart';
 import 'services/app_launcher.dart';
+import 'services/notices.dart';
+import 'services/page_holes.dart';
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
+import 'services/share_inbox.dart';
 import 'services/update_apply.dart';
+import 'version.dart';
 
 Future<void> main(List<String> args) async {
   // A freshly downloaded update starts itself this way to replace the old copy.
@@ -52,10 +62,23 @@ class HarrborApp extends StatelessWidget {
     this.showBootOverlay = true,
     this.checkForUpdates = false,
     this.onOpened,
+    this.webPages,
+    this.windowFrame,
+    this.shared = const ShareInbox(),
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
+
+  /// What other apps on the phone shared with Harrbor.
+  final ShareInbox shared;
+
+  /// Makes the pages server apps are shown in. Null opens them in the browser
+  /// where Harrbor cannot show them itself.
+  final WebPageMaker? webPages;
+
+  /// Whether Harrbor draws its own window buttons. Defaults to Windows only.
+  final bool? windowFrame;
 
   /// Called once, when the opening animation is over or was not shown. Work
   /// that redraws the app waits for this, so the animation stays smooth.
@@ -81,19 +104,35 @@ class HarrborApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           theme: HarrborTheme.dark(tokens),
           themeAnimationDuration: const Duration(milliseconds: 180),
-          builder: (context, child) => HarrborToastScope(
-            controller: runtime.notifications,
-            // Above the navigator, so messages show over viewers and dialogs.
-            child: HarrborToastHost(
+          builder: (context, child) {
+            final app = HarrborToastScope(
               controller: runtime.notifications,
-              child: child ?? const SizedBox.shrink(),
-            ),
-          ),
+              // Above the navigator, so messages show over viewers and dialogs.
+              child: HarrborToastHost(
+                controller: runtime.notifications,
+                onPlace: (place) => PageHoles.set(
+                  'messages',
+                  place == null
+                      ? null
+                      : RRect.fromRectAndRadius(
+                          place,
+                          Radius.circular(tokens.radiusToast),
+                        ),
+                ),
+                child: child ?? const SizedBox.shrink(),
+              ),
+            );
+            return windowFrame ?? Platform.isWindows
+                ? WindowFrame(child: app)
+                : app;
+          },
           home: HarrborShell(
             runtime: runtime,
             showBootOverlay: showBootOverlay,
             checkForUpdates: checkForUpdates,
             onOpened: onOpened,
+            webPages: webPages ?? (canShowWebPages ? makeWebPage : null),
+            shared: shared,
           ),
         );
       },
@@ -101,7 +140,7 @@ class HarrborApp extends StatelessWidget {
   }
 }
 
-enum _OverlayMode { none, settings, module, customise, signIn }
+enum _OverlayMode { none, settings, store, module, customise, share }
 
 class HarrborShell extends StatefulWidget {
   const HarrborShell({
@@ -110,9 +149,13 @@ class HarrborShell extends StatefulWidget {
     this.showBootOverlay = true,
     this.checkForUpdates = false,
     this.onOpened,
+    this.webPages,
+    this.shared = const ShareInbox(),
   });
 
   final HarrborRuntime runtime;
+  final ShareInbox shared;
+  final WebPageMaker? webPages;
   final bool showBootOverlay;
   final bool checkForUpdates;
   final VoidCallback? onOpened;
@@ -126,10 +169,18 @@ class _HarrborShellState extends State<HarrborShell>
   _OverlayMode _overlay = _OverlayMode.none;
   String? _activeModuleId;
   final List<String> _openModuleIds = [];
+
+  /// Server apps that are open, by the same ids as [_openModuleIds].
+  final Map<String, ({ServerApp app, WebPage page})> _webApps = {};
   bool _dialOpen = false;
   late final DeviceKind _device = widget.runtime.defaultDeviceKind;
   late bool _bootVisible;
   Future<void>? _wallpaperReady;
+
+  /// The home screen as one still picture while the opening animation plays.
+  /// Otherwise it is drawn again under every step of it, blur and all.
+  final _still = SnapshotController();
+  List<SharedFile> _shared = const [];
   SettingsPage? _settingsPage;
 
   /// Part of the home screen whose panel is open, and where it was clicked.
@@ -154,6 +205,7 @@ class _HarrborShellState extends State<HarrborShell>
     _bootVisible = widget.showBootOverlay && bootEnabled;
     widget.runtime.notifications.suspended = _bootVisible;
     widget.runtime.updater.addListener(_onUpdaterChanged);
+    widget.runtime.connection.addListener(_onConnection);
     // A short tick that asks "is a check due?", so changing the interval in
     // Settings takes effect without a restart.
     _updateTimer = Timer.periodic(
@@ -179,8 +231,107 @@ class _HarrborShellState extends State<HarrborShell>
     _hasOpened = true;
     widget.onOpened?.call();
     _reportLastUpdate();
+    if (widget.checkForUpdates) _startNotices();
     widget.runtime.settings.addListener(_matchAppIcon);
     _matchAppIcon();
+    unawaited(widget.runtime.prepareLogos(keptOnly: true));
+    if (Platform.isAndroid || widget.shared.runtimeType != ShareInbox) {
+      widget.shared.onShared(_takeShared);
+      unawaited(_takeShared());
+    }
+  }
+
+  /// Shows where to put what another app shared. One lot at a time; more waits.
+  Future<void> _takeShared() async {
+    if (!mounted || !_hasOpened || _locked || _overlay == _OverlayMode.share) {
+      return;
+    }
+    final files = await widget.shared.take();
+    if (files.isEmpty || !mounted) return;
+    setState(() {
+      _dialOpen = false;
+      _editing = null;
+      _shared = files;
+      _overlay = _OverlayMode.share;
+    });
+  }
+
+  void _reportOpening(List<FrameTiming> frames) {
+    final hz = View.of(context).display.refreshRate;
+    final limit = Duration(microseconds: (1500000 / (hz < 30 ? 60 : hz)).round());
+    int middle(Duration Function(FrameTiming) part) {
+      final all = [for (final f in frames) part(f).inMicroseconds]..sort();
+      return (all[all.length ~/ 2] / 1000).round();
+    }
+
+    var slowest = Duration.zero;
+    var late = 0;
+    for (final f in frames) {
+      final work = f.buildDuration > f.rasterDuration
+          ? f.buildDuration
+          : f.rasterDuration;
+      if (work > slowest) slowest = work;
+      if (work > limit) late++;
+    }
+    final numbers = {
+      'device': _device.name,
+      'frames': frames.length,
+      'late': late,
+      'slowest_ms': slowest.inMilliseconds,
+      'build_ms': middle((f) => f.buildDuration),
+      'raster_ms': middle((f) => f.rasterDuration),
+      'hz': hz.round(),
+    };
+    // Harrbor is still connecting then.
+    Timer(const Duration(seconds: 8), () {
+      if (!mounted) return;
+      widget.runtime.connection.client?.reportOpening(numbers).ignore();
+    });
+  }
+
+  NoticeWatcher? _notices;
+
+  /// Messages from server apps, such as price alerts.
+  void _startNotices() {
+    const system = SystemNotices();
+    system.onOpened(_openNoticeApp);
+    if (Platform.isAndroid) {
+      unawaited(system.takeOpened().then((app) {
+        if (app != null) _openNoticeApp(app);
+      }));
+      widget.runtime.serverApps.addListener(_watchOnPhone);
+      _watchOnPhone();
+      return;
+    }
+    if (!Platform.isWindows) return;
+    _notices = NoticeWatcher(
+      seenFile: noticesSeenFile(),
+      fetch: () async =>
+          await widget.runtime.connection.client?.notices() ?? const [],
+      show: (notice) async {
+        if (await system.show(notice) || !mounted) return;
+        widget.runtime.notifications.show(
+          title: notice.title,
+          message: notice.message,
+          icon: Icons.trending_down_rounded,
+          actionLabel: 'Open',
+          onAction: () => _openNoticeApp(notice.app),
+        );
+      },
+    )..start();
+  }
+
+  /// Only once there is an app that could have something to say, so the phone
+  /// does not ask for permission without a reason.
+  void _watchOnPhone() {
+    if (widget.runtime.serverApps.apps.isEmpty) return;
+    widget.runtime.serverApps.removeListener(_watchOnPhone);
+    unawaited(const SystemNotices().watchOnPhone());
+  }
+
+  void _openNoticeApp(String urn) {
+    final app = widget.runtime.serverApps.byUrn(urn);
+    if (app != null && mounted && !_locked) unawaited(_openServerApp(app));
   }
 
   void _matchAppIcon() => unawaited(
@@ -190,7 +341,13 @@ class _HarrborShellState extends State<HarrborShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_bootVisible) _wallpaperReady ??= _loadWallpaper();
+    if (_bootVisible && _wallpaperReady == null) {
+      final wallpaper = _loadWallpaper();
+      _wallpaperReady = Future.wait([
+        if (wallpaper != null) wallpaper,
+        widget.runtime.prepareLogos(keptOnly: true),
+      ]);
+    }
   }
 
   /// Loads the wallpaper before the opening animation uncovers it.
@@ -220,19 +377,30 @@ class _HarrborShellState extends State<HarrborShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.runtime.updater.removeListener(_onUpdaterChanged);
+    widget.runtime.connection.removeListener(_onConnection);
     widget.runtime.settings.removeListener(_matchAppIcon);
+    _still.dispose();
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
+    _notices?.dispose();
+    widget.runtime.serverApps.removeListener(_watchOnPhone);
+    for (final open in _webApps.values) {
+      open.page.dispose();
+    }
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (Platform.isAndroid) unawaited(_takeShared());
       final client = widget.runtime.connection.client;
       if (client != null) {
         unawaited(
-          widget.runtime.pullSettingsQuietly(client).catchError((_) {}),
+          widget.runtime
+              .pullSettingsQuietly(client)
+              .then((_) => widget.runtime.serverApps.refresh())
+              .catchError((_) {}),
         );
       }
       _checkForUpdatesIfDue();
@@ -256,6 +424,7 @@ class _HarrborShellState extends State<HarrborShell>
     final rel = updater.availableRelease;
     if (updater.hasUpdate &&
         rel != null &&
+        !_locked && // The sign-in screen has its own update button.
         rel.version != _notifiedUpdateVersion) {
       _notifiedUpdateVersion = rel.version;
       widget.runtime.notifications.show(
@@ -275,7 +444,7 @@ class _HarrborShellState extends State<HarrborShell>
       title: outcome.ok
           ? 'Updated to v${outcome.version}'
           : 'Update to v${outcome.version} did not finish',
-      message: outcome.message,
+      message: outcome.ok ? kWhatsNew.text : outcome.message,
       icon: outcome.ok ? Icons.check_circle_outline : Icons.error_outline,
       actionLabel: outcome.ok ? null : 'Settings',
       onAction: outcome.ok ? null : () => _openSettings(SettingsPage.updates),
@@ -321,13 +490,21 @@ class _HarrborShellState extends State<HarrborShell>
         _openModuleIds.remove(moduleId);
         _openModuleIds.add(moduleId);
         if (_openModuleIds.length > 3) {
-          _openModuleIds.removeAt(0);
+          _forgetWebApp(_openModuleIds.removeAt(0));
         }
       }
     });
   }
 
+  /// Closes the page of a server app, once its window is gone.
+  void _forgetWebApp(String id) {
+    final open = _webApps.remove(id);
+    if (open == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => open.page.dispose());
+  }
+
   void _closeModule(String moduleId) {
+    _forgetWebApp(moduleId);
     setState(() {
       _openModuleIds.remove(moduleId);
       if (_activeModuleId == moduleId) {
@@ -350,12 +527,99 @@ class _HarrborShellState extends State<HarrborShell>
   }
 
   void _openSettings([SettingsPage? page]) {
+    if (_locked) return;
     setState(() {
       _dialOpen = false;
       _editing = null;
       _settingsPage = page;
       _overlay = _OverlayMode.settings;
     });
+  }
+
+  bool get _appsFull => widget.runtime.settings.resolve<bool>(
+        HarrborSettingKeys.appsFull,
+        device: _device,
+        fallback: false,
+      );
+
+  bool _toldAboutTab = false;
+
+  /// Remembered for the next app too, on this kind of device.
+  void _toggleFull() {
+    final full = !_appsFull;
+    widget.runtime.settings
+        .setDeviceOverride(HarrborSettingKeys.appsFull, _device, full);
+    if (!full || _toldAboutTab) return;
+    _toldAboutTab = true;
+    widget.runtime.notifications.show(
+      title: 'Full screen',
+      message: 'Home and your apps are in the tab on the edge. Drag it to move it.',
+      icon: Icons.open_in_full_rounded,
+    );
+  }
+
+  /// The controls of an app that fills the screen. [page] is null for Files.
+  Widget _edgePanel(List<HubItem> items, WebPage? page) {
+    final settings = widget.runtime.settings;
+    final id = _activeModuleId!;
+    return HarrborEdgePanel(
+      key: const ValueKey('edge'),
+      place: HarrborEdgePlace.parse(settings.resolve<String>(
+        HarrborSettingKeys.appsTab,
+        device: _device,
+        fallback: '',
+      )),
+      onMoved: (place) => settings.setDeviceOverride(
+        HarrborSettingKeys.appsTab,
+        _device,
+        '$place',
+      ),
+      busy: page?.loading ?? false,
+      onShape: page?.drawsOnTop ?? false
+          ? (shape) => PageHoles.set('edge', shape)
+          : null,
+      onTabPlace: PageHoles.keepBackAwayFrom,
+      apps: [
+        for (final item in items)
+          if (_openModuleIds.contains(item.id))
+            HarrborEdgeApp(
+              id: item.id,
+              label: item.label,
+              icon: item.icon,
+              image: item.image,
+              color: item.color,
+              isActive: id == item.id,
+            ),
+        // Open, but not on the dial: a hidden app, or the server's own page.
+        for (final open in _openModuleIds)
+          if (_webApps[open] case final app?
+              when !items.any((item) => item.id == open))
+            HarrborEdgeApp(
+              id: open,
+              label: app.app.name,
+              icon: Icons.public_outlined,
+              isActive: id == open,
+            ),
+      ],
+      actions: [
+        if (page != null)
+          HarrborEdgeAction(
+            id: 'reload',
+            label: 'Reload',
+            icon: Icons.refresh_rounded,
+            onTap: page.reload,
+          ),
+        HarrborEdgeAction(
+          id: 'window',
+          label: 'Window',
+          icon: Icons.close_fullscreen_rounded,
+          onTap: _toggleFull,
+        ),
+      ],
+      onHome: _returnToHub,
+      onSelect: _openModule,
+      onCloseApp: _closeModule,
+    );
   }
 
   void _openCustomise() {
@@ -366,11 +630,40 @@ class _HarrborShellState extends State<HarrborShell>
     });
   }
 
-  void _openSignIn() {
+  late bool _locked = widget.runtime.needsSignIn;
+
+  /// Signing out, here or from another device, closes everything that is open.
+  void _onConnection() {
+    if (_locked == widget.runtime.needsSignIn) return;
     setState(() {
+      _locked = !_locked;
+      _overlay = _OverlayMode.none;
       _dialOpen = false;
-      _overlay = _OverlayMode.signIn;
+      _editing = null;
+      _activeModuleId = null;
     });
+    if (!_locked) {
+      unawaited(_takeShared());
+      return;
+    }
+    _openModuleIds.clear();
+    _webApps.keys.toList().forEach(_forgetWebApp);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  bool _connecting = false;
+
+  Future<void> _reconnect() async {
+    if (_connecting) return;
+    _connecting = true;
+    await widget.runtime.connect();
+    _connecting = false;
+    if (!mounted || _locked || widget.runtime.connection.isConnected) return;
+    widget.runtime.notifications.show(
+      title: 'Still offline',
+      message: 'The server did not answer.',
+      icon: Icons.cloud_off_outlined,
+    );
   }
 
   void _previewBootAnimation() {
@@ -417,6 +710,60 @@ class _HarrborShellState extends State<HarrborShell>
     );
   }
 
+  void _openStore() => setState(() {
+        _overlay = _OverlayMode.store;
+        _dialOpen = false;
+        _editing = null;
+      });
+
+  /// [page] by a link that is already signed in, so an app never asks again
+  /// inside Harrbor. Falls back to the page itself.
+  Future<Uri> _entrance(Uri page) async {
+    try {
+      final link = widget.runtime.connection.client?.entrance(page);
+      return link == null ? page : await link.timeout(const Duration(seconds: 5));
+    } catch (_) {
+      return page;
+    }
+  }
+
+  /// Opens the maker's own Android app when it is on this phone, else the app's
+  /// page in a Harrbor window. [web] always opens the page.
+  Future<void> _openServerApp(ServerApp app, {bool web = false}) async {
+    setState(() => _dialOpen = false);
+    final notifications = widget.runtime.notifications;
+    if (!app.isRunning) {
+      notifications.show(
+        title: '${app.name} is not running',
+        message: 'Start it in the app store.',
+        icon: Icons.dns_outlined,
+        actionLabel: 'Open',
+        onAction: _openStore,
+      );
+      return;
+    }
+    final package = web ? null : phoneAppFor(app.urn);
+    if (package != null && await openPhoneApp(package)) return;
+    if (!mounted) return;
+    final url = Uri.tryParse(app.url);
+    if (widget.webPages != null && url?.scheme == 'https') {
+      final id = '${HubItem.serverPrefix}${app.urn}';
+      if (_webApps[id]?.page.home != url) {
+        _forgetWebApp(id);
+        _webApps[id] = (app: app, page: widget.webPages!(url!, start: _entrance(url)));
+      }
+      _openModule(id);
+      return;
+    }
+    if (!await openWebAddress(app.url)) {
+      notifications.show(
+        title: app.name,
+        message: 'Could not open ${app.url}',
+        icon: Icons.info_outline,
+      );
+    }
+  }
+
   /// Closes whatever is on top: submenu, window, panel, dial. False when only
   /// the home screen is left.
   bool _handleBack() {
@@ -448,10 +795,16 @@ class _HarrborShellState extends State<HarrborShell>
   void _openItem(String id) {
     if (id == HubItem.settingsId) {
       _openSettings();
+    } else if (id == HubItem.storeId) {
+      _openStore();
     } else if (id.startsWith('app:')) {
       for (final app in widget.runtime.installedApps.apps) {
         if ('app:${app.id}' == id) unawaited(_openCustomApp(app));
       }
+    } else if (id.startsWith(HubItem.serverPrefix)) {
+      final app = widget.runtime.serverApps
+          .byUrn(id.substring(HubItem.serverPrefix.length));
+      if (app != null) unawaited(_openServerApp(app));
     } else {
       _openModule(id);
     }
@@ -608,6 +961,7 @@ class _HarrborShellState extends State<HarrborShell>
                 runtime.settings,
                 runtime.updater,
                 runtime.installedApps,
+                runtime.serverApps,
                 runtime.wallpapers,
                 runtime.connection,
               ]),
@@ -619,20 +973,62 @@ class _HarrborShellState extends State<HarrborShell>
     );
   }
 
+  Widget _opening(HomeLook look) => HarrborBootOverlay(
+        key: const ValueKey('opening'),
+        markId: look.logoId,
+        ready: _wallpaperReady,
+        onStart: () => _still.allowSnapshotting = true,
+        onTimings: widget.checkForUpdates ? _reportOpening : null,
+        onCompleted: () {
+          if (!mounted) return;
+          _still.allowSnapshotting = false;
+          setState(() => _bootVisible = false);
+          widget.runtime.notifications.suspended = false;
+          _opened();
+        },
+      );
+
   Widget _content(BuildContext context, Widget? _) {
     final runtime = widget.runtime;
     final registry = runtime.registry;
     final look = HomeLook.of(runtime.settings, _device);
+    // Nothing of Harrbor is built behind the sign-in, so there is no way past.
+    if (_locked) {
+      return Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            SignInScreen(
+              key: const ValueKey('sign_in'),
+              runtime: runtime,
+              brandMarkId: look.logoId,
+              wallpaperId: look.fallbackWallpaperId,
+            ),
+            if (_bootVisible) _opening(look),
+          ],
+        ),
+      );
+    }
     final items = hubItems(
       modules: registry.enabledModulesFor(_device),
       apps: runtime.installedApps.apps,
+      serverApps: runtime.serverApps.apps,
+      serverLogo: runtime.serverLogo,
       look: look,
     );
     final active = _activeModuleId == null ? null : registry.byId(_activeModuleId!);
     final backdrop = _overlay == _OverlayMode.none ? null : _windowBackdrop(look);
+    final webApp = _webApps[_activeModuleId];
     final chips = [
       for (final id in _openModuleIds)
-        if (registry.byId(id) != null)
+        if (_webApps[id] case final open?)
+          HarrborOpenModuleChip(
+            id: id,
+            label: open.app.name,
+            icon: Icons.public_outlined,
+            isActive: id == _activeModuleId,
+          )
+        else if (registry.byId(id) != null)
           HarrborOpenModuleChip(
             id: id,
             label: registry.byId(id)!.displayName,
@@ -641,27 +1037,41 @@ class _HarrborShellState extends State<HarrborShell>
           ),
     ];
 
+    // Only needed to switch between several open modules.
+    final openModules = chips.length > 1 && _activeModuleId != 'mod_system'
+        ? HarrborOpenModulesBar(
+            chips: chips,
+            onHome: _returnToHub,
+            onSelect: _openModule,
+            onClose: _closeModule,
+          )
+        : null;
+
     return Scaffold(
       resizeToAvoidBottomInset: _overlay != _OverlayMode.none || _editing != null,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          HubScreen(
-            key: const ValueKey('hub'),
-            look: look,
-            items: items,
-            photoFile: runtime.wallpapers.activePhotoFile,
-            frame: _frame,
-            isDialOpen: _dialOpen,
-            onToggleDial: () => setState(() => _dialOpen = !_dialOpen),
-            onOpenItem: _openItem,
-            onContext: _onContext,
-            selected: _editing,
-            showOfflinePill: runtime.connection.health?.ok == false,
-            onRetryConnection: _openSignIn,
-            showUpdateBadge: runtime.updater.hasUpdate,
-            onOpenUpdates: () => _openSettings(SettingsPage.updates),
-            foregroundVisible: _overlay == _OverlayMode.none,
+          SnapshotWidget(
+            controller: _still,
+            autoresize: true,
+            child: HubScreen(
+              key: const ValueKey('hub'),
+              look: look,
+              items: items,
+              photoFile: runtime.wallpapers.activePhotoFile,
+              frame: _frame,
+              isDialOpen: _dialOpen,
+              onToggleDial: () => setState(() => _dialOpen = !_dialOpen),
+              onOpenItem: _openItem,
+              onContext: _onContext,
+              selected: _editing,
+              showOfflinePill: runtime.connection.health?.ok == false,
+              onRetryConnection: _reconnect,
+              showUpdateBadge: runtime.updater.hasUpdate,
+              onOpenUpdates: () => _openSettings(SettingsPage.updates),
+              foregroundVisible: _overlay == _OverlayMode.none,
+            ),
           ),
           if (_overlay == _OverlayMode.none && _editing != null) _editPanel(items),
 
@@ -678,16 +1088,10 @@ class _HarrborShellState extends State<HarrborShell>
                   ? _returnToHub
                   : () => _closeModule(active.id),
               onTapOutside: _returnToHub,
+              full: active.id != 'mod_system' && _appsFull,
+              onToggleFull: active.id == 'mod_system' ? null : _toggleFull,
               backdrop: backdrop,
-              // Only needed to switch between several open modules.
-              footer: chips.length > 1 && active.id != 'mod_system'
-                  ? HarrborOpenModulesBar(
-                      chips: chips,
-                      onHome: _returnToHub,
-                      onSelect: _openModule,
-                      onClose: _closeModule,
-                    )
-                  : null,
+              footer: _appsFull ? null : openModules,
               child: active.buildHome(
                 context,
                 ModuleHost(
@@ -699,6 +1103,44 @@ class _HarrborShellState extends State<HarrborShell>
                 ),
               ),
             ),
+          if (_overlay == _OverlayMode.module && webApp != null)
+            TooltipVisibility(
+              key: ValueKey('window_$_activeModuleId'),
+              // They would open behind the page.
+              visible: !webApp.page.drawsOnTop,
+              child: HarrborWindow(
+                size: HarrborWindowSize.large,
+                onClose: () => _closeModule(_activeModuleId!),
+                onTapOutside: _returnToHub,
+                full: _appsFull,
+                onToggleFull: _toggleFull,
+                backdrop: backdrop,
+                footer: _appsFull ? null : openModules,
+                child: WebAppView(
+                  key: ObjectKey(webApp.page),
+                  name: webApp.app.name,
+                  page: webApp.page,
+                  logo: webApp.app.urn.startsWith('_')
+                      ? null
+                      : runtime.serverLogo(webApp.app),
+                ),
+              ),
+            ),
+          if (_overlay == _OverlayMode.module &&
+              _appsFull &&
+              _activeModuleId != 'mod_system' &&
+              (webApp != null || active != null))
+            webApp == null
+                ? _edgePanel(items, null)
+                : Positioned.fill(
+                    key: const ValueKey('edge'),
+                    child: ListenableBuilder(
+                      listenable: webApp.page,
+                      builder: (_, __) => Stack(
+                        children: [_edgePanel(items, webApp.page)],
+                      ),
+                    ),
+                  ),
           if (_overlay == _OverlayMode.settings)
             HarrborWindow(
               key: const ValueKey('window_settings'),
@@ -709,7 +1151,34 @@ class _HarrborShellState extends State<HarrborShell>
                 initialPage: _settingsPage,
                 onLaunchApp: _openCustomApp,
                 onOpenEditor: _openCustomise,
-                onOpenSignIn: _openSignIn,
+                onReconnect: _reconnect,
+              ),
+            ),
+          if (_overlay == _OverlayMode.share)
+            HarrborWindow(
+              key: const ValueKey('window_share'),
+              size: HarrborWindowSize.medium,
+              onClose: _returnToHub,
+              backdrop: backdrop,
+              child: ShareScreen(
+                key: ObjectKey(_shared),
+                runtime: runtime,
+                files: _shared,
+                onDone: () {
+                  _returnToHub();
+                  unawaited(_takeShared());
+                },
+              ),
+            ),
+          if (_overlay == _OverlayMode.store)
+            HarrborWindow(
+              key: const ValueKey('window_store'),
+              onClose: _returnToHub,
+              backdrop: backdrop,
+              child: AppStoreView(
+                runtime: runtime,
+                openApp: _openServerApp,
+                openWebVersion: (app) => _openServerApp(app, web: true),
               ),
             ),
           if (_overlay == _OverlayMode.customise)
@@ -721,27 +1190,7 @@ class _HarrborShellState extends State<HarrborShell>
               onOpenWallpapers: () => _openSettings(SettingsPage.wallpaper),
               onPlayOpening: _previewBootAnimation,
             ),
-          if (_overlay == _OverlayMode.signIn)
-            SignInScreen(
-              key: const ValueKey('sign_in'),
-              runtime: runtime,
-              brandMarkId: look.logoId,
-              wallpaperId: look.fallbackWallpaperId,
-              onSignedIn: _returnToHub,
-              onContinueOffline: _returnToHub,
-            ),
-          if (_bootVisible)
-            HarrborBootOverlay(
-              key: const ValueKey('opening'),
-              markId: look.logoId,
-              ready: _wallpaperReady,
-              onCompleted: () {
-                if (!mounted) return;
-                setState(() => _bootVisible = false);
-                runtime.notifications.suspended = false;
-                _opened();
-              },
-            ),
+          if (_bootVisible) _opening(look),
         ],
       ),
     );

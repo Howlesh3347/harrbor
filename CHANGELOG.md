@@ -3,6 +3,78 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-25
+
+### Added
+- **Harrbor in Android's share menu:** pictures go to Immich, as they are or enlarged by Foto Scale, and any file to a folder in Files.
+
+### Changed
+- The side panel of a full-screen app has Home, Reload, Window and the apps that are open. Back and Browser are gone.
+- The home screen is drawn once for the opening animation instead of again under every step of it.
+- App logos stay on the device, and Settings and Live Usage open with what they showed last, so nothing blinks in.
+- Values in settings lists line up on phones.
+
+## [0.17.0] - 2026-12-25
+
+### Added
+- **One sign-in for every server app.** The Harrbor password and authenticator code also open Foto Scale, Wealthfolio, Immich and Runtipi. Apps opened inside Harrbor do not ask again; in a browser they show a sign-in page in their own look.
+- Settings > Apps chooses per app: password and code, password only, or (Immich) its own password. Runtipi always needs both.
+
+### Changed
+- Turning off two-factor sign-in also needs a current code.
+- Changing the password signs out browsers that used the old one.
+
+## [0.16.0] - 2026-12-25
+
+### Added
+- **Full screen without a bar:** a small tab on the edge opens Home, your apps, Back, Reload, Browser and Window. It can be dragged along either side.
+
+### Changed
+- Logos of other apps sit in the same icon as Harrbor's own, with one rim and one even highlight.
+
+## [0.14.0] - 2026-12-24
+
+### Added
+- **Phone apps:** the App store links to an app's own Android app on Google Play, such as Immich. Once it is installed, the phone's dial opens it instead of the web version, which stays available on the app's page in the store.
+- Searching the App store also offers the same search on Google Play.
+- **Immich and Foto Scale** on Harrbor's server.
+
+## [0.13.0] - 2026-12-23
+
+### Added
+- **Notifications from server apps**, starting with Wealthfolio's dip alerts. The phone checks about every 15 minutes, also with Harrbor closed. The PC checks every 5 minutes while Harrbor is open or minimised. Tapping one opens the app it came from.
+- **Harrbor's features for Wealthfolio**, in its own Settings under Harrbor features, each with a switch: gold by the tola with a local adjustment, dip alerts, a monthly deposit split in the rebalancing worksheet, and price updates every few minutes.
+
+## [0.12.0] - 2026-12-23
+
+### Added
+- **Server apps open inside Harrbor**, in their own window, on Windows and Android. The sign-in is kept, an app you leave open is still there when you return, and links to other sites open in the browser.
+- The message after an update says in a few words what is new.
+
+### Changed
+- **Windows:** the title bar is gone. Move the mouse to the top edge to show the window buttons and to drag the window.
+
+### Fixed
+- **Windows:** Harrbor opens with the size, position and state it had last time, also after an update.
+- `harrbor.com` no longer shows the previous dashboard's stored pages in browsers that had it open before.
+
+## [0.11.0] - 2026-12-23
+
+### Added
+- **App store:** its own window, opened from the dial. Search, browse by category, and open a page for each app to install, start, stop, update or remove it. It replaces the Server apps page in Settings.
+- Harrbor's own app store for Runtipi, with Wealthfolio.
+
+## [0.10.0] - 2026-12-23
+
+### Added
+- **Server apps:** install, open, start, stop, update and remove the apps on your server from Settings. They appear on the home screen with their own logos, and each one opens at its own name, such as `wealthfolio.harrbor.com`.
+- New apps ask for the Runtipi sign-in first, so nobody else can reach them. No ports are opened on the server.
+
+## [0.9.2] - 2026-12-23
+
+### Fixed
+- Video and sound controls sit above the bottom edge of the screen, with a larger knob and a seek bar that is easy to grab.
+
 ## [0.9.1] - 2026-12-23
 
 The first regular version since 0.8.0. It includes everything listed under 0.9.0 and its test builds.

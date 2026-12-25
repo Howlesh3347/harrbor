@@ -1,0 +1,53 @@
+# The entrance that does not go through Cloudflare: quicker, and uploads have no
+# size limit. It serves the names below and nothing else.
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+(certificate) {
+	tls {
+		issuer acme {
+			# Only port 443 is open.
+			disable_http_challenge
+		}
+	}
+	header -Server
+}
+
+# Has a strong sign-in of its own.
+immich.harrbor.com {
+	import certificate
+	reverse_proxy immich_migrated-immich-1:2283
+}
+
+# Through Runtipi's router, never straight to the app: the router asks for the
+# Runtipi sign-in. It takes no forwarded details from here, so none can be faked.
+foto-scale.harrbor.com, wealthfolio.harrbor.com {
+	import certificate
+	encode zstd gzip
+	reverse_proxy https://runtipi-reverse-proxy:443 {
+		header_up Host {host}
+		transport http {
+			# The name on Runtipi's own certificate.
+			tls_server_name direct.tipi.local
+			tls_trust_pool file /etc/caddy/runtipi-ca.pem
+		}
+	}
+}
+
+# Harrbor itself, which has its own sign-in. It limits wrong passwords by the
+# address Cloudflare reports, so nobody here may claim to be Cloudflare. Caddy
+# sends the real address instead.
+api.harrbor.com {
+	import certificate
+	@whole not header Range *
+	encode @whole zstd gzip
+	reverse_proxy harrbor-api:8080 {
+		header_up -Cf-*
+		header_up X-Forwarded-For {remote_host}
+	}
+}
