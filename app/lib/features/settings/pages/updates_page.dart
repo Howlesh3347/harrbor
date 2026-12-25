@@ -112,8 +112,7 @@ class UpdatesPage extends StatelessWidget {
               children: [
                 HarrborSettingsRow(
                   icon: Icons.schedule_outlined,
-                  title: 'Check automatically',
-                  subtitle: 'How often Harrbor looks for a new version.',
+                  title: 'Check for updates',
                   trailing: HarrborSelect<int>(
                     key: const ValueKey('update_check_interval'),
                     semanticLabel: 'Check for updates',
