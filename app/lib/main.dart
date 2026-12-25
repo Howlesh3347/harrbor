@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -340,9 +341,10 @@ class _HarrborShellState extends State<HarrborShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_bootVisible) {
-      _wallpaperReady ??= Future.wait([
-        ?_loadWallpaper(),
+    if (_bootVisible && _wallpaperReady == null) {
+      final wallpaper = _loadWallpaper();
+      _wallpaperReady = Future.wait([
+        if (wallpaper != null) wallpaper,
         widget.runtime.prepareLogos(keptOnly: true),
       ]);
     }

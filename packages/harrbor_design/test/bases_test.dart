@@ -146,6 +146,8 @@ void main() {
     wallpaper.complete();
     await tester.pump();
     await tester.pump();
+    // One more for the still picture of the screen behind it.
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(drawn(), inExclusiveRange(0, 1));
     expect(done, isFalse);

@@ -90,6 +90,7 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _notified) return;
       if (widget.onTimings != null) {
+        _collecting = true;
         SchedulerBinding.instance.addTimingsCallback(_collect);
       }
       unawaited(_controller.forward());
@@ -98,6 +99,7 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   }
 
   final List<FrameTiming> _timings = [];
+  bool _collecting = false;
 
   void _collect(List<FrameTiming> some) => _timings.addAll(some);
 
@@ -120,7 +122,7 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   @override
   void dispose() {
     // Skipped by a tap: half an animation says nothing.
-    if (!_controller.isCompleted) {
+    if (_collecting && !_controller.isCompleted) {
       SchedulerBinding.instance.removeTimingsCallback(_collect);
     }
     _controller.dispose();

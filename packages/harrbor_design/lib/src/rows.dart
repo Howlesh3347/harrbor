@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'controls.dart';
 import 'tokens.dart';
 import 'umbrel_primitives.dart';
 
@@ -146,10 +147,22 @@ class HarrborTextAndControl extends MultiChildRenderObjectWidget {
     super.key,
     required Widget text,
     required Widget control,
-  }) : super(children: [text, HarrborInRow(child: control)]);
+  })  : _isDropdown = control is HarrborSelect,
+        super(children: [text, HarrborInRow(child: control)]);
+
+  /// A dropdown on a phone may shorten its value to stay beside the text.
+  final bool _isDropdown;
+
+  bool _shrinks(BuildContext context) =>
+      _isDropdown && MediaQuery.sizeOf(context).width < 600;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderTextAndControl();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTextAndControl(_shrinks(context));
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderTextAndControl).shrinks = _shrinks(context);
 }
 
 class _TextAndControlData extends ContainerBoxParentData<RenderBox> {}
@@ -158,8 +171,18 @@ class _RenderTextAndControl extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _TextAndControlData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _TextAndControlData> {
+  _RenderTextAndControl(this._shrinksNow);
+
+  bool _shrinksNow;
+  set shrinks(bool value) {
+    if (value == _shrinksNow) return;
+    _shrinksNow = value;
+    markNeedsLayout();
+  }
+
   static const double _gap = 14;
   static const double _below = 10;
+  static const double _leastControl = 90;
   static const double _comfortable = 170;
 
   RenderBox get _text => firstChild!;
@@ -177,9 +200,15 @@ class _RenderTextAndControl extends RenderBox
     double width,
     Size Function(RenderBox child, BoxConstraints constraints) measure,
   ) {
-    final control = measure(_control, BoxConstraints(maxWidth: width));
     final wanted =
         math.min(_comfortable, _text.getMaxIntrinsicWidth(double.infinity));
+    final left = width - wanted - _gap;
+    final control = measure(
+      _control,
+      BoxConstraints(
+        maxWidth: _shrinksNow && left >= _leastControl ? left : width,
+      ),
+    );
     final beside = width - control.width - _gap;
     if (beside >= wanted) {
       final text = measure(_text, BoxConstraints.tightFor(width: beside));

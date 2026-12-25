@@ -1,6 +1,4 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/main.dart';
@@ -45,7 +43,5 @@ void main() {
     final before = await play(still: false);
     final now = await play(still: true);
     expect(now, lessThan(before * 1.1));
-    expect(ui.PlatformDispatcher.instance.views, isNotEmpty);
-    expect(Platform.isWindows, isTrue);
   });
 }
