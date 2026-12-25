@@ -200,8 +200,11 @@ class _RenderTextAndControl extends RenderBox
     double width,
     Size Function(RenderBox child, BoxConstraints constraints) measure,
   ) {
-    final wanted =
-        math.min(_comfortable, _text.getMaxIntrinsicWidth(double.infinity));
+    // Text beside a dropdown may wrap sooner, so the value stays readable.
+    final wanted = math.min(
+      _shrinksNow ? 110.0 : _comfortable,
+      _text.getMaxIntrinsicWidth(double.infinity),
+    );
     final left = width - wanted - _gap;
     final control = measure(
       _control,

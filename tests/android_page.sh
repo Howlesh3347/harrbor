@@ -48,10 +48,10 @@ run=$!
 sent=""
 while kill -0 $run 2>/dev/null; do
   sleep 3
-  if [ -z "$sent" ] && adb logcat -d 2>/dev/null | grep -q "ready for sharing"; then
-    id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep harrbor_share.png | grep -o '_id=[0-9]*' | head -1 | cut -d= -f2)
+  if [ -z "$sent" ] && [ "$(adb logcat -d 2>/dev/null | grep -c "ready for sharing" || true)" -gt 0 ]; then
+    id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep harrbor_share.png | grep -o '_id=[0-9]*' | cut -d= -f2 | tail -1 || true)
     [ -n "$id" ] || { echo "The picture is not in the gallery yet"; continue; }
-    adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep -q com.harrbor || { echo "Harrbor is not in the share menu"; kill $run; exit 1; }
+    [ "$(adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep -c com.harrbor || true)" -gt 0 ] || { echo "Harrbor is not in the share menu"; kill $run; exit 1; }
     adb shell am start -a android.intent.action.SEND -t image/png --grant-read-uri-permission \
       --eu android.intent.extra.STREAM "content://media/external/images/media/$id" \
       -n com.harrbor.harrbor_app/.ShareActivity

@@ -19,7 +19,12 @@ void main() {
       final frames = <FrameTiming>[];
       await tester.pumpWidget(HarrborApp(key: UniqueKey(), runtime: runtime));
       if (!still) {
-        final all = tester.widget<SnapshotWidget>(find.byType(SnapshotWidget));
+        final all = tester.widget<SnapshotWidget>(find
+            .ancestor(
+              of: find.byKey(const ValueKey('hub')),
+              matching: find.byType(SnapshotWidget),
+            )
+            .first);
         all.controller.addListener(() => all.controller.allowSnapshotting = false);
       }
       binding.addTimingsCallback(frames.addAll);

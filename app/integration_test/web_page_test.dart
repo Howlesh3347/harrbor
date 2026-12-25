@@ -18,7 +18,8 @@ void main() {
       theme: HarrborTheme.dark(HarrborThemeTokens.darkDefaults),
       home: Scaffold(body: WebAppView(name: 'Page', page: page)),
     ));
-    final end = DateTime.now().add(const Duration(seconds: 40));
+    // The very first page on a PC sets up the web engine.
+    final end = DateTime.now().add(const Duration(seconds: 90));
     while (page.loading && page.problem == null && DateTime.now().isBefore(end)) {
       await tester.pump(const Duration(milliseconds: 200));
     }
