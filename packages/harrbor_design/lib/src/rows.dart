@@ -96,23 +96,23 @@ class HarrborSettingsRow extends StatelessWidget {
                 ? text
                 : HarrborTextAndControl(text: text, control: trailing!),
           ),
-          if (opensPage) ...[
-            if (value != null)
-              Flexible(
-                flex: 0,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 130),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Text(
-                      value!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: t.textLabel, fontSize: 13),
-                    ),
+          if (value != null)
+            Flexible(
+              flex: 0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 130),
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Text(
+                    value!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.textLabel, fontSize: 13),
                   ),
                 ),
               ),
+            ),
+          if (opensPage) ...[
             const SizedBox(width: 6),
             Icon(Icons.chevron_right_rounded, size: 20, color: t.textLabel),
           ],

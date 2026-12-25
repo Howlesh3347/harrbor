@@ -62,7 +62,7 @@ class _AppSignInGroupState extends State<AppSignInGroup> {
   Future<void> _connect(AppSignIn app) async {
     final client = widget.runtime.connection.client;
     if (client == null) return;
-    final key = TextEditingController();
+    var key = '';
     final done = await showHarrborDialog<bool>(
       context: context,
       title: 'Use the Harrbor sign-in for ${app.name}',
@@ -71,7 +71,7 @@ class _AppSignInGroupState extends State<AppSignInGroup> {
           'and systemConfig.update.',
       content: HarrborField(
         key: const ValueKey('immich_key'),
-        controller: key,
+        onChanged: (text) => key = text,
         label: '${app.name} key',
         obscure: true,
         autofocus: true,
@@ -85,11 +85,9 @@ class _AppSignInGroupState extends State<AppSignInGroup> {
         ),
       ],
     );
-    final text = key.text;
-    key.dispose();
     if (done != true || !mounted) return;
     try {
-      await client.connectImmich(text);
+      await client.connectImmich(key);
     } on AppSignInException catch (err) {
       widget.runtime.notifications.show(
         title: '${app.name} is not connected',
