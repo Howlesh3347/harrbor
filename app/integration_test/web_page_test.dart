@@ -229,7 +229,8 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
   testWidgets('says so when an address does not exist', (tester) async {
     final page = makeWebPage(Uri.parse('https://nothing-here.invalid'));
     await show(tester, page);
-    for (var i = 0; i < 25; i++) {
+    // Long enough for the web engine to try again by itself a few times.
+    for (var i = 0; i < 75; i++) {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Try again'), findsOneWidget);
     }

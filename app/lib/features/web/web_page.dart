@@ -107,6 +107,7 @@ class _WindowsWebPage extends WebPage {
   bool _ready = false;
   bool _failed = false;
   Timer? _stillLoading;
+  Timer? _arrived;
 
   Future<void> _start() async {
     try {
@@ -120,6 +121,7 @@ class _WindowsWebPage extends WebPage {
         // the second load is often lost.
         onPageStarted: (address) {
           _failed = false;
+          _arrived?.cancel();
           if (_isOutside(address)) {
             _setLoading(false);
             unawaited(_web.cancelNavigate());
@@ -129,9 +131,16 @@ class _WindowsWebPage extends WebPage {
           }
         },
         onPageFinished: (address) {
-          // Also reported after an error. The web engine tries again by itself,
-          // so the message stays until a page really arrived.
-          if (!_failed) problem = null;
+          // Also reported around an error, sometimes just before it. The web
+          // engine tries again by itself, so the message stays until a page
+          // arrived and no error followed.
+          if (!_failed && problem != null) {
+            _arrived?.cancel();
+            _arrived = Timer(
+              const Duration(milliseconds: 500),
+              () => update(() => problem = null),
+            );
+          }
           _setLoading(false);
           // It was there before it could be stopped.
           if (_isOutside(address)) unawaited(_web.goBack());
@@ -140,6 +149,7 @@ class _WindowsWebPage extends WebPage {
         onHistoryChanged: () => unawaited(_checkBack()),
         onWebResourceError: (error) {
           _failed = true;
+          _arrived?.cancel();
           if (error.errorCode == _connectionAborted) return;
           update(() => problem = 'The page could not be reached.');
         },
@@ -202,6 +212,7 @@ class _WindowsWebPage extends WebPage {
   @override
   void dispose() {
     _stillLoading?.cancel();
+    _arrived?.cancel();
     super.dispose();
     unawaited(_web.dispose().catchError((Object _) {}));
   }
