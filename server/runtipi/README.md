@@ -45,6 +45,12 @@ page is Harrbor's, at `api.harrbor.com/sign-in`.
 
 Our own apps are in `server/app-store`.
 
+## After any change here
+
+`docker exec harrbor-api python check_live.py` opens every app the way Harrbor
+does. On 25 Dec 2026 a restart made Runtipi add its inner port (8543) to every
+address, and no app opened in Harrbor; harrbor-api now leaves that port out.
+
 ## Sign-in
 
 `RUNTIPI_FORWARD_AUTH_URL` in `harrbor.env` makes the router ask harrbor-api

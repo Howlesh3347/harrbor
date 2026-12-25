@@ -45,7 +45,8 @@ class FakeRuntipi:
         name, args = body["params"]["name"], body["params"]["arguments"]
         self.calls.append((name, args))
         app = {"urn": "notes:shop", "name": "Notes", "status": "running", "version": 1,
-               "accessUrls": {"exposed": "https://notes.example.com", "direct": None, "local": None}}
+               # Runtipi adds its inner port; nobody outside can use it.
+               "accessUrls": {"exposed": "https://notes.example.com:8543", "direct": None, "local": None}}
         answers = {
             "list_apps": {"apps": [app]},
             "search_apps": {"data": [{"urn": "notes:shop", "name": "Notes", "short_desc": "Write",

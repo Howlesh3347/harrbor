@@ -28,6 +28,8 @@ from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
+from server_apps import public_address
+
 COOKIE = "__Secure-harrbor"
 MODES = ("both", "password")
 IDLE_DAYS = 30
@@ -183,7 +185,7 @@ class SignIn:
         apps = self.config.runtipi.call("list_apps").get("apps") or []
         found = {}
         for app in apps:
-            host = urlsplit(str((app.get("accessUrls") or {}).get("exposed") or "")).hostname
+            host = urlsplit(public_address(app) or "").hostname
             if host:
                 found[host] = (app["urn"].split(":")[0], app["urn"], app["name"])
         if found != self.addresses():
@@ -595,7 +597,7 @@ def create_sign_in_router(sign_in: SignIn, immich: Any | None = None) -> APIRout
         items = []
         for app in sign_in.refresh_addresses():
             urn, app_id = app["urn"], app["urn"].split(":")[0]
-            if not (app.get("accessUrls") or {}).get("exposed"):
+            if not public_address(app):
                 continue
             item = {"app": app_id, "urn": urn, "name": app["name"], "mode": sign_in.mode(app_id), "choices": list(MODES)}
             if immich is not None and app_id == "immich":

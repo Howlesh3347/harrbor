@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -199,6 +200,15 @@ def build_form(info: dict[str, Any], values: dict[str, Any], *, address: str, do
     return form
 
 
+def public_address(app: dict[str, Any]) -> str | None:
+    """Where an app is opened. Runtipi may add the port it listens on behind our
+    entrance; from outside every app is on the normal one."""
+    url = urlsplit(str((app.get("accessUrls") or {}).get("exposed") or ""))
+    if not url.hostname:
+        return None
+    return urlunsplit(("https", url.hostname, url.path, url.query, ""))
+
+
 def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
     client = RuntipiClient(config)
     router = APIRouter(prefix="/api/v1/apps", dependencies=[Depends(config.require_auth)])
@@ -239,7 +249,7 @@ def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
         apps = client.call("list_apps").get("apps") or []
         return {
             "apps": [
-                {"urn": a["urn"], "name": a["name"], "status": a["status"], "url": (a.get("accessUrls") or {}).get("exposed")}
+                {"urn": a["urn"], "name": a["name"], "status": a["status"], "url": public_address(a)}
                 for a in apps
             ]
         }
@@ -296,7 +306,7 @@ def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
             "domain": config.domain,
             "must_protect": urn.endswith(f":{OWN_STORE}"),
             "status": app.get("status") if app else None,
-            "url": (data.get("accessUrls") or {}).get("exposed"),
+            "url": public_address(data),
             "update_available": bool(app) and latest > (app.get("version") or 0),
             "new_version": str(meta.get("latestDockerVersion") or ""),
             # Runtipi makes random values itself.

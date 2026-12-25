@@ -48,10 +48,13 @@ def logo(colour="#FF8800", around="#FFFFFF"):
 class FakeRuntipi:
     apps = [("foto-scale:harrbor", "Foto Scale", True), ("immich:migrated", "Immich", False), ("open:migrated", "Open", False)]
 
+    # Runtipi adds the port it listens on behind our entrance.
+    port = ":8543"
+
     def call(self, tool, args=None):
         if tool == "list_apps":
             return {"apps": [
-                {"urn": u, "name": n, "status": "running", "accessUrls": {"exposed": f"https://{u.split(':')[0]}.harrbor.com"}}
+                {"urn": u, "name": n, "status": "running", "accessUrls": {"exposed": f"https://{u.split(':')[0]}.harrbor.com{self.port}"}}
                 for u, n, _ in self.apps]}
         return {"app": {"enableAuth": next(p for u, _, p in self.apps if u == args["urn"])}}
 
