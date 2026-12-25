@@ -181,28 +181,40 @@ class _ShareScreenState extends State<ShareScreen> {
 
   Widget _previews(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
+    const most = 12;
     final wide = (96 * MediaQuery.devicePixelRatioOf(context)).round();
-    return SizedBox(
-      height: 96,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: widget.files.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (_, i) => ClipRRect(
-          borderRadius: BorderRadius.circular(t.radiusToast),
-          child: Container(
-            width: 96,
-            color: t.buttonFill,
-            child: Image.file(
-              widget.files[i].file,
+    final more = _count - most;
+    Widget tile(Widget child) => Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(t.radiusToast),
+            child: Container(
+              width: 96,
+              height: 96,
+              color: t.buttonFill,
+              alignment: Alignment.center,
+              child: child,
+            ),
+          ),
+        );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final f in widget.files.take(most))
+            tile(Image.file(
+              f.file,
+              width: 96,
+              height: 96,
               fit: BoxFit.cover,
               cacheWidth: wide,
               gaplessPlayback: true,
               errorBuilder: (_, __, ___) =>
                   Icon(Icons.image_outlined, color: t.textLabel),
-            ),
-          ),
-        ),
+            )),
+          if (more > 0)
+            tile(Text('+$more', style: TextStyle(color: t.textSecondary))),
+        ],
       ),
     );
   }
