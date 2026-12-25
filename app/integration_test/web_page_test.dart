@@ -37,8 +37,16 @@ void main() {
   });
 
   testWidgets('the first visit takes the signed-in link', (tester) async {
+    final outside = <String>[];
+    final before = WebPage.openOutside;
+    WebPage.openOutside = (address) async {
+      outside.add(address);
+      return true;
+    };
+    addTearDown(() => WebPage.openOutside = before);
     final page = makeWebPage(
-      Uri.parse('https://nothing-here.invalid'),
+      // The same site as the link, as the sign-in and the apps are.
+      Uri.parse('https://nothing-here.example.com'),
       start: Future.delayed(
         const Duration(milliseconds: 700),
         () => Uri.parse('https://example.com'),
@@ -46,6 +54,7 @@ void main() {
     );
     await show(tester, page);
     expect(page.problem, isNull, reason: 'the link was opened, not the app');
+    expect(outside, isEmpty);
     expect(page.loading, isFalse);
     await tester.pumpWidget(const SizedBox());
     page.dispose();
