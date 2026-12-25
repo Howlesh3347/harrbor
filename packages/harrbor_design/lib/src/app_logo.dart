@@ -174,7 +174,7 @@ class HarrborLogo {
     }
 
     final out = Uint8List.fromList(pixels);
-    var left = width, top = height, right = -1, bottom = -1, filled = 0;
+    var left = width, top = height, right = -1, bottom = -1;
     for (var y = 0; y < height; y++) {
       for (var x = 0; x < width; x++) {
         final p = y * width + x;
@@ -199,7 +199,6 @@ class HarrborLogo {
         }
         // Faint shadows do not count towards the size.
         if (away(i) < 60) continue;
-        filled++;
         if (x < left) left = x;
         if (x > right) right = x;
         if (y < top) top = y;
@@ -215,6 +214,13 @@ class HarrborLogo {
       right + 1.0,
       bottom + 1.0,
     );
+    // Light parts inside the outline belong to the logo as well.
+    var filled = 0;
+    for (var y = top; y <= bottom; y++) {
+      for (var x = left; x <= right; x++) {
+        if (outside[y * width + x] == 0) filled++;
+      }
+    }
     final square = part.width / part.height;
     final isTile = square > 0.92 &&
         square < 1.09 &&

@@ -38,7 +38,8 @@ void _tile(Canvas c) {
     RRect.fromLTRBR(26, 26, 230, 230, const Radius.circular(46)),
     Paint()..color = const Color(0xFF3D3420),
   );
-  c.drawCircle(const Offset(128, 128), 50, Paint()..color = const Color(0xFFF6DDB2));
+  // Light, and a good part of the tile, like Wealthfolio's.
+  c.drawCircle(const Offset(128, 128), 66, Paint()..color = const Color(0xFFFAF4E8));
 }
 
 Future<ui.Image> _draw(void Function(Canvas) what) {
