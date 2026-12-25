@@ -33,6 +33,7 @@ void main() {
     var asked = 0;
     await HttpOverrides.runWithHttpOverrides(() async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final port = server.port;
       server.listen((r) {
         asked++;
         expect(r.headers.value('authorization'), 'Bearer x');
@@ -42,7 +43,7 @@ void main() {
       });
       ServerLogo logo() => ServerLogo(
             'notes:shop',
-            address: Uri.parse('http://127.0.0.1:${server.port}/logo'),
+            address: Uri.parse('http://127.0.0.1:$port/logo'),
             headers: const {'authorization': 'Bearer x'},
             folder: folder,
           );

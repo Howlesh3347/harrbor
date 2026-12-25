@@ -32,13 +32,18 @@ class _ServerMetersState extends State<ServerMeters> {
   @override
   void initState() {
     super.initState();
-    widget.connection.addListener(_poll.now);
+    widget.connection.addListener(_changed);
     _poll.start();
+  }
+
+  void _changed() {
+    setState(() {});
+    _poll.now();
   }
 
   @override
   void dispose() {
-    widget.connection.removeListener(_poll.now);
+    widget.connection.removeListener(_changed);
     _poll.dispose();
     super.dispose();
   }

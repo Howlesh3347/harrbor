@@ -49,7 +49,7 @@ void main() {
     expect(server.lastBody, {'mode': 'password'});
     expect(inRow('foto-scale', find.text('Password only')), findsOneWidget);
     // Runtipi has nothing to choose.
-    expect(inRow('runtipi', find.byType(HarrborSelect<AppSignInMode>)), findsNothing);
+    expect(inRow('runtipi', find.byIcon(Icons.lock_outline_rounded)), findsOneWidget);
     expect(inRow('runtipi', find.text('Password and code')), findsOneWidget);
   });
 
