@@ -3,6 +3,8 @@
 #   left in browsers with one that removes itself (harrbor-api).
 # foto-scale-extension: the browser extension has no Harrbor sign-in. These
 #   addresses check Foto Scale's own token instead; the rest stays signed in.
+# runtipi-page: Runtipi's own page can install and remove everything, so the
+#   Harrbor password and code come before its own sign-in.
 http:
   routers:
     harrbor-retired-worker:
@@ -19,7 +21,20 @@ http:
         - websecure
       tls: {}
       service: foto-scale-extension
+    runtipi-page:
+      rule: "Host(`harrbor.com`) || Host(`runtipi.harrbor.com`)"
+      entryPoints:
+        - web
+      middlewares:
+        - harrbor-sign-in
+      service: dashboard@docker
   middlewares:
+    harrbor-sign-in:
+      forwardAuth:
+        address: "http://harrbor-api:8080/sign-in/check"
+        authRequestHeaders:
+          - Cookie
+        trustForwardHeader: false
     harrbor-retired-worker:
       replacePath:
         path: /retired-worker.js

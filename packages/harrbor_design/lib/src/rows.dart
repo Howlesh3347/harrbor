@@ -100,7 +100,7 @@ class HarrborSettingsRow extends StatelessWidget {
             Flexible(
               flex: 0,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 130),
+                constraints: const BoxConstraints(maxWidth: 170),
                 child: Padding(
                   padding: const EdgeInsets.only(left: 10),
                   child: Text(

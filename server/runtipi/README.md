@@ -38,12 +38,24 @@ Apps are installed without open ports, at `<name>.harrbor.com`.
 
 The tunnel sends `*.harrbor.com` to `https://127.0.0.1:8543`, Runtipi's secure
 entrance, with origin name `tipi.local` and CA `/etc/harrbor/runtipi-ca.pem`.
-**Never point it at port 8180**: Runtipi only asks for its sign-in on the secure
+**Never point it at port 8180**: the sign-in is only asked for on the secure
 entrance, so apps would be open to anyone. `harrbor.com` and
 `runtipi.harrbor.com` go to port 8180, which serves Runtipi itself. The sign-in
-page for apps is always at `harrbor.com/login`.
+page is Harrbor's, at `api.harrbor.com/sign-in`.
 
 Our own apps are in `server/app-store`.
+
+## Sign-in
+
+`RUNTIPI_FORWARD_AUTH_URL` in `harrbor.env` makes the router ask harrbor-api
+(`sign_in.py`) instead of Runtipi before it opens an app that is installed with
+its sign-in on. `harrbor-routes.yml` puts the same check in front of Runtipi's
+own page. Immich is not behind it: its phone app could not get in. It signs in
+through Harrbor instead (`oidc.py`, OpenID Connect).
+
+To go back: remove that line, then `./tipi restart`. Runtipi's own sign-in is
+used again at once. If harrbor-api is stopped, apps answer with an error rather
+than open.
 
 ## Rules
 
