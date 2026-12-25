@@ -227,14 +227,16 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
   });
 
   testWidgets('says so when an address does not exist', (tester) async {
-    final page = makeWebPage(Uri.parse('https://nothing-here.invalid'));
-    await show(tester, page);
-    // Long enough for the web engine to try again by itself a few times.
-    for (var i = 0; i < 75; i++) {
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Try again'), findsOneWidget);
+    // Windows does not give the same reason every time.
+    for (var n = 0; n < 8; n++) {
+      final page = makeWebPage(Uri.parse('https://nothing-here.invalid'));
+      await show(tester, page);
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Try again'), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox());
+      page.dispose();
     }
-    await tester.pumpWidget(const SizedBox());
-    page.dispose();
   });
 }

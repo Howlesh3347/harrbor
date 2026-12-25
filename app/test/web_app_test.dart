@@ -27,6 +27,12 @@ void main() {
     expect(inside('file:///etc/passwd'), isFalse);
   });
 
+  test('an aborted visit is a download only when a page is already there', () {
+    expect(windowsVisitFailed(9, pageShown: true), isFalse);
+    expect(windowsVisitFailed(9, pageShown: false), isTrue);
+    expect(windowsVisitFailed(13, pageShown: true), isTrue);
+  });
+
   test('the message after an update is about this version', () {
     expect(kWhatsNew.version, kHarrborAppVersion);
     expect(kWhatsNew.text.length, inInclusiveRange(15, 110));

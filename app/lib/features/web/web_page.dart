@@ -36,6 +36,14 @@ bool staysInside(Uri home, Uri url) {
   return url.host == site || url.host.endsWith('.$site');
 }
 
+/// Whether a failed visit on Windows gets a message. "Connection aborted" is what
+/// a link reports when it turns out to be a download, but also some addresses
+/// that cannot be reached. With a page already there it is a download.
+bool windowsVisitFailed(int code, {required bool pageShown}) {
+  const connectionAborted = 9;
+  return code != connectionAborted || !pageShown;
+}
+
 /// A web page that stays loaded while its window is open or in the background.
 /// Uses the web engine Windows and Android already have.
 abstract class WebPage extends ChangeNotifier {
@@ -95,9 +103,6 @@ class _WindowsWebPage extends WebPage {
       '${Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path}'
       r'\Harrbor\web';
 
-  /// Reported when a link turns out to be a download.
-  static const _connectionAborted = 9;
-
   final _web = win.WinWebViewController(
     params: win.WindowsWebViewControllerCreationParams(
       userDataFolder: _profile,
@@ -106,8 +111,8 @@ class _WindowsWebPage extends WebPage {
   final Future<Uri>? _first;
   bool _ready = false;
   bool _failed = false;
+  bool _pageShown = false;
   Timer? _stillLoading;
-  Timer? _arrived;
 
   Future<void> _start() async {
     try {
@@ -121,7 +126,6 @@ class _WindowsWebPage extends WebPage {
         // the second load is often lost.
         onPageStarted: (address) {
           _failed = false;
-          _arrived?.cancel();
           if (_isOutside(address)) {
             _setLoading(false);
             unawaited(_web.cancelNavigate());
@@ -131,15 +135,11 @@ class _WindowsWebPage extends WebPage {
           }
         },
         onPageFinished: (address) {
-          // Also reported around an error, sometimes just before it. The web
-          // engine tries again by itself, so the message stays until a page
-          // arrived and no error followed.
-          if (!_failed && problem != null) {
-            _arrived?.cancel();
-            _arrived = Timer(
-              const Duration(milliseconds: 500),
-              () => update(() => problem = null),
-            );
+          // Also reported after an error. The web engine tries again by itself,
+          // so the message stays until a page really arrived.
+          if (!_failed) {
+            problem = null;
+            _pageShown = true;
           }
           _setLoading(false);
           // It was there before it could be stopped.
@@ -149,8 +149,7 @@ class _WindowsWebPage extends WebPage {
         onHistoryChanged: () => unawaited(_checkBack()),
         onWebResourceError: (error) {
           _failed = true;
-          _arrived?.cancel();
-          if (error.errorCode == _connectionAborted) return;
+          if (!windowsVisitFailed(error.errorCode, pageShown: _pageShown)) return;
           update(() => problem = 'The page could not be reached.');
         },
       ));
@@ -212,7 +211,6 @@ class _WindowsWebPage extends WebPage {
   @override
   void dispose() {
     _stillLoading?.cancel();
-    _arrived?.cancel();
     super.dispose();
     unawaited(_web.dispose().catchError((Object _) {}));
   }
