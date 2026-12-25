@@ -173,6 +173,15 @@ class SignInTests(unittest.TestCase):
         self.assertEqual(self.browser.post("/sign-in", data=data).status_code, 303)
         self.assertEqual(self.new_browser().post("/sign-in", data=data).status_code, 401)
 
+    def test_code_is_asked_in_six_slots(self):
+        first = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD})
+        self.assertEqual(first.text.count("<i></i>"), 6)
+        self.assertIn('autocomplete="one-time-code"', first.text)
+        # Only the page's own script may run.
+        nonce = re.search(r'<script nonce="([^"]+)"', first.text).group(1)
+        self.assertIn(f"script-src 'nonce-{nonce}'", first.headers["content-security-policy"])
+        self.assertNotIn("<script", self.browser.get("/sign-in", params={"to": FOTO}).text)
+
     def test_recovery_code_has_its_own_step_with_letters(self):
         first = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD})
         data = {"to": FOTO, "challenge": self.challenge(first), "code": ""}

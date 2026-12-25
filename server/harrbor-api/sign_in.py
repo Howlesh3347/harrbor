@@ -347,6 +347,15 @@ label{display:block;margin-bottom:8px;font-size:14px;font-weight:550}
 input:not([type=hidden]):not(.name){width:100%%;height:50px;padding:0 15px;border-radius:12px;border:1px solid %(line)s;
  background:%(field)s;color:%(text)s;font:inherit;text-align:center}
 input.code{font-size:21px;letter-spacing:.16em;text-indent:.16em;font-variant-numeric:tabular-nums}
+.slots{--gap:8px;--slot:min(46px,calc((100cqw - 40px)/6));--step:calc(var(--slot) + var(--gap));
+ position:relative;display:flex;justify-content:center;gap:var(--gap);overflow:clip}
+form{container-type:inline-size}
+.slots i{width:var(--slot);height:58px;border-radius:14px;border:1px solid %(line)s;background:%(field)s}
+.slots i.now,.slots:not(.live):focus-within i{border:2px solid %(accent)s}
+.slots input:not([type=hidden]):not(.name){position:absolute;top:0;left:calc(50%% - 3*var(--step) + var(--gap)/2);height:58px;
+ width:calc(7*var(--step));padding:0 0 0 calc(var(--slot)/2 - .5ch);border:0;border-radius:0;background:none;text-align:left;outline:0;
+ font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:calc(var(--step) - 1ch);
+ clip-path:inset(0 calc(var(--step) + var(--gap)) 0 0);caret-color:transparent}
 input:focus{outline:2px solid %(accent)s;outline-offset:1px;border-color:transparent}
 button{width:100%%;height:50px;margin-top:16px;border:0;border-radius:12px;background:%(accent)s;color:%(on_accent)s;
  font:inherit;font-weight:650;cursor:pointer}
@@ -356,6 +365,22 @@ button:focus-visible{outline:2px solid %(text)s;outline-offset:2px}
 button.other{height:44px;margin-top:8px;background:none;color:%(soft)s;font-size:14px;font-weight:500}
 button.other:hover{color:%(text)s}
 .name{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+"""
+
+
+# Six boxes over one field, so pasting and a phone's own code suggestion work.
+# Works without the script as well; the button is still there.
+SLOTS = """
+const f=document.getElementById("code"),b=f.parentNode,s=[...b.querySelectorAll("i")];let sent=false;
+b.classList.add("live");
+function show(){const on=document.activeElement===f;s.forEach((e,i)=>e.classList.toggle("now",on&&i===Math.min(f.value.length,5)))}
+f.removeAttribute("maxlength");
+f.addEventListener("input",()=>{f.value=f.value.replace(/\\D/g,"").slice(0,6);show();
+ if(f.value.length===6&&!sent){sent=true;f.form.requestSubmit()}});
+for(const e of ["focus","blur"])f.addEventListener(e,show);
+for(const e of ["select","click","keyup"])f.addEventListener(e,()=>f.setSelectionRange(6,6));
+addEventListener("pageshow",()=>{sent=false;show()});
+show();
 """
 
 
@@ -377,7 +402,8 @@ def render(name: str, look: Look, logo: str, *, to: str, step: str, challenge: s
         body = (
             f'<input type="hidden" name="challenge" value="{escape(challenge)}">'
             '<label for="code">6-digit code</label>'
-            f'<input class="code" id="code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" autofocus required{described}>'
+            f'<div class="slots">{"<i></i>" * 6}<input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" '
+            f'pattern="[0-9]{{6}}" title="6 digits" maxlength="6" autofocus required{described}></div>'
         )
         button = "Continue"
         after = '<button class="other" name="recovery" value="1" formnovalidate>Use a recovery code</button>'
@@ -399,12 +425,13 @@ def render(name: str, look: Look, logo: str, *, to: str, step: str, challenge: s
         if button
         else ""
     )
+    script = f'<script nonce="{nonce}">{SLOTS}</script>' if step == "code" else ""
     html = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
         f'<meta name="theme-color" content="{look.page}"><title>Sign in to {escape(name)}</title>'
         f'<style nonce="{nonce}">{style}</style></head><body><main>{logo}<h1>Sign in to {escape(name)}</h1>'
-        f"<p>{escape(line)}</p>{form}</main></body></html>"
+        f"<p>{escape(line)}</p>{form}</main>{script}</body></html>"
     )
     return HTMLResponse(
         html,
@@ -412,7 +439,7 @@ def render(name: str, look: Look, logo: str, *, to: str, step: str, challenge: s
         headers={
             **NO_STORE,
             # The last address is Immich's own phone app.
-            "Content-Security-Policy": f"default-src 'none'; img-src 'self'; style-src 'nonce-{nonce}'; base-uri 'none'; "
+            "Content-Security-Policy": f"default-src 'none'; img-src 'self'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; base-uri 'none'; "
             f"frame-ancestors 'none'; form-action 'self' https://{domain} https://*.{domain} app.immich:",
             "Referrer-Policy": "same-origin",
             "X-Content-Type-Options": "nosniff",
