@@ -338,15 +338,15 @@ STYLE = """
 html{background:%(page)s;color-scheme:dark}
 body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:32px 24px;
  color:%(text)s;font:16px/1.5 Inter,"Segoe UI",Roboto,system-ui,sans-serif}
-main{width:100%%;max-width:336px}
-img{display:block;object-fit:contain;border-radius:17px}
+main{width:100%%;max-width:336px;text-align:center}
+img{display:block;margin:0 auto;object-fit:contain;border-radius:17px}
 h1{margin:24px 0 4px;font-size:26px;line-height:1.25;font-weight:650;letter-spacing:-.01em}
 p{margin:0;color:%(soft)s}
 form{margin-top:28px}
 label{display:block;margin-bottom:8px;font-size:14px;font-weight:550}
 input:not([type=hidden]):not(.name){width:100%%;height:50px;padding:0 15px;border-radius:12px;border:1px solid %(line)s;
- background:%(field)s;color:%(text)s;font:inherit}
-input.code{font-size:21px;letter-spacing:.16em;font-variant-numeric:tabular-nums}
+ background:%(field)s;color:%(text)s;font:inherit;text-align:center}
+input.code{font-size:21px;letter-spacing:.16em;text-indent:.16em;font-variant-numeric:tabular-nums}
 input:focus{outline:2px solid %(accent)s;outline-offset:1px;border-color:transparent}
 button{width:100%%;height:50px;margin-top:16px;border:0;border-radius:12px;background:%(accent)s;color:%(on_accent)s;
  font:inherit;font-weight:650;cursor:pointer}

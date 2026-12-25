@@ -142,6 +142,7 @@ class SignInTests(unittest.TestCase):
         self.assertIn("Sign in to Foto Scale", page.text)
         self.assertIn("/sign-in/logo/foto-scale", page.text)
         self.assertIn(sign_in_module.LOOKS["foto-scale"].page, page.text)
+        self.assertIn("max-width:336px;text-align:center", page.text)
         done = self.sign_in(self.browser)
         self.assertEqual((done.status_code, done.headers["location"]), (303, FOTO))
         cookie = done.headers["set-cookie"].lower()
