@@ -36,6 +36,21 @@ void main() {
     }
   });
 
+  testWidgets('the first visit takes the signed-in link', (tester) async {
+    final page = makeWebPage(
+      Uri.parse('https://nothing-here.invalid'),
+      start: Future.delayed(
+        const Duration(milliseconds: 700),
+        () => Uri.parse('https://example.com'),
+      ),
+    );
+    await show(tester, page);
+    expect(page.problem, isNull, reason: 'the link was opened, not the app');
+    expect(page.loading, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    page.dispose();
+  });
+
   testWidgets('opening an app right after closing another always works',
       (tester) async {
     for (var i = 0; i < 25; i++) {
