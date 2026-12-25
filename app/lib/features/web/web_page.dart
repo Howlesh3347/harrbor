@@ -9,6 +9,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_win_floating/webview_win_floating.dart' as win;
 
 import '../../services/app_launcher.dart';
+import '../../services/page_holes.dart';
 
 /// Makes the page for an address. Tests pass their own.
 typedef WebPageMaker = WebPage Function(Uri home);
@@ -52,8 +53,8 @@ abstract class WebPage extends ChangeNotifier {
   String? problem;
   bool _disposed = false;
 
-  /// True when Windows draws the page over Harrbor's own picture. Nothing of
-  /// Harrbor can then show on top of it.
+  /// True when Windows draws the page over Harrbor's own picture. Harrbor then
+  /// shows on top of it only through `PageHoles`.
   bool get drawsOnTop => false;
 
   void reload();
@@ -140,6 +141,8 @@ class _WindowsWebPage extends WebPage {
       ));
       await _web.loadRequest(home);
       update(() => _ready = true);
+      // It is a new window to Windows, still without holes.
+      PageHoles.refresh();
     } catch (_) {
       update(() {
         loading = false;

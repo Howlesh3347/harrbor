@@ -52,17 +52,13 @@ void main() {
     });
   }
 
-  testWidgets('a full window covers the screen and still leads home',
-      (tester) async {
-    var home = 0;
-    var toggled = 0;
+  testWidgets('a full window is all content', (tester) async {
     late double corner;
     await _pump(
       tester,
       HarrborWindow(
         full: true,
-        onToggleFull: () => toggled++,
-        onTapOutside: () => home++,
+        onToggleFull: () {},
         onClose: () {},
         child: Builder(builder: (context) {
           corner = HarrborWindow.cornerSpace(context);
@@ -75,12 +71,8 @@ void main() {
       tester.getRect(find.byKey(const ValueKey('content'))),
       const Rect.fromLTWH(0, 0, 1440, 900),
     );
-    final first = tester.getRect(find.byTooltip('Home'));
-    expect(first.left, greaterThanOrEqualTo(1440 - corner - 10));
-    expect(first.top, greaterThanOrEqualTo(8), reason: 'the top edge belongs to the window bar');
-    await tester.tap(find.byTooltip('Home'));
-    await tester.tap(find.byTooltip('Show in a window'));
-    expect((home, toggled), (1, 1));
+    expect(corner, 0);
+    expect(find.byType(Tooltip), findsNothing, reason: 'no buttons');
   });
 
   testWidgets('log panel leaves the wheel to the page until it is clicked',

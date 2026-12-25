@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/features/web/web_app_view.dart';
 import 'package:harrbor_app/features/web/web_page.dart';
+import 'package:harrbor_app/services/page_holes.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,14 +134,70 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           area.center,
           area.topLeft + const Offset(6, 6),
           area.bottomRight - const Offset(6, 6),
-          area.topCenter - const Offset(0, 12),
+          if (!full) area.topCenter - const Offset(0, 12),
         ])
           p * scale,
       ]);
       debugPrint('full: $full, area: $area, seen: $seen');
       expect(seen.take(3), everyElement('FF00FF'));
-      expect(seen.last, isNot('FF00FF'));
+      if (!full) expect(seen.last, isNot('FF00FF'));
     }
+    await tester.pumpWidget(const SizedBox());
+    page.dispose();
+  });
+
+  testWidgets('Harrbor shows through a hole in the page',
+      (tester) async {
+    final page = makeWebPage(Uri.parse(
+      'data:text/html,<body style="margin:0;background:%23ff00ff"></body>',
+    ));
+    addTearDown(() => PageHoles.set('test', null));
+    const hole = Rect.fromLTWH(300, 200, 120, 200);
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Stack(
+        children: [
+          Positioned.fill(
+            child: ListenableBuilder(
+              listenable: page,
+              builder: (context, _) => page.build(context),
+            ),
+          ),
+          Positioned.fromRect(
+            rect: hole,
+            child: const ColoredBox(color: Color(0xFF00FF00)),
+          ),
+        ],
+      ),
+    ));
+    Future<void> wait() async {
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    for (var i = 0; i < 400 && page.loading; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await wait();
+    final scale = tester.view.devicePixelRatio;
+    final spots = [
+      hole.center * scale,
+      (hole.topLeft + const Offset(2, 2)) * scale,
+      (hole.centerLeft - const Offset(6, 0)) * scale,
+      (hole.centerRight + const Offset(6, 0)) * scale,
+    ];
+    expect(await pixels(spots), everyElement('FF00FF'));
+    PageHoles.set('test', RRect.fromRectAndRadius(hole, const Radius.circular(20)));
+    await wait();
+    var seen = await pixels(spots);
+    debugPrint('hole open: $seen');
+    expect(seen, ['00FF00', 'FF00FF', 'FF00FF', 'FF00FF']);
+    PageHoles.set('test', null);
+    await wait();
+    seen = await pixels(spots);
+    debugPrint('hole closed: $seen');
+    expect(seen, everyElement('FF00FF'));
     await tester.pumpWidget(const SizedBox());
     page.dispose();
   });

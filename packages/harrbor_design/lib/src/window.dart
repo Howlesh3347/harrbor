@@ -24,7 +24,7 @@ enum HarrborWindowSize {
 
 /// The one window every Harrbor menu, module and tool opens in: a card that
 /// rises from the bottom edge, with round buttons in its corner. With [full] it
-/// fills the screen instead, and the corner also leads back home.
+/// fills the screen and has no buttons of its own: `HarrborEdgePanel` does that.
 ///
 /// The wallpaper around it stays as bright as it was. Do not add a scrim, and
 /// do not build a second window style: add a [HarrborWindowSize] instead.
@@ -42,10 +42,6 @@ class HarrborWindow extends StatefulWidget {
     this.onToggleFull,
   });
 
-  /// Height of the bar an app shows at the top of a [full] window. The corner
-  /// buttons are centred on it.
-  static const double slimBar = 48;
-
   static const double _button = 32;
   static const double _buttonGap = 8;
 
@@ -55,7 +51,7 @@ class HarrborWindow extends StatefulWidget {
   /// Space content leaves at the top right for the corner buttons.
   static double cornerSpace(BuildContext context) {
     final buttons = _scope(context)?.buttons ?? 1;
-    return buttons * (_button + _buttonGap) + 4;
+    return buttons == 0 ? 0 : buttons * (_button + _buttonGap) + 4;
   }
 
   /// Whether the window around [context] fills the screen.
@@ -73,8 +69,7 @@ class HarrborWindow extends StatefulWidget {
   final Widget child;
   final VoidCallback onClose;
 
-  /// Defaults to [onClose]. In a [full] window, where nothing is outside, the
-  /// Home button does the same.
+  /// Defaults to [onClose].
   final VoidCallback? onTapOutside;
   final HarrborWindowSize size;
 
@@ -92,7 +87,7 @@ class HarrborWindow extends StatefulWidget {
   /// Fills the whole screen.
   final bool full;
 
-  /// Shows a button that switches [full]. Null for windows that have one size.
+  /// Shows a button that makes it [full]. Null for windows that have one size.
   final VoidCallback? onToggleFull;
 
   @override
@@ -147,34 +142,22 @@ class _HarrborWindowState extends State<HarrborWindow> {
     final cardWidth = math.min(maxWidth, mq.size.width - 2 * sideGap);
     // Below the status bar of a phone.
     final inset = full ? mq.padding.top : 0.0;
-    final corner = full
-        ? (HarrborWindow.slimBar - HarrborWindow._button) / 2
-        : isDesktop
-            ? 18.0
-            : 12.0;
-    final home = widget.onTapOutside ?? widget.onClose;
+    final corner = isDesktop ? 18.0 : 12.0;
     final buttons = [
-      if (full)
+      if (!full) ...[
+        if (widget.onToggleFull != null)
+          _CornerButton(
+            key: const ValueKey('card_full'),
+            label: 'Fill the screen',
+            icon: Icons.open_in_full_rounded,
+            onTap: widget.onToggleFull!,
+          ),
         _CornerButton(
-          key: const ValueKey('card_home'),
-          label: 'Home',
-          icon: Icons.home_rounded,
-          onTap: home,
+          label: 'Close',
+          icon: Icons.close_rounded,
+          onTap: widget.onClose,
         ),
-      if (widget.onToggleFull != null)
-        _CornerButton(
-          key: const ValueKey('card_full'),
-          label: full ? 'Show in a window' : 'Fill the screen',
-          icon: full
-              ? Icons.close_fullscreen_rounded
-              : Icons.open_in_full_rounded,
-          onTap: widget.onToggleFull!,
-        ),
-      _CornerButton(
-        label: 'Close',
-        icon: Icons.close_rounded,
-        onTap: widget.onClose,
-      ),
+      ],
     ];
 
     // The same parts in the same order in both forms, so switching between
@@ -245,8 +228,8 @@ class _HarrborWindowState extends State<HarrborWindow> {
             ),
             Positioned(
               key: const ValueKey('card_corner'),
-              top: inset + corner,
-              right: math.max(corner, 10),
+              top: corner,
+              right: corner,
               child: Row(
                 spacing: HarrborWindow._buttonGap,
                 children: buttons,
@@ -262,7 +245,7 @@ class _HarrborWindowState extends State<HarrborWindow> {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: home,
+            onTap: widget.onTapOutside ?? widget.onClose,
           ),
         ),
         Positioned.fill(

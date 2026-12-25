@@ -185,6 +185,9 @@ void main() {
         await tester.pumpAndSettle();
         await _openFromDial(tester, 'half_dial_server:notes:shop');
         await _expectGolden('app_full', size);
+        await tester.tap(find.byKey(const ValueKey('edge_tab')));
+        await tester.pumpAndSettle();
+        await _expectGolden('app_full_panel', size);
       });
 
       testWidgets('sign in', (tester) async {

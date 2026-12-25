@@ -3,6 +3,7 @@ package com.harrbor.harrbor_app
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -161,6 +162,17 @@ class MainActivity : FlutterActivity() {
                         dir.mkdirs()
                     }
                     result.success(dir.absolutePath)
+                }
+
+                "keepBackAwayFrom" -> {
+                    // Swiping in from the edge means Back, except on the tab.
+                    val at = call.argument<List<Int>>("place")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.decorView.systemGestureExclusionRects =
+                            if (at == null) emptyList()
+                            else listOf(Rect(at[0], at[1], at[2], at[3]))
+                    }
+                    result.success(null)
                 }
 
                 "setLauncherIcon" -> {

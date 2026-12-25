@@ -38,6 +38,10 @@ class FlutterWindow : public Win32Window {
 
   void ConnectWindowButtons();
 
+  // Server apps are drawn by Windows on top of Harrbor. This opens holes in
+  // them, where Harrbor's own controls show through and take the mouse.
+  void CutHoles(const flutter::EncodableValue* arguments);
+
   // Windows notifications for messages from server apps.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> notices_;
   std::string notice_app_;

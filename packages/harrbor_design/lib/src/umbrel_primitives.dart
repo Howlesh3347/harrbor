@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'place_reporter.dart';
 import 'surfaces.dart';
 import 'tokens.dart';
 
@@ -514,10 +515,14 @@ class HarrborToastHost extends StatelessWidget {
     super.key,
     required this.controller,
     required this.child,
+    this.onPlace,
   });
 
   final HarrborNotificationController controller;
   final Widget child;
+
+  /// See [HarrborNotificationDeck.onPlace].
+  final ValueChanged<Rect?>? onPlace;
 
   @override
   Widget build(BuildContext context) {
@@ -529,7 +534,9 @@ class HarrborToastHost extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             child: Stack(
-              children: [HarrborNotificationDeck(controller: controller)],
+              children: [
+                HarrborNotificationDeck(controller: controller, onPlace: onPlace),
+              ],
             ),
           ),
         ),
@@ -543,12 +550,13 @@ class HarrborNotificationDeck extends StatefulWidget {
   const HarrborNotificationDeck({
     super.key,
     required this.controller,
+    this.onPlace,
   });
 
   final HarrborNotificationController controller;
 
-  /// How far down the screen a full deck reaches while it is stacked.
-  static double bottom(BuildContext context) => _top(context) + 76 + 20 + 8;
+  /// Where the messages are, for parts of the screen Harrbor does not draw.
+  final ValueChanged<Rect?>? onPlace;
 
   static double _top(BuildContext context) {
     final mq = MediaQuery.of(context);
@@ -585,7 +593,9 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
           right: isDesktop ? 32 : null,
           left: isDesktop ? null : (mq.size.width - width) / 2,
           width: width,
-          child: MouseRegion(
+          child: HarrborPlaceReporter(
+            onPlace: widget.onPlace,
+            child: MouseRegion(
             onEnter: (_) => setState(() => _expanded = true),
             onExit: (_) => setState(() => _expanded = false),
             child: _expanded
@@ -636,6 +646,7 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
                       ],
                     ),
                   ),
+          ),
           ),
         );
       },

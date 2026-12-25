@@ -80,6 +80,11 @@ void FlutterWindow::ConnectWindowButtons() {
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const HWND window = GetHandle();
     const std::string& name = call.method_name();
+    if (name == "holes") {
+      CutHoles(call.arguments());
+      result->Success();
+      return;
+    }
     // Posted, not sent: moving and closing run their own loops.
     if (name == "minimise") {
       PostMessage(window, WM_SYSCOMMAND, SC_MINIMIZE, 0);
@@ -100,6 +105,38 @@ void FlutterWindow::ConnectWindowButtons() {
     }
     result->Success(flutter::EncodableValue(IsZoomed(window) != 0));
   });
+}
+
+void FlutterWindow::CutHoles(const flutter::EncodableValue* arguments) {
+  // Left, top, right, bottom and corner of each hole, in pixels.
+  std::vector<int32_t> numbers;
+  if (arguments) {
+    if (const auto* list = std::get_if<std::vector<int32_t>>(arguments)) {
+      numbers = *list;
+    }
+  }
+  // The pages are inside Flutter's own window.
+  const HWND flutter_view = flutter_controller_->view()->GetNativeWindow();
+  for (HWND page = GetWindow(flutter_view, GW_CHILD); page;
+       page = GetWindow(page, GW_HWNDNEXT)) {
+    if (numbers.size() < 5) {
+      SetWindowRgn(page, nullptr, TRUE);
+      continue;
+    }
+    POINT at{0, 0};
+    MapWindowPoints(page, flutter_view, &at, 1);
+    // Far larger than any screen, so it stays right when the page grows.
+    HRGN shape = CreateRectRgn(0, 0, 32000, 32000);
+    for (size_t i = 0; i + 4 < numbers.size(); i += 5) {
+      HRGN hole = CreateRoundRectRgn(
+          numbers[i] - at.x, numbers[i + 1] - at.y, numbers[i + 2] - at.x + 1,
+          numbers[i + 3] - at.y + 1, numbers[i + 4] * 2, numbers[i + 4] * 2);
+      CombineRgn(shape, shape, hole, RGN_DIFF);
+      DeleteObject(hole);
+    }
+    // Windows owns the shape from here.
+    SetWindowRgn(page, shape, TRUE);
+  }
 }
 
 void FlutterWindow::ConnectNotices() {

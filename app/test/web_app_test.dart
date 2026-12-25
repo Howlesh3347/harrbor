@@ -5,6 +5,7 @@ import 'package:harrbor_app/bootstrap.dart';
 import 'package:harrbor_app/features/frame/window_frame.dart';
 import 'package:harrbor_app/features/web/web_page.dart';
 import 'package:harrbor_app/main.dart';
+import 'package:harrbor_app/services/page_holes.dart';
 import 'package:harrbor_app/version.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
@@ -127,26 +128,58 @@ void main() {
       await tapInDial(tester, 'server:notes:shop');
       final text = find.text('page notes.example.com');
       final page = tester.element(text);
-      final before = tester.getRect(text);
       await tester.tap(find.byKey(const ValueKey('card_full')));
-      await tester.pumpAndSettle();
+      await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(tester.element(text), same(page), reason: 'the page is not restarted');
-      final after = tester.getRect(text);
-      expect(after.left, 0);
-      expect(after.top, 30 + HarrborWindow.slimBar + 2);
-      expect(after.top, lessThan(before.top));
-      expect(after.bottomRight, Offset(size.width, size.height));
+      expect(
+        tester.getRect(text),
+        Rect.fromLTRB(0, 30, size.width, size.height),
+        reason: 'nothing but the page, below the status bar',
+      );
 
-      // Home leaves the app open; the next one fills the screen too.
-      await tester.tap(find.byKey(const ValueKey('card_home')));
-      await tester.pumpAndSettle();
-      expect(FakeWebPage.made.single.closed, isFalse);
-      expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
-      await tapInDial(tester, 'server:music:shop');
+      Future<void> inPanel(String key) async {
+        await tester.tap(find.byKey(const ValueKey('edge_tab')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('edge_panel')), findsNothing);
+      }
+
+      final notes = FakeWebPage.made.single;
+      await inPanel('edge_reload');
+      expect(notes.calls.last, 'reload');
+      notes.set(back: true);
+      await tester.pump();
+      await inPanel('edge_back');
+      expect(notes.calls.last, 'back');
+
+      // Another app opens from the panel, and both stay open.
+      await inPanel('edge_app_server:music:shop');
       expect(tester.getRect(find.text('page music.example.com')).left, 0);
-      await tester.tap(find.byKey(const ValueKey('card_full')));
+      expect(find.byType(HarrborOpenModulesBar), findsNothing);
+      await inPanel('edge_app_server:notes:shop');
+      expect(text, findsOneWidget);
+      expect(FakeWebPage.made, hasLength(2), reason: 'the same page returns');
+      await inPanel('edge_close_server:music:shop');
+      expect(FakeWebPage.made.last.closed, isTrue);
+      expect(text, findsOneWidget);
+
+      // Esc closes the panel first, not the app.
+      await tester.tap(find.byKey(const ValueKey('edge_tab')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('card_home')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('edge_panel')), findsNothing);
+      expect(text, findsOneWidget);
+
+      await inPanel('edge_home');
+      expect(notes.closed, isFalse);
+      expect(find.byKey(const ValueKey('edge_tab')), findsNothing);
+      expect(find.byKey(const ValueKey('dock_dial_trigger')), findsOneWidget);
+
+      await tapInDial(tester, 'server:notes:shop');
+      await inPanel('edge_window');
+      expect(find.byKey(const ValueKey('card_full')), findsOneWidget);
       expect(
         runtime.settings.resolve<bool>(
           HarrborSettingKeys.appsFull,
@@ -157,10 +190,39 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('the tab stays where it is dragged at ${size.width}', (tester) async {
+      final runtime = await open(tester, size);
+      runtime.settings.setDeviceOverride(
+          HarrborSettingKeys.appsFull, runtime.defaultDeviceKind, true);
+      await tapInDial(tester, 'server:notes:shop');
+      final tab = find.byKey(const ValueKey('edge_tab'));
+      expect(tester.getRect(tab).right, size.width);
+      await tester.dragFrom(tester.getCenter(tab), Offset(30 - size.width, 200));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(tab).left, 0);
+      final at = tester.getRect(tab);
+
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(const ValueKey('edge_panel'))).left, 8);
+      await tester.tap(find.byKey(const ValueKey('edge_home')));
+      await tester.pumpAndSettle();
+      await tapInDial(tester, 'server:music:shop');
+      expect(tester.getRect(tab), at, reason: 'the same for every app');
+
+      // Past the ends it stops at the ends.
+      await tester.dragFrom(tester.getCenter(tab), Offset(0, size.height * 2));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(tab).bottom, lessThanOrEqualTo(size.height));
+      await tester.dragFrom(tester.getCenter(tab), Offset(0, -size.height * 2));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(tab).top, greaterThanOrEqualTo(0));
+      expect(tester.takeException(), isNull);
+    });
   }
 
-  testWidgets('a page drawn by Windows waits for the window and leaves room for messages',
-      (tester) async {
+  testWidgets('where Windows draws the page, Harrbor has holes in it', (tester) async {
     final runtime = await open(tester, const Size(1280, 800));
     FakeWebPage.onTop = true;
     addTearDown(() => FakeWebPage.onTop = false);
@@ -175,16 +237,36 @@ void main() {
     expect(find.byType(HarrborWindow), findsOneWidget);
     expect(text, findsNothing, reason: 'the window is still moving');
     await tester.pumpAndSettle();
-    final top = tester.getRect(text).top;
+
+    final tab = tester.getRect(find.byKey(const ValueKey('edge_tab')));
+    final hole = PageHoles.open['edge']!;
+    expect(hole.left, tab.left);
+    expect(hole.top, tab.top);
+    expect(hole.right, greaterThan(1280), reason: 'round only on the inside');
+
+    await tester.tap(find.byKey(const ValueKey('edge_tab')));
+    await tester.pumpAndSettle();
+    expect(
+      PageHoles.open['edge']!.outerRect,
+      tester.getRect(find.byKey(const ValueKey('edge_panel'))),
+    );
 
     runtime.notifications.show(title: 'Hello', message: 'There');
     await tester.pump();
     await tester.pump();
     final toast = tester.getRect(find.text('There'));
-    expect(tester.getRect(text).top, greaterThan(toast.bottom));
+    expect(PageHoles.open['messages']!.outerRect.contains(toast.center), isTrue);
     await tester.pump(const Duration(seconds: 7));
     await tester.pumpAndSettle();
-    expect(tester.getRect(text).top, top);
+    expect(PageHoles.open.containsKey('messages'), isFalse);
+
+    if (find.byKey(const ValueKey('edge_tab')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('edge_tab')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('edge_home')));
+    await tester.pumpAndSettle();
+    expect(PageHoles.open.containsKey('edge'), isFalse);
   });
 
   testWidgets('the window buttons show only at the top edge', (tester) async {

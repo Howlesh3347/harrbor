@@ -1,7 +1,7 @@
 name: harrbor_app
 description: Harrbor Native modular Windows and Android hub.
 publish_to: 'none'
-version: 0.15.0+22
+version: 0.16.0+23
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/page_holes.dart';
+
 /// Stands in for the Windows title bar, which is gone. Nothing shows until the
 /// mouse reaches the top edge; then a bar with the window buttons slides in,
 /// and the window can be dragged by it.
@@ -50,8 +52,28 @@ class _WindowFrameState extends State<WindowFrame> {
     } catch (_) {}
   }
 
+  /// An app that fills the screen covers the top edge. It leaves a thin line
+  /// there for the mouse to find, and room for the bar once it is out.
+  void _hole() => PageHoles.set(
+        'frame',
+        RRect.fromLTRBR(
+          0,
+          0,
+          MediaQuery.sizeOf(context).width,
+          _shown ? WindowFrame.barHeight : 2,
+          Radius.zero,
+        ),
+      );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hole();
+  }
+
   @override
   void dispose() {
+    PageHoles.set('frame', null);
     _reveal?.cancel();
     super.dispose();
   }
@@ -59,14 +81,18 @@ class _WindowFrameState extends State<WindowFrame> {
   void _show() {
     // A short rest at the edge, so passing by does not flash the bar.
     _reveal ??= Timer(const Duration(milliseconds: 120), () {
-      if (mounted) setState(() => _shown = true);
+      if (!mounted) return;
+      setState(() => _shown = true);
+      _hole();
     });
   }
 
   void _hide() {
     _reveal?.cancel();
     _reveal = null;
-    if (_shown) setState(() => _shown = false);
+    if (!_shown) return;
+    setState(() => _shown = false);
+    _hole();
   }
 
   /// Moves the window. The buttons are beside it, not on it: waiting for a

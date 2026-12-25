@@ -1,10 +1,13 @@
+export 'src/app_logo.dart';
 export 'src/back_handler.dart';
 export 'src/boot_overlay.dart';
 export 'src/controls.dart';
 export 'src/components.dart';
+export 'src/edge_panel.dart';
 export 'src/half_dial.dart';
 export 'src/log_panel.dart';
 export 'src/menu.dart';
+export 'src/place_reporter.dart';
 export 'src/rows.dart';
 export 'src/scrolling.dart';
 export 'src/settings_primitives.dart';

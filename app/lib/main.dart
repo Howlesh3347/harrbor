@@ -22,6 +22,7 @@ import 'features/web/web_page.dart';
 import 'services/app_icon.dart';
 import 'services/app_launcher.dart';
 import 'services/notices.dart';
+import 'services/page_holes.dart';
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
 import 'services/update_apply.dart';
@@ -102,6 +103,15 @@ class HarrborApp extends StatelessWidget {
               // Above the navigator, so messages show over viewers and dialogs.
               child: HarrborToastHost(
                 controller: runtime.notifications,
+                onPlace: (place) => PageHoles.set(
+                  'messages',
+                  place == null
+                      ? null
+                      : RRect.fromRectAndRadius(
+                          place,
+                          Radius.circular(tokens.radiusToast),
+                        ),
+                ),
                 child: child ?? const SizedBox.shrink(),
               ),
             );
@@ -456,9 +466,100 @@ class _HarrborShellState extends State<HarrborShell>
         fallback: false,
       );
 
+  bool _toldAboutTab = false;
+
   /// Remembered for the next app too, on this kind of device.
-  void _toggleFull() => widget.runtime.settings
-      .setDeviceOverride(HarrborSettingKeys.appsFull, _device, !_appsFull);
+  void _toggleFull() {
+    final full = !_appsFull;
+    widget.runtime.settings
+        .setDeviceOverride(HarrborSettingKeys.appsFull, _device, full);
+    if (!full || _toldAboutTab) return;
+    _toldAboutTab = true;
+    widget.runtime.notifications.show(
+      title: 'Full screen',
+      message: 'Home and your apps are in the tab on the edge. Drag it to move it.',
+      icon: Icons.open_in_full_rounded,
+    );
+  }
+
+  /// The controls of an app that fills the screen. [page] is null for Files.
+  Widget _edgePanel(List<HubItem> items, WebPage? page) {
+    final settings = widget.runtime.settings;
+    final id = _activeModuleId!;
+    return HarrborEdgePanel(
+      key: const ValueKey('edge'),
+      place: HarrborEdgePlace.parse(settings.resolve<String>(
+        HarrborSettingKeys.appsTab,
+        device: _device,
+        fallback: '',
+      )),
+      onMoved: (place) => settings.setDeviceOverride(
+        HarrborSettingKeys.appsTab,
+        _device,
+        '$place',
+      ),
+      busy: page?.loading ?? false,
+      onShape: page?.drawsOnTop ?? false
+          ? (shape) => PageHoles.set('edge', shape)
+          : null,
+      onTabPlace: PageHoles.keepBackAwayFrom,
+      apps: [
+        for (final item in items)
+          HarrborEdgeApp(
+            id: item.id,
+            label: item.label,
+            icon: item.icon,
+            image: item.image,
+            color: item.color,
+            isOpen: _openModuleIds.contains(item.id),
+            isActive: id == item.id,
+          ),
+        // Open, but not on the dial: a hidden app, or the server's own page.
+        for (final open in _openModuleIds)
+          if (_webApps[open] case final app?
+              when !items.any((item) => item.id == open))
+            HarrborEdgeApp(
+              id: open,
+              label: app.app.name,
+              icon: Icons.public_outlined,
+              isOpen: true,
+              isActive: id == open,
+            ),
+      ],
+      actions: [
+        if (page != null) ...[
+          HarrborEdgeAction(
+            id: 'back',
+            label: 'Back',
+            icon: Icons.arrow_back_rounded,
+            onTap: page.canGoBack ? page.goBack : null,
+          ),
+          HarrborEdgeAction(
+            id: 'reload',
+            label: 'Reload',
+            icon: Icons.refresh_rounded,
+            onTap: page.reload,
+          ),
+          HarrborEdgeAction(
+            id: 'browser',
+            label: 'Browser',
+            icon: Icons.open_in_new_rounded,
+            onTap: () => unawaited(openWebAddress('${page.home}')),
+          ),
+        ],
+        HarrborEdgeAction(
+          id: 'window',
+          label: 'Window',
+          icon: Icons.close_fullscreen_rounded,
+          onTap: _toggleFull,
+        ),
+      ],
+      onHome: _returnToHub,
+      onSelect: (id) =>
+          _openModuleIds.contains(id) ? _openModule(id) : _openItem(id),
+      onCloseApp: _closeModule,
+    );
+  }
 
   void _openCustomise() {
     setState(() {
@@ -908,7 +1009,7 @@ class _HarrborShellState extends State<HarrborShell>
               full: active.id != 'mod_system' && _appsFull,
               onToggleFull: active.id == 'mod_system' ? null : _toggleFull,
               backdrop: backdrop,
-              footer: openModules,
+              footer: _appsFull ? null : openModules,
               child: active.buildHome(
                 context,
                 ModuleHost(
@@ -932,7 +1033,7 @@ class _HarrborShellState extends State<HarrborShell>
                 full: _appsFull,
                 onToggleFull: _toggleFull,
                 backdrop: backdrop,
-                footer: openModules,
+                footer: _appsFull ? null : openModules,
                 child: WebAppView(
                   key: ObjectKey(webApp.page),
                   name: webApp.app.name,
@@ -943,6 +1044,21 @@ class _HarrborShellState extends State<HarrborShell>
                 ),
               ),
             ),
+          if (_overlay == _OverlayMode.module &&
+              _appsFull &&
+              _activeModuleId != 'mod_system' &&
+              (webApp != null || active != null))
+            webApp == null
+                ? _edgePanel(items, null)
+                : Positioned.fill(
+                    key: const ValueKey('edge'),
+                    child: ListenableBuilder(
+                      listenable: webApp.page,
+                      builder: (_, __) => Stack(
+                        children: [_edgePanel(items, webApp.page)],
+                      ),
+                    ),
+                  ),
           if (_overlay == _OverlayMode.settings)
             HarrborWindow(
               key: const ValueKey('window_settings'),
