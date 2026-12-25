@@ -166,6 +166,14 @@ def init_db() -> None:
                 conn.execute(
                     "ALTER TABLE auth_config ADD COLUMN recovery_codes_json TEXT NOT NULL DEFAULT '[]'"
                 )
+            # kind: "app" is a Harrbor app, "web" a browser that opens server apps.
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(auth_sessions)").fetchall()}
+            if "kind" not in cols:
+                conn.execute("ALTER TABLE auth_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'app'")
+                conn.execute("ALTER TABLE auth_sessions ADD COLUMN parent TEXT NOT NULL DEFAULT ''")
+                conn.execute("ALTER TABLE auth_sessions ADD COLUMN two_factor INTEGER NOT NULL DEFAULT 0")
+                # Devices that were let in while codes were on.
+                conn.execute("UPDATE auth_sessions SET two_factor = COALESCE((SELECT totp_enabled FROM auth_config WHERE id = 1), 0)")
             cur = conn.execute("SELECT payload_json FROM settings WHERE id = 1")
             if cur.fetchone() is None:
                 initial: dict[str, Any] = {
@@ -318,7 +326,7 @@ def _normalize_recovery_code(code: str) -> str:
     return str(code).strip().upper()
 
 
-def _issue_session(device_name: str) -> tuple[str, str]:
+def _issue_session(device_name: str, two_factor: bool = False) -> tuple[str, str]:
     session_id = f"sess_{secrets.token_hex(6)}"
     raw_token = f"hbr_{secrets.token_hex(24)}"
     now = _utc_now()
@@ -326,9 +334,9 @@ def _issue_session(device_name: str) -> tuple[str, str]:
         conn = _connect()
         try:
             conn.execute(
-                "INSERT INTO auth_sessions (id, token_hash, device_name, created_at, last_used_at, revoked) "
-                "VALUES (?, ?, ?, ?, ?, 0)",
-                (session_id, _hash_token(raw_token), (device_name or "Harrbor")[:64], now, now),
+                "INSERT INTO auth_sessions (id, token_hash, device_name, created_at, last_used_at, revoked, two_factor) "
+                "VALUES (?, ?, ?, ?, ?, 0, ?)",
+                (session_id, _hash_token(raw_token), (device_name or "Harrbor")[:64], now, now, int(two_factor)),
             )
             conn.commit()
         finally:
@@ -344,7 +352,7 @@ def _is_valid_session_token(provided: str) -> bool:
         conn = _connect()
         try:
             row = conn.execute(
-                "SELECT id FROM auth_sessions WHERE token_hash = ? AND revoked = 0",
+                "SELECT id FROM auth_sessions WHERE token_hash = ? AND revoked = 0 AND kind = 'app'",
                 (token_hash,),
             ).fetchone()
             if row is None:
@@ -519,6 +527,32 @@ def auth_login(payload: dict[str, Any], request: Request) -> dict[str, Any]:
     }
 
 
+def _check_second_factor(row: dict[str, Any], code: str) -> tuple[bool, bool]:
+    """(right, was a recovery code). A recovery code works once."""
+    if _verify_totp(row["totp_secret"], code):
+        return True, False
+    code_hash = _hash_token(_normalize_recovery_code(code))
+    with _db_lock:
+        conn = _connect()
+        try:
+            kept = conn.execute("SELECT recovery_codes_json FROM auth_config WHERE id = 1").fetchone()
+            try:
+                hashes = json.loads(kept["recovery_codes_json"] or "[]") if kept else []
+            except json.JSONDecodeError:
+                hashes = []
+            left = [h for h in hashes if not hmac.compare_digest(str(h), code_hash)]
+            if len(left) == len(hashes):
+                return False, False
+            conn.execute(
+                "UPDATE auth_config SET recovery_codes_json = ?, updated_at = ? WHERE id = 1",
+                (json.dumps(left), _utc_now()),
+            )
+            conn.commit()
+            return True, True
+        finally:
+            conn.close()
+
+
 @app.post("/api/v1/auth/verify-2fa")
 def auth_verify_2fa(payload: dict[str, Any], request: Request) -> dict[str, Any]:
     ip = _client_ip(request)
@@ -540,32 +574,7 @@ def auth_verify_2fa(payload: dict[str, Any], request: Request) -> dict[str, Any]
             detail="Sign-in challenge expired. Enter your password again.",
         )
     row = _get_auth_row()
-    used_recovery = False
-    verified = _verify_totp(row["totp_secret"], code)
-    if not verified:
-        normalized = _normalize_recovery_code(code)
-        code_hash = _hash_token(normalized)
-        try:
-            stored_hashes = json.loads(row.get("recovery_codes_json") or "[]")
-        except (TypeError, json.JSONDecodeError):
-            stored_hashes = []
-        if isinstance(stored_hashes, list):
-            for idx, existing_hash in enumerate(stored_hashes):
-                if isinstance(existing_hash, str) and hmac.compare_digest(existing_hash, code_hash):
-                    stored_hashes.pop(idx)
-                    verified = True
-                    used_recovery = True
-                    with _db_lock:
-                        conn = _connect()
-                        try:
-                            conn.execute(
-                                "UPDATE auth_config SET recovery_codes_json = ?, updated_at = ? WHERE id = 1",
-                                (json.dumps(stored_hashes), _utc_now()),
-                            )
-                            conn.commit()
-                        finally:
-                            conn.close()
-                    break
+    verified, used_recovery = _check_second_factor(row, code)
     if not verified:
         _record_login_failure(ip)
         raise HTTPException(
@@ -580,7 +589,7 @@ def auth_verify_2fa(payload: dict[str, Any], request: Request) -> dict[str, Any]
         finally:
             conn.close()
     device_name = str(ch["device_name"])
-    session_id, raw_token = _issue_session(device_name)
+    session_id, raw_token = _issue_session(device_name, two_factor=True)
     if used_recovery:
         _log_event("auth", "WARN", f"Used 2FA recovery code to sign in ({device_name}).")
     else:
@@ -613,7 +622,7 @@ def auth_enroll_2fa() -> dict[str, Any]:
 
 
 @app.post("/api/v1/auth/2fa/enable", dependencies=[Depends(require_auth)])
-def auth_enable_2fa(payload: dict[str, Any]) -> dict[str, Any]:
+def auth_enable_2fa(payload: dict[str, Any], authorization: str | None = Header(default=None)) -> dict[str, Any]:
     code = str(payload.get("code", "")).strip()
     row = _get_auth_row()
     pending = row["pending_totp_secret"]
@@ -622,12 +631,18 @@ def auth_enable_2fa(payload: dict[str, Any]) -> dict[str, Any]:
     if not _verify_totp(pending, code):
         raise HTTPException(status_code=400, detail="Invalid 6-digit verification code.")
     plain_codes, hashed_codes = _generate_recovery_codes(8)
+    this_device = authorization.removeprefix("Bearer ").strip() if isinstance(authorization, str) else ""
     with _db_lock:
         conn = _connect()
         try:
             conn.execute(
                 "UPDATE auth_config SET totp_secret = ?, pending_totp_secret = '', totp_enabled = 1, recovery_codes_json = ?, updated_at = ? WHERE id = 1",
                 (pending, json.dumps(hashed_codes), _utc_now()),
+            )
+            # This device just showed that it has the codes.
+            conn.execute(
+                "UPDATE auth_sessions SET two_factor = 1 WHERE token_hash = ?",
+                (_hash_token(this_device),),
             )
             conn.commit()
         finally:
@@ -641,7 +656,9 @@ def auth_disable_2fa(payload: dict[str, Any]) -> dict[str, Any]:
     row = _get_auth_row()
     password = str(payload.get("password", ""))
     if row["password_hash"] and not _verify_password(password, row["password_hash"]):
-        raise HTTPException(status_code=401, detail="Incorrect password.")
+        raise HTTPException(status_code=400, detail="That password is not right.")
+    if row["totp_enabled"] and not _check_second_factor(row, str(payload.get("code", "")))[0]:
+        raise HTTPException(status_code=400, detail="Enter the current code from your authenticator app.")
     with _db_lock:
         conn = _connect()
         try:
@@ -675,9 +692,12 @@ def auth_change_password(payload: dict[str, Any]) -> dict[str, Any]:
                 "ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash, updated_at = excluded.updated_at",
                 (_hash_password(new_pw), _utc_now()),
             )
+            # Browsers that signed in with the old password have to do it again.
+            conn.execute("UPDATE auth_sessions SET revoked = 1 WHERE kind = 'web' AND parent = ''")
             conn.commit()
         finally:
             conn.close()
+    sign_in.forget_cache()
     _log_event("auth", "INFO", "Sign-in password updated.")
     return {"ok": True}
 
@@ -689,7 +709,7 @@ def auth_list_sessions() -> dict[str, Any]:
         try:
             rows = conn.execute(
                 "SELECT id, device_name, created_at, last_used_at FROM auth_sessions "
-                "WHERE revoked = 0 ORDER BY last_used_at DESC"
+                "WHERE revoked = 0 AND parent = '' ORDER BY last_used_at DESC"
             ).fetchall()
             return {"sessions": [dict(r) for r in rows]}
         finally:
@@ -708,6 +728,7 @@ def auth_revoke_session(session_id: str) -> dict[str, Any]:
             conn.commit()
         finally:
             conn.close()
+    sign_in.forget_cache()
     return {"ok": True, "revoked": session_id}
 
 
@@ -726,6 +747,7 @@ def auth_logout(authorization: str | None = Header(default=None)) -> dict[str, A
                     conn.commit()
                 finally:
                     conn.close()
+    sign_in.forget_cache()
     return {"ok": True}
 
 
@@ -1945,19 +1967,46 @@ app.include_router(files_router)
 
 # --- Server apps: Runtipi ---
 
-from server_apps import ServerAppsConfig, create_server_apps_router  # noqa: E402
+from server_apps import RuntipiClient, ServerAppsConfig, create_server_apps_router  # noqa: E402
 
-app.include_router(
-    create_server_apps_router(
-        ServerAppsConfig(
-            require_auth=require_auth,
-            log_event=_log_event,
-            data_dir=DB_FILE.parent,
-            base_url=os.environ.get("HARRBOR_RUNTIPI_URL", "http://runtipi:3000"),
-            domain=os.environ.get("HARRBOR_APPS_DOMAIN", "harrbor.com"),
-        )
+_server_apps = ServerAppsConfig(
+    require_auth=require_auth,
+    log_event=_log_event,
+    data_dir=DB_FILE.parent,
+    base_url=os.environ.get("HARRBOR_RUNTIPI_URL", "http://runtipi:3000"),
+    domain=os.environ.get("HARRBOR_APPS_DOMAIN", "harrbor.com"),
+)
+app.include_router(create_server_apps_router(_server_apps))
+
+# --- One sign-in for the server apps ---
+
+from oidc import ImmichSignIn, create_oidc_router  # noqa: E402
+from sign_in import SignIn, SignInConfig, create_sign_in_router  # noqa: E402
+
+sign_in = SignIn(
+    SignInConfig(
+        connect=_connect,
+        lock=_db_lock,
+        hash_token=_hash_token,
+        auth_row=_get_auth_row,
+        verify_password=_verify_password,
+        check_code=lambda row, code: _check_second_factor(row, code)[0],
+        client_ip=_client_ip,
+        rate_check=_check_login_rate_limit,
+        rate_fail=_record_login_failure,
+        log_event=_log_event,
+        require_auth=require_auth,
+        runtipi=RuntipiClient(_server_apps),
+        data_dir=DB_FILE.parent,
+        public_url=os.environ.get("HARRBOR_PUBLIC_URL", "https://api.harrbor.com"),
+        domain=_server_apps.domain,
     )
 )
+immich_sign_in = ImmichSignIn(
+    sign_in, internal_url=os.environ.get("HARRBOR_IMMICH_URL", "http://immich_migrated-immich-1:2283")
+)
+app.include_router(create_sign_in_router(sign_in, immich_sign_in))
+app.include_router(create_oidc_router(immich_sign_in))
 
 # --- Messages from server apps ---
 

@@ -240,7 +240,7 @@ class HarrborApiV3Tests(unittest.TestCase):
             sessions = api.auth_list_sessions()["sessions"]
             self.assertGreaterEqual(len(sessions), 2)
             api.auth_revoke_session(sessions[0]["id"])
-            api.auth_disable_2fa({"password": "correct-horse-battery"})
+            api.auth_disable_2fa({"password": "correct-horse-battery", "code": valid_code})
             self.assertFalse(api.auth_status()["totp_enabled"])
 
             # Provider-neutral backup status, policy validation, and manual trigger

@@ -9,7 +9,7 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY *.py .
+COPY *.py harrbor.png ./
 COPY tests ./tests
 ENV HARRBOR_DB_FILE=/data/harrbor.db
 ENV HARRBOR_SETTINGS_FILE=/data/settings.json
