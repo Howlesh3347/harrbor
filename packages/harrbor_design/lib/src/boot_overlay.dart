@@ -46,7 +46,7 @@ class HarrborBootOverlay extends StatefulWidget {
 }
 
 class _HarrborBootOverlayState extends State<HarrborBootOverlay>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller;
   bool _notified = false;
 
@@ -87,7 +87,8 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     if (!mounted || _notified) return;
     widget.onStart?.call();
     // The still picture is taken now, before anything moves.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _settle();
       if (!mounted || _notified) return;
       if (widget.onTimings != null) {
         _collecting = true;
@@ -97,6 +98,40 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     });
     WidgetsBinding.instance.scheduleFrame();
   }
+
+  /// The logo is drawn once in every state, too faint to see, while pictures
+  /// are still slow. After a fresh start the first ones take many times longer:
+  /// the graphics card prepares each shape and letter when it first meets it.
+  double? _rehearsal;
+  Ticker? _warmUp;
+
+  /// Waits until several pictures in a row came on time, or [_longest].
+  Future<void> _settle() async {
+    if (!mounted) return;
+    final steady = Completer<void>();
+    var last = Duration.zero;
+    var good = 0;
+    var count = 0;
+    _warmUp = createTicker((now) {
+      final took = now - last;
+      last = now;
+      good = count > 0 && took < _onTime ? good + 1 : 0;
+      count++;
+      if (now >= _longest || (good >= 6 && count >= 10)) {
+        if (!steady.isCompleted) steady.complete();
+        return;
+      }
+      setState(() => _rehearsal = (count % 10 + 1) / 10);
+    });
+    unawaited(_warmUp!.start());
+    await steady.future;
+    _warmUp?.dispose();
+    _warmUp = null;
+    if (mounted) setState(() => _rehearsal = null);
+  }
+
+  static const Duration _onTime = Duration(milliseconds: 24);
+  static const Duration _longest = Duration(milliseconds: 700);
 
   final List<FrameTiming> _timings = [];
   bool _collecting = false;
@@ -125,6 +160,7 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     if (_collecting && !_controller.isCompleted) {
       SchedulerBinding.instance.removeTimingsCallback(_collect);
     }
+    _warmUp?.dispose();
     _controller.dispose();
     _reveal.dispose();
     super.dispose();
@@ -152,9 +188,16 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   /// Fades by colour: an Opacity layer costs an extra full pass per frame.
   Widget _logo(BuildContext context, Widget? _) {
     final v = _controller.value;
-    final draw = Curves.easeInOutCubic.transform((v / 0.58).clamp(0.0, 1.0));
-    final shown = 1.0 - ((v - 0.66) / 0.14).clamp(0.0, 1.0);
-    final label = (draw * 1.4 - 0.3).clamp(0.0, 1.0) * shown;
+    final rehearsal = _rehearsal;
+    final draw = rehearsal ??
+        Curves.easeInOutCubic.transform((v / 0.58).clamp(0.0, 1.0));
+    const faint = 0.004;
+    final shown = rehearsal != null
+        ? faint
+        : 1.0 - ((v - 0.66) / 0.14).clamp(0.0, 1.0);
+    final label = rehearsal != null
+        ? faint
+        : (draw * 1.4 - 0.3).clamp(0.0, 1.0) * shown;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

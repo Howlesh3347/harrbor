@@ -186,7 +186,7 @@ jobs:
       - name: How fast the opening animation is drawn
         working-directory: app
         timeout-minutes: 10
-        run: flutter test integration_test/opening_test.dart -d windows
+        run: flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/opening_test.dart -d windows
 
       - uses: actions/upload-artifact@v4
         with:

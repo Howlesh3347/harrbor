@@ -48,9 +48,12 @@ run=$!
 sent=""
 while kill -0 $run 2>/dev/null; do
   sleep 3
-  if [ -z "$sent" ] && [ "$(adb logcat -d 2>/dev/null | grep -c "ready for sharing" || true)" -gt 0 ]; then
+  # A test's own words do not reach the phone's log, so wait for its window.
+  focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r' || true)
+  if [ -z "$sent" ] && [[ "$focus" == *harrbor_app/* ]]; then
+    sleep 12
     id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep harrbor_share.png | grep -o '_id=[0-9]*' | cut -d= -f2 | tail -1 || true)
-    [ -n "$id" ] || { echo "The picture is not in the gallery yet"; continue; }
+    [ -n "$id" ] || { echo "The picture is not in the gallery yet: $focus"; continue; }
     [ "$(adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep -c com.harrbor || true)" -gt 0 ] || { echo "Harrbor is not in the share menu"; kill $run; exit 1; }
     adb shell am start -a android.intent.action.SEND -t image/png --grant-read-uri-permission \
       --eu android.intent.extra.STREAM "content://media/external/images/media/$id" \
@@ -58,6 +61,6 @@ while kill -0 $run 2>/dev/null; do
     sent=1
   fi
 done
-wait $run || { tail -40 /tmp/share.log; exit 1; }
+wait $run || { tail -40 /tmp/share.log; echo "last seen: ${focus:-}"; adb logcat -d | grep -i 'ShareActivity\|AndroidRuntime' | tail -20 || true; exit 1; }
 tail -3 /tmp/share.log
 echo "A shared picture arrives in Harrbor."

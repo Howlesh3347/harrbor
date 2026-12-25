@@ -146,8 +146,11 @@ void main() {
     wallpaper.complete();
     await tester.pump();
     await tester.pump();
-    // One more for the still picture of the screen behind it.
+    // Then until pictures come on time, for a moment at most.
     await tester.pump();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await tester.pump(const Duration(milliseconds: 600));
     expect(drawn(), inExclusiveRange(0, 1));
     expect(done, isFalse);
