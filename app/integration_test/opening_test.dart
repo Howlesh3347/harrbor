@@ -1,3 +1,5 @@
+import 'dart:ui' show FramePhase;
+
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_app/bootstrap.dart';
