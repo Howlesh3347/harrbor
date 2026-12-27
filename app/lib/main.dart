@@ -24,6 +24,7 @@ import 'features/web/web_app_view.dart';
 import 'features/web/web_page.dart';
 import 'services/app_icon.dart';
 import 'services/app_launcher.dart';
+import 'services/gigapixel.dart';
 import 'services/notices.dart';
 import 'services/page_holes.dart';
 import 'services/platform_updater.dart';
@@ -283,6 +284,7 @@ class _HarrborShellState extends State<HarrborShell>
   }
 
   NoticeWatcher? _notices;
+  UpscaleWorker? _upscaling;
 
   /// Messages from server apps, such as price alerts.
   void _startNotices() {
@@ -297,6 +299,17 @@ class _HarrborShellState extends State<HarrborShell>
       return;
     }
     if (!Platform.isWindows) return;
+    if (gigapixelFolder() case final folder?) {
+      _upscaling = UpscaleWorker(
+        folder: folder,
+        client: () => widget.runtime.connection.client,
+        isOn: () => widget.runtime.settings.resolve<bool>(
+          HarrborSettingKeys.appsGigapixel,
+          device: _device,
+          fallback: true,
+        ),
+      )..start();
+    }
     _notices = NoticeWatcher(
       seenFile: noticesSeenFile(),
       fetch: () async =>
@@ -376,6 +389,7 @@ class _HarrborShellState extends State<HarrborShell>
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
     _notices?.dispose();
+    _upscaling?.dispose();
     widget.runtime.serverApps.removeListener(_watchOnPhone);
     for (final open in _webApps.values) {
       open.page.dispose();

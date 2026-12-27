@@ -1,0 +1,430 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:harrbor_core/harrbor_core.dart';
+
+/// One thing in Gigapixel's window, as Windows describes it to screen readers.
+class GigapixelPart {
+  const GigapixelPart(this.index, this.kind, this.name, this.on, this.place);
+
+  /// Its number in the look it came from, to press it by.
+  final int index;
+
+  /// `button`, `text`, `window` or `other`.
+  final String kind;
+  final String name;
+  final bool on;
+  final Rect place;
+}
+
+/// Topaz Gigapixel on this PC, see `gigapixel.cpp`.
+class Gigapixel {
+  const Gigapixel();
+
+  static const MethodChannel _channel =
+      MethodChannel('com.harrbor.harrbor_app/gigapixel');
+
+  Future<T?> _ask<T>(String method, [Object? argument]) async {
+    try {
+      return await _channel.invokeMethod<T>(method, argument);
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<bool> isInstalled() async =>
+      (await _ask<String>('program') ?? '').isNotEmpty;
+
+  /// You are using it right now.
+  Future<bool> inFront() async => await _ask<bool>('inFront') ?? false;
+
+  /// Everything in its windows. Works while it is minimised.
+  Future<List<GigapixelPart>> look() async => [
+        for (final (i, p) in (await _ask<List<Object?>>('look') ?? const [])
+            .cast<List<Object?>>()
+            .indexed)
+          GigapixelPart(
+            i,
+            '${p[0]}',
+            '${p[1]}',
+            p[2] == true,
+            Rect.fromLTRB(
+              (p[3]! as int).toDouble(),
+              (p[4]! as int).toDouble(),
+              (p[5]! as int).toDouble(),
+              (p[6]! as int).toDouble(),
+            ),
+          ),
+      ];
+
+  Future<bool> press(GigapixelPart part) async =>
+      await _ask<bool>('press', part.index) ?? false;
+
+  /// Adds a picture to the open Gigapixel, or starts it.
+  Future<bool> open(File file) async =>
+      await _ask<bool>('open', file.path) ?? false;
+}
+
+/// Gigapixel did not do what was expected. Said to Foto Scale as it is.
+class GigapixelProblem implements Exception {
+  const GigapixelProblem(this.message, {this.forAll = false});
+
+  final String message;
+
+  /// It would happen with every picture, so the others wait too.
+  final bool forAll;
+
+  @override
+  String toString() => message;
+}
+
+/// Finds things by name and by where they are.
+extension GigapixelLook on List<GigapixelPart> {
+  GigapixelPart? text(String name) =>
+      where((p) => p.kind == 'text' && p.name == name).firstOrNull;
+
+  /// The button with this name, or the one this text is written on.
+  GigapixelPart? button(String name) {
+    final named = where((p) => p.kind == 'button' && p.name == name).firstOrNull;
+    if (named != null) return named;
+    final label = text(name);
+    if (label == null) return null;
+    return where(
+      (p) => p.kind == 'button' && p.place.contains(label.place.center),
+    ).firstOrNull;
+  }
+
+  /// Everything in the line of the picture list that [file] is on, left to
+  /// right. The buttons beside the list are at the same height, so only what is
+  /// inside the line's own box counts.
+  List<GigapixelPart> row(String file) {
+    final name = text(file)?.place;
+    if (name == null) return const [];
+    bool holds(Rect box, Rect inner) =>
+        box.left <= inner.left &&
+        box.top <= inner.top &&
+        box.right >= inner.right &&
+        box.bottom >= inner.bottom;
+    final boxes = where((p) => p.kind == 'other' && holds(p.place, name)).toList()
+      ..sort((a, b) => (a.place.width * a.place.height)
+          .compareTo(b.place.width * b.place.height));
+    final box = boxes.firstOrNull?.place;
+    if (box == null || box.height > name.height * 8) return const [];
+    return where((p) =>
+            (p.kind == 'text' || p.kind == 'button') &&
+            p.place.left > name.left &&
+            holds(box, p.place))
+        .toList()
+      ..sort((a, b) => a.place.left.compareTo(b.place.left));
+  }
+}
+
+/// Lets Gigapixel upscale what waits in Foto Scale, in the background.
+///
+/// Each picture gets a folder of its own. Gigapixel puts the result beside it,
+/// empty at first and whole once it has come from Topaz's computers. Gigapixel
+/// itself decides how many are worked on at once.
+class UpscaleWorker extends ChangeNotifier {
+  UpscaleWorker({
+    required this.client,
+    required this.folder,
+    this.gigapixel = const Gigapixel(),
+    this.isOn = _always,
+    this.every = const Duration(seconds: 20),
+    this.whileBusy = const Duration(seconds: 4),
+    this.pause = const Duration(milliseconds: 500),
+    this.now = DateTime.now,
+  });
+
+  static bool _always() => true;
+
+  final HarrborApiClient? Function() client;
+  final Directory folder;
+  final Gigapixel gigapixel;
+  final bool Function() isOn;
+  final Duration every;
+  final Duration whileBusy;
+
+  /// Between two looks at Gigapixel.
+  final Duration pause;
+  final DateTime Function() now;
+
+  /// More wait in Foto Scale, so a break in the middle loses little.
+  static const int most = 10;
+  static const Duration _patience = Duration(minutes: 45);
+
+  /// Sent to Gigapixel, by job, and since when.
+  final Map<int, DateTime> _rendering = {};
+
+  /// Pictures still in Gigapixel's list that can go.
+  final Set<String> _toRemove = {};
+
+  int get rendering => _rendering.length;
+  String get problem => _problem;
+  String _problem = '';
+
+  Timer? _timer;
+  bool _busy = false;
+  bool _ended = false;
+
+  void start() => _plan(Duration.zero);
+
+  void _plan(Duration wait) {
+    if (_ended) return;
+    _timer?.cancel();
+    _timer = Timer(wait, () async {
+      await check();
+      _plan(_rendering.isEmpty ? every : whileBusy);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ended = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String get _slash => Platform.pathSeparator;
+  Directory _place(int job) => Directory('${folder.path}$_slash$job');
+  static String _name(int job, String type) => 'harrbor-$job.$type';
+
+  Future<void> check() async {
+    final api = client();
+    if (_busy || api == null || !isOn()) return;
+    _busy = true;
+    try {
+      final state = await api.upscale('GET', '');
+      final taken = [
+        for (final j in (state['taken'] as List? ?? const []).whereType<Map>())
+          Map<String, dynamic>.from(j),
+      ];
+      final waiting = (state['waiting'] as num? ?? 0).toInt();
+      if (waiting == 0 && taken.isEmpty) {
+        _rendering.clear();
+        return;
+      }
+      if (!await gigapixel.isInstalled()) {
+        return await _say(api, 'Topaz Gigapixel is not on this PC.');
+      }
+      for (final job in taken) {
+        await _follow(api, job);
+      }
+      _rendering.removeWhere((id, _) => !taken.any((j) => j['id'] == id));
+      await _tidyList();
+      // Opening one would change the picture you are looking at.
+      while (!_ended && _rendering.length < most && !await gigapixel.inFront()) {
+        final next = (await api.upscale('POST', '/next'))['job'];
+        if (next is! Map) break;
+        await _begin(api, Map<String, dynamic>.from(next));
+        if (_problem.isNotEmpty) break;
+      }
+    } on Exception {
+      // No connection, or no Foto Scale. The next turn tries again.
+    } finally {
+      _busy = false;
+      if (!_ended) notifyListeners();
+    }
+  }
+
+  Future<void> _say(HarrborApiClient api, String problem) async {
+    if (problem == _problem) return;
+    _problem = problem;
+    await api.upscale('POST', '', body: {'problem': problem});
+  }
+
+  /// One that was sent before: brings the result back when it is there.
+  Future<void> _follow(HarrborApiClient api, Map<String, dynamic> job) async {
+    final id = (job['id'] as num).toInt();
+    final place = _place(id);
+    final result = await _result(place);
+    if (result == null) {
+      // Harrbor was closed before it was sent, or it never came.
+      final since = _rendering[id] ?? (await place.exists() ? null : DateTime(0));
+      if (since == null) {
+        _rendering[id] = now();
+      } else if (now().difference(since) > _patience) {
+        await _giveUp(api, id, 'back', true);
+      }
+      return;
+    }
+    final size = await result.length();
+    if (size == 0) {
+      _rendering.putIfAbsent(id, now);
+      if (now().difference(_rendering[id]!) > _patience) {
+        await _giveUp(api, id, 'failed', 'Cloud render did not finish.');
+      }
+      return;
+    }
+    // Still being written?
+    await Future<void>.delayed(pause);
+    if (await result.length() != size) return;
+    try {
+      await api.upscaleResult(id, result);
+    } on HttpException catch (err) {
+      if (!err.message.startsWith('HTTP 4')) rethrow;
+      return _giveUp(api, id, 'failed', 'The result was not the expected picture.');
+    }
+    await _forget(id);
+  }
+
+  /// What Gigapixel wrote beside the picture.
+  Future<File?> _result(Directory place) async {
+    if (!await place.exists()) return null;
+    await for (final f in place.list()) {
+      final name = f.path.split(_slash).last;
+      if (f is File && name.startsWith('harrbor-') && name.contains('-cloud-')) {
+        return f;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _giveUp(HarrborApiClient api, int id, String how, Object why) async {
+    await _forget(id);
+    await api.upscale('POST', '/$id', body: {how: why});
+  }
+
+  Future<void> _forget(int id) async {
+    _rendering.remove(id);
+    final place = _place(id);
+    try {
+      if (await place.exists()) {
+        await for (final f in place.list()) {
+          final name = f.path.split(_slash).last;
+          if (!name.contains('-cloud-')) _toRemove.add(name);
+        }
+        await place.delete(recursive: true);
+      }
+    } on FileSystemException {
+      // Gigapixel still has it open; cleared with the next one.
+    }
+  }
+
+  Future<void> _begin(HarrborApiClient api, Map<String, dynamic> job) async {
+    final id = (job['id'] as num).toInt();
+    final place = _place(id);
+    try {
+      if (await place.exists()) await place.delete(recursive: true);
+      await place.create(recursive: true);
+      final file = File('${place.path}$_slash${_name(id, '${job['fmt']}')}');
+      await api.upscalePicture(id, file);
+      await _render(file, factor: (job['factor'] as num).toInt(), model: '${job['model']}');
+      _rendering[id] = now();
+      await _say(api, '');
+      await api.upscale('POST', '/$id', body: {'note': 'Cloud render'});
+    } on GigapixelProblem catch (err) {
+      if (err.forAll) {
+        await _giveUp(api, id, 'back', true);
+        await _say(api, err.message);
+      } else {
+        await _giveUp(api, id, 'failed', err.message);
+      }
+      await _tidyList();
+    } on Exception {
+      await _giveUp(api, id, 'back', true);
+      rethrow;
+    }
+  }
+
+  /// Looks at Gigapixel until [seen] finds what it is waiting for.
+  Future<T?> _until<T extends Object>(
+    Duration patience,
+    T? Function(List<GigapixelPart> all) seen,
+  ) async {
+    for (var left = patience; !_ended; left -= pause) {
+      final found = seen(await gigapixel.look());
+      if (found != null) return found;
+      if (left <= Duration.zero) return null;
+      await Future<void>.delayed(pause);
+    }
+    return null;
+  }
+
+  static const _cloud = 'Cloud render';
+
+  Future<void> _render(File file, {required int factor, required String model}) async {
+    final name = file.path.split(_slash).last;
+    if (!await gigapixel.open(file)) {
+      throw const GigapixelProblem('Gigapixel did not start.', forAll: true);
+    }
+    // The first start of Gigapixel takes a while.
+    if (await _until(const Duration(seconds: 90), (all) => all.text(name)) == null) {
+      throw GigapixelProblem('Gigapixel did not open this picture (${name.split('.').last}).');
+    }
+    // It keeps what you chose last, also for new pictures.
+    final wanted = model.replaceFirst('Wonder ', 'Wonder v');
+    final right = await _until(const Duration(seconds: 15), (all) {
+      return all.row(name).any((p) => p.name == wanted) ? true : null;
+    });
+    if (right == null) {
+      throw GigapixelProblem(
+        'Choose $model for one picture in Gigapixel. It then uses it for all.',
+        forAll: true,
+      );
+    }
+    final scale = '$factor.00x';
+    bool isScaled(List<GigapixelPart> all) => all.row(name).any((p) => p.name == scale);
+    if (!isScaled(await gigapixel.look())) {
+      final button = (await gigapixel.look()).button('${factor}x');
+      if (button == null || !await gigapixel.press(button)) {
+        throw GigapixelProblem('The ${factor}x button was not found in Gigapixel.', forAll: true);
+      }
+      if (await _until(const Duration(seconds: 15), (all) => isScaled(all) ? true : null) == null) {
+        throw GigapixelProblem('Gigapixel did not take ${factor}x for this picture.');
+      }
+    }
+    final send = await _until(const Duration(seconds: 60), (all) {
+      final b = all.button(_cloud);
+      return b != null && b.on ? b : null;
+    });
+    if (send == null) {
+      throw const GigapixelProblem('Gigapixel does not offer Cloud render. Is it signed in?', forAll: true);
+    }
+    final before = {
+      for (final p in await gigapixel.look())
+        if (p.kind == 'button') p.name,
+    };
+    // Looked again, so the button is pressed as it is now.
+    final button = (await gigapixel.look()).button(_cloud);
+    if (button == null || !await gigapixel.press(button)) {
+      throw const GigapixelProblem('Cloud render could not be pressed.', forAll: true);
+    }
+    // The empty result file means that it was taken.
+    for (var left = const Duration(seconds: 60); left > Duration.zero; left -= pause) {
+      await Future<void>.delayed(pause);
+      if (await _result(file.parent) != null) return;
+      final all = await gigapixel.look();
+      // Gigapixel can ask first. Only what was not there before is an answer.
+      for (final yes in const ['Continue', 'Confirm', 'Render', 'Start', 'Yes', 'OK']) {
+        final answer = before.contains(yes) ? null : all.button(yes);
+        if (answer != null && answer.on) {
+          before.add(yes);
+          await gigapixel.press(answer);
+        }
+      }
+    }
+    throw const GigapixelProblem('Gigapixel did not send this picture to Cloud render.');
+  }
+
+  /// Takes finished pictures out of Gigapixel's list, only Harrbor's own.
+  Future<void> _tidyList() async {
+    if (_toRemove.isEmpty || await gigapixel.inFront()) return;
+    for (final name in _toRemove.toList()) {
+      final bin = (await gigapixel.look()).row(name).where((p) => p.kind == 'button').lastOrNull;
+      // Not in the list any more, or scrolled out of it.
+      if (bin == null || await gigapixel.press(bin)) _toRemove.remove(name);
+    }
+  }
+}
+
+/// Where pictures for Gigapixel wait. Null when this is not a PC.
+Directory? gigapixelFolder() {
+  final local = Platform.environment['LOCALAPPDATA'];
+  if (!Platform.isWindows || local == null || local.isEmpty) return null;
+  return Directory('$local\\Harrbor\\gigapixel');
+}

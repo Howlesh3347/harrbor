@@ -3,11 +3,11 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.19.0] - 2026-12-27
 
 ### Added
 - App store: an app with a newer version says so on its card, with an Update button.
-- Server: pictures that wait for Gigapixel can be fetched by the PC and brought back in pieces (`upscale.py`).
+- **Gigapixel on the PC runs by itself:** pictures that wait in Foto Scale go to Topaz Gigapixel in the background, with cloud render, and come back to Immich. Gigapixel may stay minimised, and your window stays in front. Settings > Apps turns it off.
 
 ## [0.18.1] - 2026-12-27
 

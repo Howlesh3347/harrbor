@@ -626,6 +626,67 @@ class HarrborApiClient {
     }
   }
 
+  /// Foto Scale's queue for the PC with Gigapixel.
+  Future<Map<String, dynamic>> upscale(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) =>
+      _requestJson(method, '/api/v1/upscale$path', body: body);
+
+  /// The picture of a job taken from that queue.
+  Future<void> upscalePicture(int job, File destination) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final request =
+          await client.getUrl(_uri('/api/v1/upscale/$job/picture')).timeout(timeout);
+      authHeaders.forEach(request.headers.set);
+      final response = await request.close().timeout(const Duration(minutes: 1));
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      await response.timeout(const Duration(minutes: 1)).pipe(destination.openWrite());
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Brings the finished picture back in pieces, and goes on where it stopped
+  /// when the connection breaks.
+  Future<void> upscaleResult(
+    int job,
+    File file, {
+    int pieceSize = 16 * 1024 * 1024,
+    int maxRetries = 5,
+  }) async {
+    final total = await file.length();
+    final open = await file.open();
+    try {
+      var offset = 0;
+      var retries = 0;
+      while (true) {
+        await open.setPosition(offset);
+        final piece = await open.read(pieceSize);
+        try {
+          final now = await _putBytes(
+            '/api/v1/upscale/$job/result?offset=$offset&total=$total',
+            piece,
+          );
+          if (now['done'] == true) return;
+          offset = (now['offset'] as num).toInt();
+        } on HttpException {
+          // The server gave a reason; asking again would not change it.
+          rethrow;
+        } on Exception {
+          if (++retries > maxRetries) rethrow;
+          await Future<void>.delayed(Duration(seconds: retries * 2));
+        }
+      }
+    } finally {
+      await open.close();
+    }
+  }
+
   /// Tells the server how smooth the opening animation was.
   Future<void> reportOpening(Map<String, Object?> numbers) =>
       _requestJson('POST', '/api/v1/app/opening', body: numbers);

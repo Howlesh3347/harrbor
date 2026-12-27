@@ -234,6 +234,24 @@ class _AppsPageState extends State<AppsPage> {
                     ),
                   ),
                 ),
+                if (device == DeviceKind.desktop)
+                  HarrborSettingsRow(
+                    title: 'Upscale with Gigapixel on this PC',
+                    subtitle: 'What waits in Foto Scale, in the background.',
+                    trailing: Switch(
+                      key: const ValueKey('apps_gigapixel'),
+                      value: runtime.settings.resolve<bool>(
+                        HarrborSettingKeys.appsGigapixel,
+                        device: device,
+                        fallback: true,
+                      ),
+                      onChanged: (v) => runtime.settings.setDeviceOverride(
+                        HarrborSettingKeys.appsGigapixel,
+                        device,
+                        v,
+                      ),
+                    ),
+                  ),
               ],
             ),
             AppSignInGroup(runtime: runtime),

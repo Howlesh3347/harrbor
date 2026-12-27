@@ -183,6 +183,19 @@ jobs:
         timeout-minutes: 15
         run: flutter test integration_test/web_page_test.dart -d windows
 
+      - name: A picture goes through Gigapixel by itself
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe "/out:$env:RUNNER_TEMP\Topaz Gigapixel.exe" tests\fake_gigapixel\Program.cs
+          Start-Process "$env:RUNNER_TEMP\Topaz Gigapixel.exe" -WindowStyle Minimized
+          cd app
+          flutter test integration_test/gigapixel_test.dart -d windows
+          $code = $LASTEXITCODE
+          Stop-Process -Name "Topaz Gigapixel" -ErrorAction SilentlyContinue
+          exit $code
+
       - name: How fast the opening animation is drawn
         working-directory: app
         timeout-minutes: 10

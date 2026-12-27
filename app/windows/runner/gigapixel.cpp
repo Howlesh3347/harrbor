@@ -1,0 +1,378 @@
+#include "gigapixel.h"
+
+#include <flutter/standard_method_codec.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
+#include <uiautomation.h>
+#include <wrl/client.h>
+
+#include <cmath>
+#include <set>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+using flutter::EncodableList;
+using flutter::EncodableMap;
+using flutter::EncodableValue;
+
+namespace {
+
+constexpr wchar_t kProgram[] = L"Topaz Gigapixel.exe";
+
+std::string Narrow(const std::wstring& wide) {
+  if (wide.empty()) return "";
+  const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                       static_cast<int>(wide.size()), nullptr,
+                                       0, nullptr, nullptr);
+  std::string text(size, 0);
+  WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                      text.data(), size, nullptr, nullptr);
+  return text;
+}
+
+std::wstring Widen(const std::string& text) {
+  if (text.empty()) return L"";
+  const int size = MultiByteToWideChar(
+      CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+  std::wstring wide(size, 0);
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                      wide.data(), size);
+  return wide;
+}
+
+std::set<DWORD> Running() {
+  std::set<DWORD> found;
+  HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (all == INVALID_HANDLE_VALUE) return found;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  for (BOOL ok = Process32FirstW(all, &entry); ok;
+       ok = Process32NextW(all, &entry)) {
+    if (_wcsicmp(entry.szExeFile, kProgram) == 0) {
+      found.insert(entry.th32ProcessID);
+    }
+  }
+  CloseHandle(all);
+  return found;
+}
+
+std::wstring PathOf(DWORD process) {
+  HANDLE handle =
+      OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+  if (!handle) return L"";
+  wchar_t path[MAX_PATH * 4];
+  DWORD size = ARRAYSIZE(path);
+  const BOOL ok = QueryFullProcessImageNameW(handle, 0, path, &size);
+  CloseHandle(handle);
+  return ok ? std::wstring(path, size) : L"";
+}
+
+std::wstring TextOf(HKEY key, const wchar_t* name) {
+  wchar_t text[1024];
+  DWORD size = sizeof(text);
+  if (RegGetValueW(key, nullptr, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                   nullptr, text, &size) != ERROR_SUCCESS) {
+    return L"";
+  }
+  return text;
+}
+
+bool IsFile(const std::wstring& path) {
+  const DWORD kind = GetFileAttributesW(path.c_str());
+  return kind != INVALID_FILE_ATTRIBUTES && !(kind & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// Where it is installed, from Windows' own list of programs.
+std::wstring Installed() {
+  for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
+    HKEY list;
+    if (RegOpenKeyExW(
+            root, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", 0,
+            KEY_READ | KEY_WOW64_64KEY, &list) != ERROR_SUCCESS) {
+      continue;
+    }
+    wchar_t name[256];
+    for (DWORD i = 0;; i++) {
+      DWORD size = ARRAYSIZE(name);
+      if (RegEnumKeyExW(list, i, name, &size, nullptr, nullptr, nullptr,
+                        nullptr) != ERROR_SUCCESS) {
+        break;
+      }
+      HKEY program;
+      if (RegOpenKeyExW(list, name, 0, KEY_READ | KEY_WOW64_64KEY, &program) !=
+          ERROR_SUCCESS) {
+        continue;
+      }
+      std::wstring folder;
+      if (TextOf(program, L"DisplayName").rfind(L"Topaz Gigapixel", 0) == 0) {
+        folder = TextOf(program, L"InstallLocation");
+        if (folder.empty()) {
+          folder = TextOf(program, L"DisplayIcon");
+          const size_t cut = folder.find_last_of(L'\\');
+          folder = cut == std::wstring::npos ? L"" : folder.substr(0, cut);
+        }
+      }
+      RegCloseKey(program);
+      if (folder.empty()) continue;
+      if (folder.front() == L'"') folder.erase(0, 1);
+      if (folder.back() != L'\\') folder += L'\\';
+      if (IsFile(folder + kProgram)) {
+        RegCloseKey(list);
+        return folder + kProgram;
+      }
+    }
+    RegCloseKey(list);
+  }
+  return L"";
+}
+
+std::wstring Program() {
+  for (DWORD process : Running()) {
+    const std::wstring path = PathOf(process);
+    if (!path.empty()) return path;
+  }
+  return Installed();
+}
+
+bool InFront() {
+  DWORD process = 0;
+  GetWindowThreadProcessId(GetForegroundWindow(), &process);
+  return Running().count(process) > 0;
+}
+
+// Gigapixel comes to the front when something is opened or pressed in it. Puts
+// the window you were in back, for as long as |patience| (milliseconds).
+class StayHere {
+ public:
+  StayHere() : before_(GetForegroundWindow()), was_theirs_(InFront()) {}
+
+  void Keep(DWORD patience) {
+    if (was_theirs_ || !before_) return;
+    const ULONGLONG end = GetTickCount64() + patience;
+    do {
+      if (InFront()) {
+        // Windows lets only the program in front give its place away.
+        const DWORD theirs =
+            GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+        const DWORD ours = GetCurrentThreadId();
+        AttachThreadInput(ours, theirs, TRUE);
+        SetForegroundWindow(before_);
+        AttachThreadInput(ours, theirs, FALSE);
+      }
+      Sleep(60);
+    } while (GetTickCount64() < end);
+  }
+
+ private:
+  const HWND before_;
+  const bool was_theirs_;
+};
+
+// Only touched by the working thread.
+struct Eyes {
+  ComPtr<IUIAutomation> windows;
+  ComPtr<IUIAutomationCacheRequest> wanted;
+  ComPtr<IUIAutomationCondition> everything;
+  std::vector<ComPtr<IUIAutomationElement>> seen;
+
+  bool Open() {
+    if (windows) return true;
+    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr,
+                                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&windows)))) {
+      return false;
+    }
+    windows->CreateCacheRequest(&wanted);
+    for (PROPERTYID id : {UIA_NamePropertyId, UIA_ControlTypePropertyId,
+                          UIA_BoundingRectanglePropertyId,
+                          UIA_IsEnabledPropertyId}) {
+      wanted->AddProperty(id);
+    }
+    windows->CreateTrueCondition(&everything);
+    return true;
+  }
+};
+
+int Round(double value) {
+  // Parts that are not drawn have no place.
+  return std::isfinite(value) && std::abs(value) < 1e6 ? static_cast<int>(value)
+                                                        : -1000000;
+}
+
+EncodableValue Look(Eyes& eyes) {
+  eyes.seen.clear();
+  EncodableList parts;
+  const std::set<DWORD> processes = Running();
+  if (processes.empty() || !eyes.Open()) return EncodableValue(parts);
+  struct Search {
+    const std::set<DWORD>* processes;
+    std::vector<HWND> found;
+  } search{&processes, {}};
+  EnumWindows(
+      [](HWND window, LPARAM data) -> BOOL {
+        auto* s = reinterpret_cast<Search*>(data);
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (IsWindowVisible(window) && s->processes->count(process)) {
+          s->found.push_back(window);
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&search));
+  const auto add = [&](IUIAutomationElement* part) {
+    CONTROLTYPEID type = 0;
+    BOOL on = FALSE;
+    BSTR name = nullptr;
+    RECT at{};
+    part->get_CachedControlType(&type);
+    part->get_CachedIsEnabled(&on);
+    part->get_CachedName(&name);
+    part->get_CachedBoundingRectangle(&at);
+    const std::wstring text = name ? std::wstring(name, SysStringLen(name)) : L"";
+    SysFreeString(name);
+    parts.push_back(EncodableValue(EncodableList{
+        EncodableValue(type == UIA_ButtonControlTypeId   ? "button"
+                       : type == UIA_TextControlTypeId   ? "text"
+                       : type == UIA_WindowControlTypeId ? "window"
+                                                         : "other"),
+        EncodableValue(Narrow(text)), EncodableValue(on != FALSE),
+        EncodableValue(Round(at.left)), EncodableValue(Round(at.top)),
+        EncodableValue(Round(at.right)), EncodableValue(Round(at.bottom))}));
+    eyes.seen.push_back(part);
+  };
+  for (HWND window : search.found) {
+    ComPtr<IUIAutomationElement> root;
+    if (FAILED(eyes.windows->ElementFromHandleBuildCache(
+            window, eyes.wanted.Get(), &root)) ||
+        !root) {
+      continue;
+    }
+    add(root.Get());
+    ComPtr<IUIAutomationElementArray> all;
+    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants,
+                                       eyes.everything.Get(), eyes.wanted.Get(),
+                                       &all)) ||
+        !all) {
+      continue;
+    }
+    int count = 0;
+    all->get_Length(&count);
+    for (int i = 0; i < count; i++) {
+      ComPtr<IUIAutomationElement> part;
+      if (SUCCEEDED(all->GetElement(i, &part)) && part) add(part.Get());
+    }
+  }
+  return EncodableValue(parts);
+}
+
+// Presses a part of the last look.
+EncodableValue Press(Eyes& eyes, int index) {
+  if (index < 0 || index >= static_cast<int>(eyes.seen.size())) {
+    return EncodableValue(false);
+  }
+  ComPtr<IUIAutomationInvokePattern> button;
+  if (FAILED(eyes.seen[index]->GetCurrentPatternAs(UIA_InvokePatternId,
+                                                   IID_PPV_ARGS(&button))) ||
+      !button) {
+    return EncodableValue(false);
+  }
+  StayHere here;
+  const bool ok = SUCCEEDED(button->Invoke());
+  here.Keep(700);
+  return EncodableValue(ok);
+}
+
+EncodableValue Open(const std::wstring& file) {
+  const std::wstring program = Program();
+  if (program.empty() || !IsFile(file)) return EncodableValue(false);
+  const std::wstring quoted = L"\"" + file + L"\"";
+  StayHere here;
+  SHELLEXECUTEINFOW run{};
+  run.cbSize = sizeof(run);
+  run.fMask = SEE_MASK_FLAG_NO_UI;
+  run.lpFile = program.c_str();
+  run.lpParameters = quoted.c_str();
+  run.nShow = SW_SHOWMINNOACTIVE;
+  const bool ok = ShellExecuteExW(&run) != FALSE;
+  here.Keep(2500);
+  return EncodableValue(ok);
+}
+
+}  // namespace
+
+Gigapixel::Gigapixel(HWND window, flutter::BinaryMessenger* messenger)
+    : window_(window) {
+  channel_ = std::make_unique<flutter::MethodChannel<Value>>(
+      messenger, "com.harrbor.harrbor_app/gigapixel",
+      &flutter::StandardMethodCodec::GetInstance());
+  // The thread starts with the first question, so without Gigapixel this costs
+  // nothing.
+  auto eyes = std::make_shared<Eyes>();
+  channel_->SetMethodCallHandler([this, eyes](const auto& call, auto result) {
+    const std::string& name = call.method_name();
+    if (name == "program") {
+      Later([] { return Value(Narrow(Program())); }, std::move(result));
+    } else if (name == "inFront") {
+      Later([] { return Value(InFront()); }, std::move(result));
+    } else if (name == "look") {
+      Later([eyes] { return Look(*eyes); }, std::move(result));
+    } else if (name == "press") {
+      const auto* index = std::get_if<int32_t>(call.arguments());
+      const int at = index ? *index : -1;
+      Later([eyes, at] { return Press(*eyes, at); }, std::move(result));
+    } else if (name == "open") {
+      const auto* path = std::get_if<std::string>(call.arguments());
+      const std::wstring file = path ? Widen(*path) : L"";
+      Later([file] { return Open(file); }, std::move(result));
+    } else {
+      result->NotImplemented();
+    }
+  });
+}
+
+Gigapixel::~Gigapixel() {
+  channel_->SetMethodCallHandler(nullptr);
+  {
+    std::lock_guard<std::mutex> hold(lock_);
+    ending_ = true;
+    todo_.clear();
+  }
+  more_.notify_all();
+  if (thread_.joinable()) thread_.join();
+}
+
+void Gigapixel::Later(std::function<Value()> work,
+                      std::unique_ptr<Result> result) {
+  {
+    std::lock_guard<std::mutex> hold(lock_);
+    todo_.emplace_back(std::move(work), std::move(result));
+  }
+  if (!thread_.joinable()) thread_ = std::thread([this] { Work(); });
+  more_.notify_one();
+}
+
+void Gigapixel::Work() {
+  // Windows wants this away from the thread that draws.
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+  std::unique_lock<std::mutex> hold(lock_);
+  while (true) {
+    more_.wait(hold, [this] { return ending_ || !todo_.empty(); });
+    if (ending_) break;
+    auto next = std::move(todo_.front());
+    todo_.pop_front();
+    hold.unlock();
+    Value answer = next.first();
+    hold.lock();
+    done_.emplace_back(std::move(answer), std::move(next.second));
+    PostMessage(window_, kDone, 0, 0);
+  }
+}
+
+void Gigapixel::GiveAnswers() {
+  std::deque<std::pair<Value, std::unique_ptr<Result>>> ready;
+  {
+    std::lock_guard<std::mutex> hold(lock_);
+    ready.swap(done_);
+  }
+  for (auto& answer : ready) answer.second->Success(answer.first);
+}

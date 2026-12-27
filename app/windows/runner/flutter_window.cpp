@@ -58,6 +58,8 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   ConnectWindowButtons();
   ConnectNotices();
+  gigapixel_ = std::make_unique<Gigapixel>(
+      GetHandle(), flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -191,6 +193,7 @@ void FlutterWindow::RemoveNotice() {
 
 void FlutterWindow::OnDestroy() {
   RemoveNotice();
+  gigapixel_ = nullptr;
   notices_ = nullptr;
   channel_ = nullptr;
   if (flutter_controller_) {
@@ -215,6 +218,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case Gigapixel::kDone:
+      if (gigapixel_) gigapixel_->GiveAnswers();
+      return 0;
     case kNoticeMessage: {
       const UINT event = LOWORD(lparam);
       if (event == NIN_BALLOONUSERCLICK || event == WM_LBUTTONUP) {

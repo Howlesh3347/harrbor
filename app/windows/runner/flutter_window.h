@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 
+#include "gigapixel.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -49,6 +50,9 @@ class FlutterWindow : public Win32Window {
   void ConnectNotices();
   bool ShowNotice(const std::string& title, const std::string& message);
   void RemoveNotice();
+
+  // Topaz Gigapixel, which upscales pictures for Foto Scale.
+  std::unique_ptr<Gigapixel> gigapixel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
