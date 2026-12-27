@@ -81,6 +81,8 @@ void main() {
     );
     expect(File('$temp\\fake-gigapixel-wrong').existsSync(), isFalse);
     expect(await const Gigapixel().inFront(), isFalse, reason: 'your window stays in front');
+    // Deleted once Immich has it, which is asked at the next look.
+    await worker.check();
     expect(folder.listSync(), isEmpty);
     worker.dispose();
   });

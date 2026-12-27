@@ -344,10 +344,11 @@ class UpscaleWorker extends ChangeNotifier {
   Future<void> _clear(HarrborApiClient api, Set<int> taken) async {
     _handing = false;
     if (!await folder.exists()) return;
-    final here = <int>{
-      await for (final f in folder.list())
-        ?int.tryParse(f.path.split(_slash).last),
-    }.difference(taken);
+    final here = <int>{};
+    await for (final f in folder.list()) {
+      final id = int.tryParse(f.path.split(_slash).last);
+      if (id != null && !taken.contains(id)) here.add(id);
+    }
     if (here.isEmpty) return;
     final states = await api.pictureNews(here);
     for (final id in here) {
