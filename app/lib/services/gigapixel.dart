@@ -157,6 +157,9 @@ class UpscaleWorker extends ChangeNotifier {
   static const int most = 10;
   static const Duration _patience = Duration(minutes: 45);
 
+  /// What one look counts for. The same as [pause], except in tests.
+  static const Duration _look = Duration(milliseconds: 500);
+
   /// Sent to Gigapixel, by job, and since when.
   final Map<int, DateTime> _rendering = {};
 
@@ -336,7 +339,7 @@ class UpscaleWorker extends ChangeNotifier {
     Duration patience,
     T? Function(List<GigapixelPart> all) seen,
   ) async {
-    for (var left = patience; !_ended; left -= pause) {
+    for (var left = patience; !_ended; left -= _look) {
       final found = seen(await gigapixel.look());
       if (found != null) return found;
       if (left <= Duration.zero) return null;
@@ -395,7 +398,7 @@ class UpscaleWorker extends ChangeNotifier {
       throw const GigapixelProblem('Cloud render could not be pressed.', forAll: true);
     }
     // The empty result file means that it was taken.
-    for (var left = const Duration(seconds: 60); left > Duration.zero; left -= pause) {
+    for (var left = const Duration(seconds: 60); left > Duration.zero; left -= _look) {
       await Future<void>.delayed(pause);
       if (await _result(file.parent) != null) return;
       final all = await gigapixel.look();

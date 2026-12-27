@@ -130,7 +130,8 @@ void main() {
     on = true;
     gigapixel.front = true;
     await w.check();
-    expect((queue.waiting, gigapixel.list), ([1], isEmpty));
+    expect(queue.waiting, [1]);
+    expect(gigapixel.list, isEmpty);
     gigapixel.front = false;
     await w.check();
     expect(gigapixel.sent, hasLength(1));
