@@ -90,6 +90,7 @@ P
 adb shell input keyevent BACK; sleep 3
 [[ "$(focus)" != *ShareActivity* ]] || trouble "Back does not close the sheet"
 # Chosen in the top row of the share menu: sent without another question.
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
 share --es android.intent.extra.shortcut.ID save
 for _ in $(seq 30); do sleep 2; [ -f /tmp/share_got.png ] && break; done
 cmp /tmp/harrbor_share.png /tmp/share_got.png || trouble "The picture did not arrive whole"
