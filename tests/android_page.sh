@@ -92,8 +92,9 @@ adb shell input keyevent BACK; sleep 3
 share --es android.intent.extra.shortcut.ID save
 for _ in $(seq 30); do sleep 2; [ -f /tmp/share_got.png ] && break; done
 cmp /tmp/harrbor_share.png /tmp/share_got.png || trouble "The picture did not arrive whole"
-sleep 3
-[[ "$(focus)" == *ettings* ]] || trouble "The other app is not back"
+front=""
+for _ in $(seq 15); do sleep 2; front=$(focus); [[ "$front" == *ettings* ]] && break; done
+[[ "$front" == *ettings* ]] || trouble "The other app is not back"
 # Harrbor offers those choices to Android once it has been opened.
 adb shell am start -n $app/.Logo_night >/dev/null
 offered=""

@@ -6,13 +6,13 @@
   "exposable": true,
   "dynamic_config": true,
   "port": 8765,
-  "tipi_version": 1,
-  "version": "0.3.1",
+  "tipi_version": 2,
+  "version": "0.4.0",
   "categories": [
     "photography"
   ],
-  "short_desc": "Send artwork to Immich and upscale it with Topaz",
-  "description": "Send artwork from your browser to Immich, upscale it with Topaz and optimise it.",
+  "short_desc": "Send artwork to Immich, upscale it with Gigapixel, reduce its size",
+  "description": "Send artwork from your browser or phone to Immich, upscale it with Topaz Gigapixel on your PC and reduce its size.",
   "author": "Howlesh",
   "source": "https://github.com/Howlesh3347/Foto-Scale",
   "website": "https://github.com/Howlesh3347/Foto-Scale",
@@ -22,5 +22,5 @@
   ],
   "min_tipi_version": "4.13.0",
   "created_at": 1798053407000,
-  "updated_at": 1798053407000
+  "updated_at": 1798365600000
 }
