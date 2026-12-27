@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ### Changed
 - **Sharing on the phone** opens a small sheet over the app you share from. Harrbor itself does not open. What can be done with a picture comes from Foto Scale.
-- The most used choices are offered to Android for the top row of its share menu.
+- "Save to Immich" and "Upscale" are offered to Android for the top row of its share menu. Holding Harrbor's icon shows them too, to send pictures from your gallery.
 - The opening animation waits until pictures come as fast as the screen shows them, 240 a second on a 240 Hz screen, and goes on from where it was when the computer stops for a moment.
 
 ### Fixed

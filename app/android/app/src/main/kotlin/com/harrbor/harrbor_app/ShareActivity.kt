@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import android.widget.Toast
@@ -35,7 +36,40 @@ class ShareActivity : FlutterActivity() {
         // The app behind keeps its own bars.
         @Suppress("DEPRECATION")
         window.statusBarColor = Color.TRANSPARENT
-        val shared = sharedUris(intent)
+        if (intent.action == PICK) {
+            if (savedInstanceState == null) pick()
+        } else {
+            take(sharedUris(intent))
+        }
+    }
+
+    /** Opened from the icon's own menu: choose the pictures first. */
+    private fun pick() {
+        val choose = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent(MediaStore.ACTION_PICK_IMAGES)
+                .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, minOf(MOST, MediaStore.getPickImagesMaxLimit()))
+        } else {
+            Intent(Intent.ACTION_GET_CONTENT).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(choose.setType("image/*"), PICKED)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICKED) {
+            @Suppress("DEPRECATION")
+            return super.onActivityResult(requestCode, resultCode, data)
+        }
+        val many = data?.clipData
+        val picked = when {
+            many != null -> (0 until many.itemCount).mapNotNull { many.getItemAt(it).uri }
+            else -> listOfNotNull(data?.data)
+        }
+        if (picked.isEmpty()) finish() else take(ours(picked))
+    }
+
+    private fun take(shared: List<Uri>) {
         thread {
             val copied = shared.mapNotNull(::copy)
             runOnUiThread {
@@ -103,11 +137,13 @@ class ShareActivity : FlutterActivity() {
                 intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
             else -> emptyList()
         }
-        // Never Harrbor's own private files, which another app could name here.
-        return all
-            .filter { it.scheme == "content" && it.authority?.startsWith(packageName) == false }
-            .take(MOST)
+        return ours(all)
     }
+
+    /** Never Harrbor's own private files, which another app could name here. */
+    private fun ours(all: List<Uri>) = all
+        .filter { it.scheme == "content" && it.authority?.startsWith(packageName) == false }
+        .take(MOST)
 
     private fun copy(uri: Uri): Map<String, String>? = try {
         val root = File(cacheDir, "shared")
@@ -134,7 +170,9 @@ class ShareActivity : FlutterActivity() {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
 
-    private companion object {
-        const val MOST = 100
+    companion object {
+        const val PICK = "com.harrbor.harrbor_app.PICK"
+        private const val MOST = 100
+        private const val PICKED = 7
     }
 }

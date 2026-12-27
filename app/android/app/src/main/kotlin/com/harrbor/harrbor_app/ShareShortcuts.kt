@@ -6,6 +6,7 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.util.Log
 
 /**
  * The most used choices, in the top row of Android's share menu. Android decides
@@ -19,21 +20,22 @@ object ShareShortcuts {
         // Older phones have no such row.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return
-        manager.dynamicShortcuts = CHOICES.map { (id, label) ->
+        val offered = CHOICES.map { (id, label) ->
             ShortcutInfo.Builder(context, id)
                 .setShortLabel(label)
                 .setIcon(Icon.createWithResource(context, R.drawable.launcher_night))
                 .setCategories(setOf(PICTURE))
                 .setLongLived(true)
-                .setIntent(Intent(Intent.ACTION_MAIN).setClass(context, MainActivity::class.java))
-                .apply {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        // Only for sharing, not in the icon's own menu.
-                        setExcludedFromSurfaces(ShortcutInfo.SURFACE_LAUNCHER)
-                    }
-                }
+                // Android shows them in the icon's own menu too; there you pick the
+                // pictures first. (Hiding them there hides them from sharing.)
+                .setIntent(
+                    Intent(ShareActivity.PICK)
+                        .setClass(context, ShareActivity::class.java)
+                        .putExtra(Intent.EXTRA_SHORTCUT_ID, id),
+                )
                 .build()
         }
+        if (!manager.setDynamicShortcuts(offered)) Log.w("HarrborShare", "Android did not take the choices")
     }
 
     fun used(context: Context, choice: String?) {
