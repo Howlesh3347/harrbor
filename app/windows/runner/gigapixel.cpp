@@ -147,23 +147,33 @@ class StayHere {
   StayHere() : before_(GetForegroundWindow()), was_theirs_(InFront()) {}
 
   void Keep(DWORD patience) {
-    if (was_theirs_ || !before_) return;
+    if (was_theirs_) return;
     const ULONGLONG end = GetTickCount64() + patience;
     do {
-      if (InFront()) {
-        // Windows lets only the program in front give its place away.
-        const DWORD theirs =
-            GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
-        const DWORD ours = GetCurrentThreadId();
-        AttachThreadInput(ours, theirs, TRUE);
-        SetForegroundWindow(before_);
-        AttachThreadInput(ours, theirs, FALSE);
-      }
+      if (InFront()) PutBack();
       Sleep(60);
     } while (GetTickCount64() < end);
   }
 
  private:
+  void PutBack() {
+    const HWND theirs = GetForegroundWindow();
+    if (before_) {
+      // Windows lets only the program in front give its place away. Joining it
+      // needs a message queue, which this thread gets by asking for one.
+      MSG none;
+      PeekMessageW(&none, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+      const DWORD thread = GetWindowThreadProcessId(theirs, nullptr);
+      const DWORD ours = GetCurrentThreadId();
+      const BOOL joined = AttachThreadInput(ours, thread, TRUE);
+      SetForegroundWindow(before_);
+      if (joined) AttachThreadInput(ours, thread, FALSE);
+    }
+    // Refused, or nothing was in front: it goes down to the taskbar, which
+    // gives its place to the window below.
+    if (InFront()) ShowWindowAsync(theirs, SW_SHOWMINNOACTIVE);
+  }
+
   const HWND before_;
   const bool was_theirs_;
 };
