@@ -114,6 +114,10 @@ adb shell am start -n $app/.Logo_night >/dev/null
 offered=""
 for _ in $(seq 15); do sleep 2; offered=$(adb shell dumpsys shortcut $app 2>/dev/null | grep -c 'Save to Immich' || true); [ "$offered" -gt 0 ] && break; done
 [ "$offered" -gt 0 ] || { adb shell dumpsys shortcut $app | head -40; trouble "No place in the top row of the share menu"; }
+# Once its opening is over, Harrbor looks for news now and then.
+looks=""
+for _ in $(seq 60); do adb shell dumpsys jobscheduler $app 2>/dev/null | grep -q '/4801' && looks=1 && break; sleep 2; done
+[ -n "$looks" ] || trouble "Harrbor does not look for news"
 # From the icon's own menu, the pictures are chosen first.
 adb shell am start -n $app/.ShareActivity -a $app.PICK --es android.intent.extra.shortcut.ID save >/dev/null; sleep 6
 [[ "$(focus)" == *hoto*icker* ]] || trouble "The gallery did not open"
