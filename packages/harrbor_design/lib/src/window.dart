@@ -18,7 +18,7 @@ enum HarrborWindowSize {
 
   /// A few choices over another app, such as sharing on the phone. Leaves the
   /// rest of the screen free on phones too.
-  small(560, 570);
+  small(560, 612);
 
   const HarrborWindowSize(this.maxWidth, this.maxHeight);
 

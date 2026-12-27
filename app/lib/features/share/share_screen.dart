@@ -192,15 +192,15 @@ class _ShareScreenState extends State<ShareScreen> {
   Widget _previews(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     const most = 12;
-    final wide = (96 * MediaQuery.devicePixelRatioOf(context)).round();
+    final wide = (72 * MediaQuery.devicePixelRatioOf(context)).round();
     final more = _count - most;
     Widget tile(Widget child) => Padding(
           padding: const EdgeInsets.only(right: 10),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(t.radiusToast),
             child: Container(
-              width: 96,
-              height: 96,
+              width: 72,
+              height: 72,
               color: t.buttonFill,
               alignment: Alignment.center,
               child: child,
@@ -214,8 +214,8 @@ class _ShareScreenState extends State<ShareScreen> {
           for (final f in widget.files.take(most))
             tile(Image.file(
               f.file,
-              width: 96,
-              height: 96,
+              width: 72,
+              height: 72,
               fit: BoxFit.cover,
               cacheWidth: wide,
               gaplessPlayback: true,
@@ -305,7 +305,7 @@ class _ShareScreenState extends State<ShareScreen> {
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
-              value: _count == 1 && _part == 0 && _busy
+              value: _count == 1 && _part == 0 && _busy && _left.isNotEmpty
                   ? null
                   : (done + _part) / _count,
               minHeight: 5,
