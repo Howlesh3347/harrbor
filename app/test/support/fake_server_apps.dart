@@ -144,7 +144,13 @@ class FakeServerApps {
       'has_address': true,
       'address': 'photos',
       'domain': 'example.com',
-      'update_available': false,
+      'update_available': installed.any(
+        (a) => a['urn'] == path.substring(1) && '${a['update'] ?? ''}'.isNotEmpty,
+      ),
+      'new_version': installed
+              .where((a) => a['urn'] == path.substring(1))
+              .firstOrNull?['update'] ??
+          '',
       'fields': [
         {'id': 'MAIL', 'label': 'Email', 'type': 'email', 'required': true},
         {'id': 'DARK', 'label': 'Dark look', 'type': 'boolean', 'default': true},

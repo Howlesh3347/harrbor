@@ -1978,6 +1978,10 @@ _server_apps = ServerAppsConfig(
 )
 app.include_router(create_server_apps_router(_server_apps))
 
+from upscale import UpscaleConfig, create_upscale_router  # noqa: E402
+
+app.include_router(create_upscale_router(UpscaleConfig(require_auth=require_auth)))
+
 # --- One sign-in for the server apps ---
 
 from oidc import ImmichSignIn, create_oidc_router  # noqa: E402

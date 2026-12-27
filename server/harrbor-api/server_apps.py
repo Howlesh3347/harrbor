@@ -12,6 +12,8 @@ import itertools
 import json
 import os
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -22,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
 KEY_PATTERN = re.compile(r"rtm_[a-f0-9-]{36}_[A-Za-z0-9_-]{43}")
+UPDATES_EVERY = 300.0  # seconds
 URN_PATTERN = re.compile(r"[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+")
 OPERATION_PATTERN = re.compile(r"[a-fA-F0-9-]{36}")
 ADDRESS_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
@@ -244,13 +247,33 @@ def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
         config.log_event("apps", "INFO", "Disconnected Runtipi.")
         return {"connected": False, "code": "not_connected", "message": ""}
 
+    # App and installed version: the newer version, or empty. Runtipi only tells
+    # it per app, so it is asked once in a while.
+    newer: dict[tuple[str, Any], tuple[float, str]] = {}
+
+    def newer_version(app: dict[str, Any]) -> str:
+        key = (app["urn"], app.get("version"))
+        at, version = newer.get(key, (0.0, ""))
+        if time.monotonic() - at < UPDATES_EVERY and at:
+            return version
+        try:
+            meta = client.call("get_app", {"urn": app["urn"]}).get("metadata") or {}
+            version = str(meta.get("latestDockerVersion") or "new") \
+                if (meta.get("latestVersion") or 0) > (app.get("version") or 0) else ""
+        except HTTPException:
+            pass  # What was known still counts.
+        newer[key] = (time.monotonic(), version)
+        return version
+
     @router.get("")
     def installed() -> dict[str, Any]:
         apps = client.call("list_apps").get("apps") or []
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            updates = list(pool.map(newer_version, apps))
         return {
             "apps": [
-                {"urn": a["urn"], "name": a["name"], "status": a["status"], "url": public_address(a)}
-                for a in apps
+                {"urn": a["urn"], "name": a["name"], "status": a["status"], "url": public_address(a), "update": u}
+                for a, u in zip(apps, updates)
             ]
         }
 

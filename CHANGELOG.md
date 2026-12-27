@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- App store: an app with a newer version says so on its card, with an Update button.
+- Server: pictures that wait for Gigapixel can be fetched by the PC and brought back in pieces (`upscale.py`).
+
 ## [0.18.1] - 2026-12-27
 
 ### Changed

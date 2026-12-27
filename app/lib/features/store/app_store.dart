@@ -538,8 +538,10 @@ class _AppStoreViewState extends State<AppStoreView>
             _card(
               key: ValueKey('installed_${app.urn}'),
               app: ServerAppListing(urn: app.urn, name: app.name),
-              line: _state(app),
-              trailing: _mainButton(app),
+              line: app.update.isEmpty || _store.busyWith(app.urn) != null
+                  ? _state(app)
+                  : 'Update available',
+              trailing: app.update.isEmpty ? _mainButton(app) : _updateButton(app),
             ),
           for (final e in _store.installing.entries)
             _card(
@@ -655,6 +657,20 @@ class _AppStoreViewState extends State<AppStoreView>
           );
   }
 
+  /// On the card itself, so an update is never something to look for. The app
+  /// still opens from the home screen and from its own page.
+  Widget _updateButton(ServerApp app, {bool compact = true}) {
+    final busy = _store.busyWith(app.urn) != null;
+    return HarrborButton(
+      key: ValueKey('update_${app.urn}'),
+      label: 'Update',
+      compact: compact,
+      variant: HarrborButtonVariant.primary,
+      busy: busy,
+      onPressed: busy ? null : () => _checkUpdate(app),
+    );
+  }
+
   /// Open, or Start when it is stopped.
   Widget _mainButton(ServerApp app, {bool compact = true}) {
     final busy = _store.busyWith(app.urn) != null;
@@ -735,7 +751,10 @@ class _AppStoreViewState extends State<AppStoreView>
                       _action(app, busy, 'Restart', () => _act(app, 'restart')),
                       _action(app, busy, 'Stop', () => _act(app, 'stop')),
                     ],
-                    _action(app, busy, 'Check for an update', () => _checkUpdate(app)),
+                    if (app.update.isEmpty)
+                      _action(app, busy, 'Check for an update', () => _checkUpdate(app))
+                    else
+                      _updateButton(app, compact: false),
                     _action(
                       app,
                       busy,

@@ -108,7 +108,10 @@ class ServerAppsTests(unittest.TestCase):
         self.connect()
         for self.fake.stream in (False, True):
             self.assertEqual(self.api.get("/api/v1/apps").json()["apps"],
-                             [{"urn": "notes:shop", "name": "Notes", "status": "running", "url": "https://notes.example.com"}])
+                             [{"urn": "notes:shop", "name": "Notes", "status": "running", "url": "https://notes.example.com",
+                               "update": "2.1"}])
+        # Asked once, not every time the list is shown.
+        self.assertEqual([c[0] for c in self.fake.calls].count("get_app"), 1)
         self.assertTrue(self.api.get("/api/v1/apps/search", params={"q": "no"}).json()["apps"][0]["compatible"])
         self.assertEqual(self.fake.calls[-1], ("search_apps", {"pageSize": 36, "query": "no"}))
         self.api.get("/api/v1/apps/search", params={"category": "finance"})

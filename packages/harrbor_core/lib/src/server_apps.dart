@@ -16,6 +16,7 @@ class ServerApp {
     required this.name,
     this.status = 'running',
     this.url = '',
+    this.update = '',
   });
 
   factory ServerApp.fromJson(Map<String, dynamic> j) => ServerApp(
@@ -23,6 +24,7 @@ class ServerApp {
         name: '${j['name'] ?? ''}',
         status: '${j['status'] ?? ''}',
         url: '${j['url'] ?? ''}',
+        update: '${j['update'] ?? ''}',
       );
 
   final String urn;
@@ -32,10 +34,13 @@ class ServerApp {
   /// Where it opens. Empty when the app has no page of its own.
   final String url;
 
+  /// The newer version that can be installed. Empty when there is none.
+  final String update;
+
   bool get isRunning => status == 'running';
 
   Map<String, Object?> toJson() =>
-      {'urn': urn, 'name': name, 'status': status, 'url': url};
+      {'urn': urn, 'name': name, 'status': status, 'url': url, 'update': update};
 }
 
 /// Server apps whose makers also have an Android app: app id to package name.

@@ -260,4 +260,24 @@ void main() {
     expect(await openWebAddress('file:///etc/passwd'), isFalse);
     expect(await openWebAddress(r'C:\Windows\notepad.exe'), isFalse);
   });
+
+  testWidgets('an update is on the card itself, and gone once it is installed', (tester) async {
+    await open(tester);
+    expect(find.text('Update available'), findsNothing);
+    server.installed.first['update'] = '2.1';
+    await runtime.serverApps.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Update available'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('update_notes:shop')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Version 2.1'), findsOneWidget);
+    server.installed.first['update'] = '';
+    await tester.tap(find.widgetWithText(HarrborButton, 'Update').last);
+    await tester.pump(const Duration(milliseconds: 500));
+    await finish(tester);
+    expect(server.calls, contains('POST /notes:shop/update'));
+    expect(find.text('Update available'), findsNothing);
+    expect(find.widgetWithText(HarrborButton, 'Open'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
 }
