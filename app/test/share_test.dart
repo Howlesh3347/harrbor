@@ -54,6 +54,7 @@ void main() {
     expect(server.pictures, ['a.jpg save a1', 'b.png save a1']);
     expect(inbox.closed, ['2 pictures sent to Immich']);
     expect(inbox.uses, ['save']);
+    expect(inbox.jobs, [1, 2], reason: 'followed by their notifications');
     expect(inbox.answer, server.shareTargets, reason: 'kept for next time');
   });
 

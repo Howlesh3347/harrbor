@@ -47,6 +47,7 @@ adb shell content call --uri content://media --method scan_volume --arg external
 flutter build apk --debug > /tmp/apk.log 2>&1 || { tail -40 /tmp/apk.log; exit 1; }
 adb uninstall $app >/dev/null 2>&1 || true
 adb install build/app/outputs/flutter-apk/app-debug.apk >/dev/null
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 adb shell "run-as $app sh -c 'mkdir -p files && echo \"{\\\"base_url\\\":\\\"http://10.0.2.2:8099\\\",\\\"token\\\":\\\"test\\\"}\" > files/session.json'"
 id=""
 for _ in $(seq 20); do
@@ -92,6 +93,18 @@ adb shell input keyevent BACK; sleep 3
 share --es android.intent.extra.shortcut.ID save
 for _ in $(seq 30); do sleep 2; [ -f /tmp/share_got.png ] && break; done
 cmp /tmp/harrbor_share.png /tmp/share_got.png || trouble "The picture did not arrive whole"
+# Its notification appears by itself and ends with "Saved in Immich".
+told() {
+  for _ in $(seq "${2:-30}"); do
+    adb shell dumpsys notification --noredact 2>/dev/null | grep -q "android.title=.*$1" && return 0
+    sleep 2
+  done
+  adb shell dumpsys notification --noredact | grep 'android.title\|android.text=' | head -20
+  adb logcat -d | grep 'HarrborNews\|FATAL' -A6 | tail -30 || true
+  trouble "No notification: $1"
+}
+told "Saved in Immich"
+adb shell dumpsys notification --noredact | grep -q 'android.picture=Bitmap\|android.picture=.*Icon' || trouble "The notification has no preview"
 front=""
 for _ in $(seq 15); do sleep 2; front=$(focus); [[ "$front" == *ettings* ]] && break; done
 [[ "$front" == *ettings* ]] || trouble "The other app is not back"
@@ -104,3 +117,42 @@ for _ in $(seq 15); do sleep 2; offered=$(adb shell dumpsys shortcut $app 2>/dev
 adb shell am start -n $app/.ShareActivity -a $app.PICK --es android.intent.extra.shortcut.ID save >/dev/null; sleep 6
 [[ "$(focus)" == *hoto*icker* ]] || trouble "The gallery did not open"
 echo "A picture is shared from another app without leaving it."
+
+# Updates come as notifications, and their buttons do them.
+adb shell input keyevent HOME; sleep 2
+adb shell cmd jobscheduler run -f $app 4801 || trouble "Harrbor does not look for news"
+told "Harrbor 99.0.0 is ready"
+told "Update for Notes"
+# Presses a button in the notification shade, as a finger would.
+press() {
+  for _ in 1 2 3 4 5 6; do
+    adb shell cmd statusbar expand-notifications; sleep 3
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
+    adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 || continue
+    at=$(python3 - "$1" "$2" <<'P'
+import re, sys
+import xml.etree.ElementTree as E
+near, label = sys.argv[1:]
+mid = lambda n: [sum(int(v) for v in p) // 2 for p in zip(*re.findall(r"(\d+),(\d+)", n.get("bounds")))]
+nodes = list(E.parse("/tmp/ui.xml").iter("node"))
+title = next((mid(n) for n in nodes if near in n.get("text", "")), None)
+if title is None: sys.exit()
+buttons = [mid(n) for n in nodes if n.get("text", "").lower() == label.lower() and mid(n)[1] > title[1]]
+if buttons: print("tap", *min(buttons, key=lambda b: b[1]))
+else: print("open", *title)
+P
+)
+    case "$at" in
+      tap*) adb shell input tap ${at#tap }; adb shell cmd statusbar collapse; return 0;;
+      open*) set -- "$1" "$2"; read -r _ x y <<<"$at"; adb shell input swipe "$x" "$y" "$x" $((y + 500)) 400; sleep 1
+             adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true;;
+    esac
+  done
+  python3 -c "import re;print(re.findall(r'text=\"([^\"]+)\"', open('/tmp/ui.xml').read())[:40])"
+  trouble "No button: $2"
+}
+press "Update for Notes" "Update"
+told "Notes is updated"
+press "Harrbor 99.0.0 is ready" "Download"
+told "Harrbor 99.0.0 is downloaded"
+echo "Notifications tell about pictures and updates, and their buttons work."

@@ -599,7 +599,8 @@ class HarrborApiClient {
 
   /// Hands a picture to Foto Scale. [choice] is one of those [shareTargets]
   /// names.
-  Future<void> sharePicture(
+  /// Returns its number there, to follow it with [pictureNews].
+  Future<int?> sharePicture(
     File file, {
     required String name,
     required String choice,
@@ -621,9 +622,20 @@ class HarrborApiClient {
       if (response.statusCode != 201) {
         throw HttpException('HTTP ${response.statusCode}: $raw');
       }
+      return ((jsonDecode(raw) as Map)['job'] as num?)?.toInt();
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// How pictures are getting on in Foto Scale: number to state. `finished`
+  /// means that it is in Immich, `gone` that Foto Scale knows it no more.
+  Future<Map<int, String>> pictureNews(Iterable<int> ids) async {
+    final json = await _requestJson('GET', '/api/v1/news/pictures?ids=${ids.join(',')}');
+    return {
+      for (final p in (json['pictures'] as List? ?? const []).whereType<Map>())
+        (p['id'] as num).toInt(): '${p['state']}',
+    };
   }
 
   /// Foto Scale's queue for the PC with Gigapixel.

@@ -32,6 +32,10 @@ class _Queue extends HarrborApiClient {
   }
 
   @override
+  Future<Map<int, String>> pictureNews(Iterable<int> ids) async =>
+      {for (final id in ids) id: result == null ? 'upscaled' : 'finished'};
+
+  @override
   Future<void> upscalePicture(int job, File destination) async {
     final recorder = ui.PictureRecorder();
     ui.Canvas(recorder).drawColor(const ui.Color(0xFF2E8B57), ui.BlendMode.src);

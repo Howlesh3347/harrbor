@@ -210,7 +210,7 @@ class _Client extends HarrborApiClient {
   Future<Map<String, dynamic>> shareTargets() async => fake.shareTargets;
 
   @override
-  Future<void> sharePicture(
+  Future<int?> sharePicture(
     File file, {
     required String name,
     required String choice,
@@ -218,6 +218,7 @@ class _Client extends HarrborApiClient {
   }) async {
     if (fake.shareFails) throw const HttpException('HTTP 503');
     fake.pictures.add('$name $choice $album');
+    return fake.pictures.length;
   }
 
   // Nothing else in these tests may reach a network.

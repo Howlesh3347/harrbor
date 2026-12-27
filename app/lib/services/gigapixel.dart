@@ -123,29 +123,54 @@ extension GigapixelLook on List<GigapixelPart> {
   }
 }
 
+/// When pictures go to Gigapixel.
+enum UpscaleWhen {
+  ask('Ask first'),
+  always('By itself'),
+  off('Off');
+
+  const UpscaleWhen(this.label);
+
+  final String label;
+
+  static UpscaleWhen of(String name) => values.asNameMap()[name] ?? ask;
+}
+
 /// Lets Gigapixel upscale what waits in Foto Scale, in the background.
+///
+/// With [UpscaleWhen.ask] it says once that pictures wait, and starts when you
+/// call [process]. That counts until the queue is empty.
 ///
 /// Each picture gets a folder of its own. Gigapixel puts the result beside it,
 /// empty at first and whole once it has come from Topaz's computers. Gigapixel
-/// itself decides how many are worked on at once.
+/// itself decides how many are worked on at once. The folder is deleted when
+/// Foto Scale says that the result is in Immich, not before.
 class UpscaleWorker extends ChangeNotifier {
   UpscaleWorker({
     required this.client,
     required this.folder,
     this.gigapixel = const Gigapixel(),
-    this.isOn = _always,
+    this.when = _always,
+    this.onWaiting,
+    this.onDone,
     this.every = const Duration(seconds: 20),
     this.whileBusy = const Duration(seconds: 4),
     this.pause = const Duration(milliseconds: 500),
     this.now = DateTime.now,
   });
 
-  static bool _always() => true;
+  static UpscaleWhen _always() => UpscaleWhen.always;
 
   final HarrborApiClient? Function() client;
   final Directory folder;
   final Gigapixel gigapixel;
-  final bool Function() isOn;
+  final UpscaleWhen Function() when;
+
+  /// Pictures wait for your word. Called again only when there are more.
+  final void Function(int count)? onWaiting;
+
+  /// All of them are in Immich.
+  final void Function(int count)? onDone;
   final Duration every;
   final Duration whileBusy;
 
@@ -167,6 +192,26 @@ class UpscaleWorker extends ChangeNotifier {
   final Set<String> _toRemove = {};
 
   int get rendering => _rendering.length;
+
+  /// Waiting in Foto Scale.
+  int get waiting => _waiting;
+  int _waiting = 0;
+  int _toldAbout = 0;
+  int _finished = 0;
+
+  bool get isApproved => when() == UpscaleWhen.always || _approved;
+  bool _approved = false;
+
+  /// Your word to start with what waits.
+  Future<void> process() async {
+    _approved = true;
+    notifyListeners();
+    while (_busy && !_ended) {
+      await Future<void>.delayed(pause);
+    }
+    _plan(Duration.zero);
+  }
+
   String get problem => _problem;
   String _problem = '';
 
@@ -181,7 +226,7 @@ class UpscaleWorker extends ChangeNotifier {
     _timer?.cancel();
     _timer = Timer(wait, () async {
       await check();
-      _plan(_rendering.isEmpty ? every : whileBusy);
+      _plan(_rendering.isEmpty && !_handing ? every : whileBusy);
     });
   }
 
@@ -198,7 +243,7 @@ class UpscaleWorker extends ChangeNotifier {
 
   Future<void> check() async {
     final api = client();
-    if (_busy || api == null || !isOn()) return;
+    if (_busy || api == null || when() == UpscaleWhen.off) return;
     _busy = true;
     try {
       final state = await api.upscale('GET', '');
@@ -206,9 +251,16 @@ class UpscaleWorker extends ChangeNotifier {
         for (final j in (state['taken'] as List? ?? const []).whereType<Map>())
           Map<String, dynamic>.from(j),
       ];
-      final waiting = (state['waiting'] as num? ?? 0).toInt();
-      if (waiting == 0 && taken.isEmpty) {
+      _waiting = (state['waiting'] as num? ?? 0).toInt();
+      await _clear(api, {for (final j in taken) (j['id'] as num).toInt()});
+      if (_waiting == 0 && taken.isEmpty) {
         _rendering.clear();
+        _toldAbout = 0;
+        if (!_handing) {
+          _approved = false;
+          if (_finished > 0) onDone?.call(_finished);
+          _finished = 0;
+        }
         // You were using Gigapixel when the last one was done.
         return await _tidyList();
       }
@@ -220,6 +272,11 @@ class UpscaleWorker extends ChangeNotifier {
       }
       _rendering.removeWhere((id, _) => !taken.any((j) => j['id'] == id));
       await _tidyList();
+      if (!isApproved) {
+        if (_waiting > _toldAbout) onWaiting?.call(_waiting);
+        _toldAbout = _waiting;
+        return;
+      }
       // Opening one would change the picture you are looking at.
       while (!_ended && _rendering.length < most && !await gigapixel.inFront()) {
         final next = (await api.upscale('POST', '/next'))['job'];
@@ -273,8 +330,47 @@ class UpscaleWorker extends ChangeNotifier {
       if (!err.message.startsWith('HTTP 4')) rethrow;
       return _giveUp(api, id, 'failed', 'The result was not the expected picture.');
     }
-    await _forget(id);
+    // Its folder stays until it is in Immich, see [_clear].
+    _rendering.remove(id);
+    _handing = true;
+    _toRemove.addAll(await _originals(_place(id)));
   }
+
+  /// Results that Foto Scale has but Immich does not have yet.
+  bool _handing = false;
+
+  /// Deletes the folders of pictures that are in Immich, and anything left over
+  /// from before.
+  Future<void> _clear(HarrborApiClient api, Set<int> taken) async {
+    _handing = false;
+    if (!await folder.exists()) return;
+    final here = <int>{
+      await for (final f in folder.list())
+        ?int.tryParse(f.path.split(_slash).last),
+    }.difference(taken);
+    if (here.isEmpty) return;
+    final states = await api.pictureNews(here);
+    for (final id in here) {
+      switch (states[id]) {
+        case 'finished':
+          if (await _forget(id)) _finished++;
+        // Given back, or removed there.
+        case 'waiting' || 'gone':
+          await _forget(id);
+        case 'failed':
+          break; // Kept: you can try again in Foto Scale.
+        default:
+          _handing = true;
+      }
+    }
+  }
+
+  Future<List<String>> _originals(Directory place) async => [
+        if (await place.exists())
+          await for (final f in place.list())
+            if (f.path.split(_slash).last case final name when !name.contains('-cloud-'))
+              name,
+      ];
 
   /// What Gigapixel wrote beside the picture.
   Future<File?> _result(Directory place) async {
@@ -293,19 +389,17 @@ class UpscaleWorker extends ChangeNotifier {
     await api.upscale('POST', '/$id', body: {how: why});
   }
 
-  Future<void> _forget(int id) async {
+  /// Deletes a picture's folder. False when Gigapixel still has it open; the
+  /// next turn tries again.
+  Future<bool> _forget(int id) async {
     _rendering.remove(id);
     final place = _place(id);
     try {
-      if (await place.exists()) {
-        await for (final f in place.list()) {
-          final name = f.path.split(_slash).last;
-          if (!name.contains('-cloud-')) _toRemove.add(name);
-        }
-        await place.delete(recursive: true);
-      }
+      _toRemove.addAll(await _originals(place));
+      if (await place.exists()) await place.delete(recursive: true);
+      return true;
     } on FileSystemException {
-      // Gigapixel still has it open; cleared with the next one.
+      return false;
     }
   }
 

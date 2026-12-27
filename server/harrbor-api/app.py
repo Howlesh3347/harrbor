@@ -1976,7 +1976,14 @@ _server_apps = ServerAppsConfig(
     base_url=os.environ.get("HARRBOR_RUNTIPI_URL", "http://runtipi:3000"),
     domain=os.environ.get("HARRBOR_APPS_DOMAIN", "harrbor.com"),
 )
-app.include_router(create_server_apps_router(_server_apps))
+_server_apps_router = create_server_apps_router(_server_apps)
+app.include_router(_server_apps_router)
+
+from news import NewsConfig, create_news_router  # noqa: E402
+
+app.include_router(
+    create_news_router(NewsConfig(require_auth=require_auth, installed_apps=_server_apps_router.installed))
+)
 
 from upscale import UpscaleConfig, create_upscale_router  # noqa: E402
 

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../bootstrap.dart';
 import '../../../services/app_launcher.dart';
+import '../../../services/gigapixel.dart';
 import '../../hub/app_icons.dart';
 import '../settings_page.dart';
 import 'app_sign_in_group.dart';
@@ -238,19 +239,41 @@ class _AppsPageState extends State<AppsPage> {
                   HarrborSettingsRow(
                     title: 'Upscale with Gigapixel on this PC',
                     subtitle: 'What waits in Foto Scale, in the background.',
-                    trailing: Switch(
+                    trailing: HarrborSelect<String>(
                       key: const ValueKey('apps_gigapixel'),
-                      value: runtime.settings.resolve<bool>(
+                      semanticLabel: 'Upscale with Gigapixel',
+                      value: UpscaleWhen.of(runtime.settings.resolve<String>(
                         HarrborSettingKeys.appsGigapixel,
                         device: device,
-                        fallback: true,
-                      ),
+                        fallback: UpscaleWhen.ask.name,
+                      )).name,
+                      options: [
+                        for (final w in UpscaleWhen.values)
+                          HarrborOption(value: w.name, label: w.label),
+                      ],
                       onChanged: (v) => runtime.settings.setDeviceOverride(
                         HarrborSettingKeys.appsGigapixel,
                         device,
                         v,
                       ),
                     ),
+                  ),
+                if (runtime.upscaling case final upscaling?)
+                  ListenableBuilder(
+                    listenable: upscaling,
+                    builder: (context, _) => upscaling.waiting == 0 || upscaling.isApproved
+                        ? const SizedBox.shrink()
+                        : HarrborSettingsRow(
+                            key: const ValueKey('upscale_waiting'),
+                            title: upscaling.waiting == 1
+                                ? '1 picture waits'
+                                : '${upscaling.waiting} pictures wait',
+                            trailing: HarrborButton(
+                              label: 'Upscale now',
+                              compact: true,
+                              onPressed: () => upscaling.process(),
+                            ),
+                          ),
                   ),
               ],
             ),

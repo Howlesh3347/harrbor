@@ -81,8 +81,9 @@ class HarrborSettingKeys {
   /// Whether apps fill the screen instead of opening in a window. Per device.
   static const String appsFull = 'apps.full';
 
-  /// Topaz Gigapixel on this PC upscales what waits in Foto Scale.
-  static const String appsGigapixel = 'apps.gigapixel';
+  /// Whether Topaz Gigapixel on this PC upscales what waits in Foto Scale:
+  /// `ask`, `always` or `off`.
+  static const String appsGigapixel = 'apps.gigapixel_when';
 
   /// Where the tab of a full-screen app is, as `HarrborEdgePlace` writes it.
   static const String appsTab = 'apps.tab';

@@ -3,12 +3,14 @@
 `share_server.py picture FILE` makes the picture that is shared.
 """
 
+import hashlib
 import json
 import os
 import random
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+APK = b"not really an app" * 5000
 ASKED, GOT = "/tmp/share_asked", "/tmp/share_got.png"
 
 
@@ -21,8 +23,43 @@ class Server(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    pictures = 0
+    updating = 0
+
+    def file(self, body):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        if self.path != "/api/v1/share":
+        path = self.path.split("?")[0]
+        if path == "/health":
+            return self.answer(200, {"ok": True, "status": "ok", "version": "1", "db_ok": True})
+        if path == "/api/v1/apps":
+            return self.answer(200, {"apps": [{"urn": "notes:shop", "name": "Notes", "status": "running", "url": "", "update": "2.0"}]})
+        if path == "/api/v1/notices":
+            return self.answer(200, {"notices": []})
+        if path == "/api/v1/news/pictures":
+            followed = "ids=1&" in self.path + "&"
+            Server.pictures += followed
+            return self.answer(200, {"now": 1000.5, "pictures": [
+                {"id": 1, "state": "queued" if Server.pictures < 3 else "finished", "mode": "save", "name": "a.png", "album": "Trips"},
+            ] if followed else []})
+        if path == "/api/v1/news/pictures/1/preview":
+            with open("/tmp/harrbor_share.png", "rb") as f:
+                return self.file(f.read())
+        if path == "/api/v1/news/updates":
+            return self.answer(200, {
+                "harrbor": {"version": "99.0.0", "url": "http://10.0.2.2:8099/new.apk", "sha256": hashlib.sha256(APK).hexdigest()},
+                "apps": [{"urn": "notes:shop", "name": "Notes", "version": "2.0"}],
+            })
+        if path == "/new.apk":
+            return self.file(APK)
+        if path == "/api/v1/apps/operations/op1":
+            Server.updating += 1
+            return self.answer(200, {"status": "running" if Server.updating < 3 else "succeeded"})
+        if path != "/api/v1/share":
             return self.answer(404, {})
         self.answer(200, {
             "ready": True,
@@ -33,7 +70,9 @@ class Server(BaseHTTPRequestHandler):
         open(ASKED, "w").close()
 
     def do_POST(self):
-        body = self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/api/v1/apps/notes:shop/update":
+            return self.answer(200, {"operation": "op1"})
         if self.path.startswith("/api/v1/share/pictures?") and "mode=save" in self.path:
             with open(GOT + ".part", "wb") as f:
                 f.write(body)

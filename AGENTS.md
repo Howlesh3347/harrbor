@@ -32,6 +32,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | What an app asks for when it opens | `AppSignInGroup`, `packages/harrbor_core/lib/src/app_sign_in.dart`; server: `sign_in.py` (page and check), `oidc.py` (Immich) | mode per app; the page takes the app's logo and colours (`LOOKS`) |
 | Controls of a full-screen app | `HarrborEdgePanel` | side and height of its tab; Home, open apps, Reload, Window and nothing more |
 | What other apps share with Harrbor | `ShareApp` (started by `shareMain`, beside Harrbor), `ShareScreen`, `ShareInbox`, `ShareActivity.kt`, `ShareShortcuts.kt`; server: `share.py` | where it can go; the choices for pictures come from Foto Scale |
+| Notification on the phone | `Notifications.show` (`Notifications.kt`), filled by `NoticeJob`, `PictureNews`, `UpdateNews`; server: `notices.py`, `news.py` | its kind, picture and buttons. Tapping leads through `_openNoticeApp` |
 | Another program on the PC that Harrbor works | `Gigapixel` (`gigapixel.cpp` looks, presses and opens by name, never with the mouse) and `UpscaleWorker`; server: `upscale.py` | the program and what is pressed. Your window stays in front, and nothing is pressed while you use the program yourself |
 | App icon | `HarrborAppIcon`, logos through `HarrborLogo` | symbol, colour, logo; the rim and the highlight are always the same |
 | Window title | `HarrborWindowHeader` | subtitle, trailing controls; shows a back arrow inside `HarrborSubpage` |

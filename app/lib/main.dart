@@ -284,7 +284,60 @@ class _HarrborShellState extends State<HarrborShell>
   }
 
   NoticeWatcher? _notices;
-  UpscaleWorker? _upscaling;
+
+  /// The question about pictures for Gigapixel, while it is on screen.
+  String? _upscaleQuestion;
+  static const String _upscaleNotice = 'harrbor:upscale';
+
+  void _askToUpscale(SystemNotices system, int count) {
+    if (!mounted) return;
+    final notifications = widget.runtime.notifications;
+    final title = count == 1
+        ? '1 picture waits for Gigapixel'
+        : '$count pictures wait for Gigapixel';
+    if (_upscaleQuestion case final old?) notifications.dismiss(old);
+    _upscaleQuestion = notifications.show(
+      title: title,
+      message: 'Gigapixel upscales them in the background.',
+      icon: Icons.auto_awesome_outlined,
+      actionLabel: 'Upscale',
+      onAction: _upscale,
+      autoDismiss: Duration.zero,
+    );
+    unawaited(system.show(ServerNotice(
+      id: _upscaleNotice,
+      app: _upscaleNotice,
+      title: title,
+      message: 'Click to upscale them in the background.',
+      at: '',
+    )));
+  }
+
+  void _upscale() {
+    if (_upscaleQuestion case final question?) {
+      widget.runtime.notifications.dismiss(question);
+    }
+    _upscaleQuestion = null;
+    unawaited(widget.runtime.upscaling?.process());
+  }
+
+  /// As a Windows notification, or in Harrbor when that is in front.
+  Future<void> _tell(
+    SystemNotices system, {
+    required String title,
+    required String message,
+    required String app,
+  }) async {
+    final notice = ServerNotice(id: title, app: app, title: title, message: message, at: '');
+    if (await system.show(notice) || !mounted) return;
+    widget.runtime.notifications.show(
+      title: title,
+      message: message,
+      icon: Icons.check_circle_outline,
+      actionLabel: 'Open',
+      onAction: () => _openNoticeApp(app),
+    );
+  }
 
   /// Messages from server apps, such as price alerts.
   void _startNotices() {
@@ -300,14 +353,19 @@ class _HarrborShellState extends State<HarrborShell>
     }
     if (!Platform.isWindows) return;
     if (gigapixelFolder() case final folder?) {
-      _upscaling = UpscaleWorker(
+      widget.runtime.upscaling = UpscaleWorker(
         folder: folder,
         client: () => widget.runtime.connection.client,
-        isOn: () => widget.runtime.settings.resolve<bool>(
+        when: () => UpscaleWhen.of(widget.runtime.settings.resolve<String>(
           HarrborSettingKeys.appsGigapixel,
           device: _device,
-          fallback: true,
-        ),
+          fallback: UpscaleWhen.ask.name,
+        )),
+        onWaiting: (count) => _askToUpscale(system, count),
+        onDone: (count) {
+          final many = count == 1 ? '1 picture is' : '$count pictures are';
+          _tell(system, title: '$many upscaled', message: 'In Immich now.', app: 'immich');
+        },
       )..start();
     }
     _notices = NoticeWatcher(
@@ -335,8 +393,29 @@ class _HarrborShellState extends State<HarrborShell>
     unawaited(const SystemNotices().watchOnPhone());
   }
 
+  /// What a tapped notification leads to: an app, by its full name or the first
+  /// part of it, or something of Harrbor's own.
   void _openNoticeApp(String urn) {
-    final app = widget.runtime.serverApps.byUrn(urn);
+    if (_locked || !mounted) return;
+    switch (urn) {
+      case _upscaleNotice:
+        return _upscale();
+      case 'harrbor:store':
+        return _openStore();
+      case 'harrbor:update':
+        return _openSettings(SettingsPage.updates);
+      case 'harrbor:install':
+        _openSettings(SettingsPage.updates);
+        final updater = widget.runtime.updater;
+        unawaited(updater
+            .checkForUpdates()
+            .then((_) => updater.installAvailableUpdate()));
+        return;
+    }
+    final app = widget.runtime.serverApps.byUrn(urn) ??
+        widget.runtime.serverApps.apps
+            .where((a) => a.urn.startsWith('$urn:'))
+            .firstOrNull;
     if (app != null && mounted && !_locked) unawaited(_openServerApp(app));
   }
 
@@ -389,7 +468,6 @@ class _HarrborShellState extends State<HarrborShell>
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
     _notices?.dispose();
-    _upscaling?.dispose();
     widget.runtime.serverApps.removeListener(_watchOnPhone);
     for (final open in _webApps.values) {
       open.page.dispose();

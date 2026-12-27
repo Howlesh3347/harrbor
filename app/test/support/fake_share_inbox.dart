@@ -30,6 +30,11 @@ class FakeShareInbox extends ShareInbox {
   @override
   Future<void> used(String choice) async => uses.add(choice);
 
+  final List<int> jobs = [];
+
+  @override
+  Future<void> sent(List<int> jobs) async => this.jobs.addAll(jobs);
+
   @override
   Future<void> openHarrbor() async => opened++;
 

@@ -21,6 +21,7 @@ class ShareScreen extends StatefulWidget {
     this.onAnswer,
     this.onSending,
     this.onUsed,
+    this.onSent,
   });
 
   final List<SharedFile> files;
@@ -36,6 +37,9 @@ class ShareScreen extends StatefulWidget {
   final ValueChanged<bool>? onSending;
   final ValueChanged<String>? onUsed;
 
+  /// The numbers they got in Foto Scale.
+  final ValueChanged<List<int>>? onSent;
+
   /// Everything was sent; says where.
   final ValueChanged<String> onDone;
 
@@ -50,6 +54,7 @@ class _ShareScreenState extends State<ShareScreen> {
 
   Map<String, dynamic>? _targets;
   String _album = '';
+  final List<int> _jobs = [];
 
   /// What is being sent and where. Null while nothing has been chosen.
   Future<void> Function(SharedFile file, void Function(double part) progress)? _send;
@@ -134,6 +139,7 @@ class _ShareScreenState extends State<ShareScreen> {
         _part = 0;
       });
     }
+    if (_jobs.isNotEmpty) widget.onSent?.call(_jobs);
     widget.onDone('${_things(_count)} sent to $where');
   }
 
@@ -147,12 +153,15 @@ class _ShareScreenState extends State<ShareScreen> {
     widget.onUsed?.call(id);
     unawaited(_start(
       '${way['to'] ?? 'Immich'}',
-      (f, _) => widget.client.sharePicture(
-        f.file,
-        name: f.name,
-        choice: id,
-        album: _album,
-      ),
+      (f, _) async {
+        final job = await widget.client.sharePicture(
+          f.file,
+          name: f.name,
+          choice: id,
+          album: _album,
+        );
+        if (job != null) _jobs.add(job);
+      },
     ));
   }
 

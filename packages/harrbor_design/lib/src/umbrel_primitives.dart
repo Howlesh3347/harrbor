@@ -447,7 +447,8 @@ class HarrborNotificationController extends ChangeNotifier {
     if (_toasts.isNotEmpty) notifyListeners();
   }
 
-  void show({
+  /// Returns its id, for [dismiss]. With [autoDismiss] zero it stays.
+  String show({
     required String title,
     required String message,
     IconData icon = Icons.notifications_outlined,
@@ -477,6 +478,7 @@ class HarrborNotificationController extends ChangeNotifier {
     if (autoDismiss > Duration.zero) {
       _timers[id] = Timer(autoDismiss, () => dismiss(id));
     }
+    return id;
   }
 
   void dismiss(String id) {

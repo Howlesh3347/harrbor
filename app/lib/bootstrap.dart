@@ -9,6 +9,7 @@ import 'package:harrbor_design/harrbor_design.dart';
 import 'package:mod_files/mod_files.dart';
 import 'package:mod_system/mod_system.dart';
 
+import 'services/gigapixel.dart';
 import 'services/platform_updater.dart';
 import 'services/server_logo.dart';
 import 'services/session_store.dart';
@@ -59,6 +60,9 @@ class HarrborRuntime {
   bool _isPullingSettings = false;
   bool _initialLoadDone = false;
   bool _readOnly = false;
+
+  /// Works Gigapixel on this PC. Null elsewhere.
+  UpscaleWorker? upscaling;
 
   /// Logo of a server app, from the server.
   ServerLogo serverLogo(ServerApp app) => ServerLogo(
@@ -265,6 +269,7 @@ class HarrborRuntime {
       settings.removeListener(_schedulePersist);
     }
     settings.removeListener(_scheduleAutoSync);
+    upscaling?.dispose();
     themeClock.dispose();
     wallpapers.dispose();
     installedApps.dispose();

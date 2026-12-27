@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,22 @@ class _Queue extends HarrborApiClient {
   int asked = 0;
   String type = 'jpg';
   bool refuses = false;
+
+  /// What Foto Scale has, but Immich does not yet.
+  final Set<int> onTheirWay = {};
+  bool slowImmich = false;
+
+  @override
+  Future<Map<int, String>> pictureNews(Iterable<int> ids) async => {
+        for (final id in ids)
+          id: onTheirWay.contains(id)
+              ? 'upscaled'
+              : results.containsKey(id)
+                  ? 'finished'
+                  : waiting.contains(id)
+                      ? 'waiting'
+                      : 'gone',
+      };
 
   Map<String, dynamic> _job(int id) =>
       {'id': id, 'fmt': type, 'factor': 6, 'model': 'Wonder 4', 'cloud': true};
@@ -50,6 +67,7 @@ class _Queue extends HarrborApiClient {
   Future<void> upscaleResult(int job, File file, {int pieceSize = 0, int maxRetries = 0}) async {
     if (refuses) throw const HttpException('HTTP 400: this is not the finished picture');
     results[job] = await file.readAsString();
+    if (slowImmich) onTheirWay.add(job);
     taken.remove(job);
   }
 }
@@ -59,13 +77,16 @@ void main() {
   late _Queue queue;
   late FakeGigapixel gigapixel;
   late DateTime time;
-  var on = true;
+  var when = UpscaleWhen.always;
+  final told = <String>[];
 
   UpscaleWorker worker() => UpscaleWorker(
         client: () => queue,
         folder: folder,
         gigapixel: gigapixel,
-        isOn: () => on,
+        when: () => when,
+        onWaiting: (n) => told.add('$n wait'),
+        onDone: (n) => told.add('$n done'),
         pause: const Duration(milliseconds: 1),
         now: () => time,
       );
@@ -75,7 +96,8 @@ void main() {
     queue = _Queue();
     gigapixel = FakeGigapixel();
     time = DateTime(2026, 12, 27, 17);
-    on = true;
+    when = UpscaleWhen.always;
+    told.clear();
   });
   tearDown(() => folder.deleteSync(recursive: true));
 
@@ -100,9 +122,65 @@ void main() {
     await w.check();
     expect(queue.results.keys.toSet(), {1, 2, 3});
     expect(gigapixel.list, isEmpty);
+    await w.check();
     expect(folder.listSync(), isEmpty);
+    expect(told, ['3 done']);
     expect(gigapixel.pressed, isNot(contains('Export 1 image')));
     w.dispose();
+  });
+
+  test('asks once, again when there are more, and starts at your word', () async {
+    when = UpscaleWhen.ask;
+    queue.waiting.addAll([1, 2]);
+    final w = worker();
+    await w.check();
+    await w.check();
+    expect(told, ['2 wait']);
+    queue.waiting.add(3);
+    await w.check();
+    expect(told, ['2 wait', '3 wait']);
+    expect(gigapixel.list, isEmpty, reason: 'nothing starts before you say so');
+    expect(queue.taken, isEmpty);
+    unawaited(w.process());
+    // One more comes in meanwhile: it goes along.
+    queue.waiting.add(4);
+    await w.check();
+    await w.check();
+    expect(gigapixel.sent, hasLength(4));
+    for (final name in gigapixel.sent.keys.toList()) {
+      await gigapixel.finish(name);
+    }
+    for (var i = 0; i < 3; i++) {
+      await w.check();
+    }
+    expect(told.last, '4 done');
+    // The next ones are asked about again.
+    queue.waiting.add(5);
+    await w.check();
+    expect(told.last, '1 wait');
+    expect(gigapixel.sent, hasLength(4));
+    w.dispose();
+  });
+
+  test('the files stay on the PC until the result is in Immich', () async {
+    queue
+      ..waiting.add(1)
+      ..slowImmich = true;
+    final w = worker();
+    await w.check();
+    await gigapixel.finish('harrbor-1.jpg');
+    await w.check();
+    await w.check();
+    expect(queue.results, {1: 'large'});
+    expect(folder.listSync(), hasLength(1));
+    expect(told, isEmpty);
+    queue.onTheirWay.clear();
+    // Also when Harrbor was closed in between.
+    w.dispose();
+    final after = worker();
+    await after.check();
+    expect(folder.listSync(), isEmpty);
+    after.dispose();
   });
 
   test('goes on after Harrbor was closed', () async {
@@ -124,10 +202,10 @@ void main() {
   test('waits while you use Gigapixel yourself, and does nothing when turned off', () async {
     queue.waiting.add(1);
     final w = worker();
-    on = false;
+    when = UpscaleWhen.off;
     await w.check();
     expect(queue.asked, 0);
-    on = true;
+    when = UpscaleWhen.always;
     gigapixel.front = true;
     await w.check();
     expect(queue.waiting, [1]);

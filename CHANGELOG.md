@@ -3,6 +3,15 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-27
+
+### Added
+- **Notifications on the phone**, also with Harrbor closed: pictures you sent, with a preview, until they are in Immich or upscaled; a new Harrbor, with Download and Download and install; updates of server apps, with Update.
+
+### Changed
+- Pictures for Gigapixel: Harrbor on the PC says that they wait and starts when you agree. Settings > Apps: Ask first, By itself or Off.
+- The files on the PC are deleted when the result is in Immich, not when it was sent.
+
 ## [0.19.0] - 2026-12-27
 
 ### Added

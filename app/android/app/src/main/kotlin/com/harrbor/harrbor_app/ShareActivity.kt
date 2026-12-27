@@ -26,6 +26,7 @@ import kotlin.concurrent.thread
 class ShareActivity : FlutterActivity() {
     private var files: List<Map<String, String>>? = null
     private var asked: MethodChannel.Result? = null
+    private var told = false
 
     override fun getDartEntrypointFunctionName() = "shareMain"
 
@@ -109,6 +110,16 @@ class ShareActivity : FlutterActivity() {
                         ShareShortcuts.used(applicationContext, call.argument<String>("choice"))
                         result.success(null)
                     }
+                    "sent" -> {
+                        // Their notifications say more than a short message.
+                        val jobs = call.argument<List<Int>>("jobs").orEmpty()
+                        told = jobs.isNotEmpty() && Notifications.allowed(this)
+                        if (told) {
+                            PictureNews.follow(applicationContext, jobs)
+                            NoticeJob.follow(applicationContext)
+                        }
+                        result.success(null)
+                    }
                     "openHarrbor" -> {
                         packageManager.getLaunchIntentForPackage(packageName)
                             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -117,7 +128,7 @@ class ShareActivity : FlutterActivity() {
                     }
                     "close" -> {
                         result.success(null)
-                        call.argument<String>("say")?.let {
+                        call.argument<String>("say")?.takeUnless { told }?.let {
                             Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show()
                         }
                         finish()

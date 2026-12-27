@@ -51,6 +51,9 @@ class ShareInbox {
   /// Helps Android to put the choices you use first.
   Future<void> used(String choice) => _ask<void>('used', {'choice': choice});
 
+  /// Numbers of pictures that Foto Scale took: their notifications begin.
+  Future<void> sent(List<int> jobs) => _ask<void>('sent', {'jobs': jobs});
+
   Future<void> openHarrbor() => _ask<void>('openHarrbor');
 
   /// Takes the sheet away, with a short message at the bottom of the screen.

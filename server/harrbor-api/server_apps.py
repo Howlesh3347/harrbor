@@ -370,4 +370,5 @@ def create_server_apps_router(config: ServerAppsConfig) -> APIRouter:
         config.log_event("apps", "INFO", f"{action.capitalize()}: {urn.split(':')[0]}.")
         return {"operation": started["operationId"]}
 
+    router.installed = installed  # for news.py
     return router

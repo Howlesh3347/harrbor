@@ -92,6 +92,7 @@ class _ShareAppState extends State<ShareApp> {
         onAnswer: (answer) => unawaited(widget.inbox.keep(answer)),
         onSending: (sending) => setState(() => _sending = sending),
         onUsed: (choice) => unawaited(widget.inbox.used(choice)),
+        onSent: (jobs) => unawaited(widget.inbox.sent(jobs)),
         onDone: (say) => unawaited(widget.inbox.close(say)),
       );
 
