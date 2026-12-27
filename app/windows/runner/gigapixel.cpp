@@ -135,8 +135,11 @@ std::wstring Program() {
 }
 
 bool InFront() {
+  const HWND front = GetForegroundWindow();
+  // Minimised with nothing else open, it keeps the name but is not in use.
+  if (!front || IsIconic(front)) return false;
   DWORD process = 0;
-  GetWindowThreadProcessId(GetForegroundWindow(), &process);
+  GetWindowThreadProcessId(front, &process);
   return Running().count(process) > 0;
 }
 
