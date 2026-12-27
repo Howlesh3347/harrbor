@@ -138,6 +138,21 @@ void main() {
     w.dispose();
   });
 
+  test('clears its list later when you are using Gigapixel', () async {
+    queue.waiting.add(1);
+    final w = worker();
+    await w.check();
+    await gigapixel.finish('harrbor-1.jpg');
+    gigapixel.front = true;
+    await w.check();
+    expect(queue.results, {1: 'large'}, reason: 'the result does not wait');
+    expect(gigapixel.list, hasLength(1));
+    gigapixel.front = false;
+    await w.check();
+    expect(gigapixel.list, isEmpty);
+    w.dispose();
+  });
+
   test('answers when Gigapixel asks before a cloud render', () async {
     gigapixel.asks = true;
     queue.waiting.add(1);

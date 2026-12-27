@@ -69,7 +69,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       await worker.check();
     }
-    expect(File('$temp\\fake-gigapixel-removed').existsSync(), isTrue);
+    expect(
+      File('$temp\\fake-gigapixel-removed').existsSync(),
+      isTrue,
+      reason: 'in front: ${await const Gigapixel().inFront()}, '
+          'there: ${[for (final p in await const Gigapixel().look()) '${p.kind} ${p.name} ${p.place}']}',
+    );
     expect(File('$temp\\fake-gigapixel-wrong').existsSync(), isFalse);
     expect(await const Gigapixel().inFront(), isFalse, reason: 'your window stays in front');
     expect(folder.listSync(), isEmpty);

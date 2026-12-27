@@ -209,7 +209,8 @@ class UpscaleWorker extends ChangeNotifier {
       final waiting = (state['waiting'] as num? ?? 0).toInt();
       if (waiting == 0 && taken.isEmpty) {
         _rendering.clear();
-        return;
+        // You were using Gigapixel when the last one was done.
+        return await _tidyList();
       }
       if (!await gigapixel.isInstalled()) {
         return await _say(api, 'Topaz Gigapixel is not on this PC.');
