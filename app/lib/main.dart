@@ -347,7 +347,6 @@ class _HarrborShellState extends State<HarrborShell>
       unawaited(system.takeOpened().then((app) {
         if (app != null) _openNoticeApp(app);
       }));
-      widget.runtime.serverApps.addListener(_watchOnPhone);
       _watchOnPhone();
       return;
     }
@@ -385,11 +384,9 @@ class _HarrborShellState extends State<HarrborShell>
     )..start();
   }
 
-  /// Only once there is an app that could have something to say, so the phone
-  /// does not ask for permission without a reason.
+  /// Signed in, there is always something that can have news.
   void _watchOnPhone() {
-    if (widget.runtime.serverApps.apps.isEmpty) return;
-    widget.runtime.serverApps.removeListener(_watchOnPhone);
+    if (!widget.checkForUpdates || !Platform.isAndroid || _locked) return;
     unawaited(const SystemNotices().watchOnPhone());
   }
 
@@ -468,7 +465,6 @@ class _HarrborShellState extends State<HarrborShell>
     _updateTimer?.cancel();
     _firstUpdateCheck?.cancel();
     _notices?.dispose();
-    widget.runtime.serverApps.removeListener(_watchOnPhone);
     for (final open in _webApps.values) {
       open.page.dispose();
     }
@@ -726,7 +722,7 @@ class _HarrborShellState extends State<HarrborShell>
       _editing = null;
       _activeModuleId = null;
     });
-    if (!_locked) return;
+    if (!_locked) return _watchOnPhone();
     _openModuleIds.clear();
     _webApps.keys.toList().forEach(_forgetWebApp);
     Navigator.of(context).popUntil((route) => route.isFirst);
