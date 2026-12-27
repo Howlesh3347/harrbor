@@ -3,6 +3,16 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.1] - 2026-12-27
+
+### Changed
+- **Sharing on the phone** opens a small sheet over the app you share from. Harrbor itself does not open. What can be done with a picture comes from Foto Scale.
+- The most used choices are offered to Android for the top row of its share menu.
+- The opening animation waits until pictures come as fast as the screen shows them, 240 a second on a 240 Hz screen, and goes on from where it was when the computer stops for a moment.
+
+### Fixed
+- The opening report counted the second after the animation too. It now says where in the animation the longest stops were.
+
 ## [0.18.0] - 2026-12-25
 
 ### Added

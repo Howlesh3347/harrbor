@@ -14,7 +14,11 @@ enum HarrborWindowSize {
   wide(1320, double.infinity),
 
   /// Smaller tools such as Live Usage.
-  medium(980, 820);
+  medium(980, 820),
+
+  /// A few choices over another app, such as sharing on the phone. Leaves the
+  /// rest of the screen free on phones too.
+  small(560, 570);
 
   const HarrborWindowSize(this.maxWidth, this.maxHeight);
 
@@ -128,7 +132,12 @@ class _HarrborWindowState extends State<HarrborWindow> {
         ? 0.0
         : isDesktop
             ? math.max(minTopGap, mq.size.height - size.maxHeight)
-            : minTopGap;
+            : size == HarrborWindowSize.small
+                ? math.max(
+                    minTopGap,
+                    mq.size.height - size.maxHeight - mq.padding.bottom,
+                  )
+                : minTopGap;
     final radius = full
         ? BorderRadius.zero
         : BorderRadius.vertical(

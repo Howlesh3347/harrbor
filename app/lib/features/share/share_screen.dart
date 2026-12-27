@@ -5,22 +5,39 @@ import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mod_files/mod_files.dart';
 
-import '../../bootstrap.dart';
 import '../../services/share_inbox.dart';
 import '../settings/settings_page.dart';
 
-/// Where to put what was shared from another app on the phone.
+/// Where to put what was shared from another app on the phone. What can be done
+/// with a picture comes from the server, so it changes with Foto Scale.
 class ShareScreen extends StatefulWidget {
   const ShareScreen({
     super.key,
-    required this.runtime,
     required this.files,
+    required this.client,
     required this.onDone,
+    this.known,
+    this.choice,
+    this.onAnswer,
+    this.onSending,
+    this.onUsed,
   });
 
-  final HarrborRuntime runtime;
   final List<SharedFile> files;
-  final VoidCallback onDone;
+  final HarrborApiClient client;
+
+  /// The server's last answer, to start with.
+  final Map<String, dynamic>? known;
+
+  /// Already chosen, in the share menu itself: starts at once.
+  final String? choice;
+
+  final ValueChanged<Map<String, dynamic>>? onAnswer;
+  final ValueChanged<bool>? onSending;
+  final ValueChanged<String>? onUsed;
+
+  /// Everything was sent; says where.
+  final ValueChanged<String> onDone;
 
   @override
   State<ShareScreen> createState() => _ShareScreenState();
@@ -41,33 +58,34 @@ class _ShareScreenState extends State<ShareScreen> {
   bool _busy = false;
   String? _problem;
 
-  HarrborApiClient? get _client => widget.runtime.connection.client;
+  static const _icons = {
+    'save': Icons.photo_library_outlined,
+    'upscale': Icons.auto_awesome_outlined,
+    'upscale_reduce': Icons.auto_awesome_motion_outlined,
+    'reduce': Icons.compress_rounded,
+  };
+
+  List<Map<Object?, Object?>> get _ways =>
+      (_targets?['choices'] as List? ?? const []).whereType<Map>().toList();
 
   @override
   void initState() {
     super.initState();
-    widget.runtime.connection.addListener(_ask);
-    _targets = widget.runtime.connection.lastKnown.get('share');
-    _ask();
+    _targets = widget.known;
+    unawaited(_ask());
   }
 
-  @override
-  void dispose() {
-    widget.runtime.connection.removeListener(_ask);
-    for (final f in _left) {
-      _forget(f);
-    }
-    super.dispose();
-  }
-
-  /// Harrbor may only just have opened, and still be connecting.
   Future<void> _ask() async {
-    final client = _client;
-    if (client == null || !_pictures) return;
+    if (!_pictures) return;
     try {
-      final got = await client.shareTargets();
-      widget.runtime.connection.lastKnown.keep('share', got);
-      if (mounted) setState(() => _targets = got);
+      final got = await widget.client.shareTargets();
+      widget.onAnswer?.call(got);
+      if (!mounted) return;
+      setState(() => _targets = got);
+      final chosen = _ways.where((w) => w['id'] == widget.choice).firstOrNull;
+      if (chosen != null && got['ready'] == true && _send == null) {
+        _toImmich(chosen);
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _targets ??= const {
@@ -91,6 +109,7 @@ class _ShareScreenState extends State<ShareScreen> {
       _busy = true;
       _problem = null;
     });
+    widget.onSending?.call(true);
     while (_left.isNotEmpty) {
       final file = _left.first;
       try {
@@ -103,6 +122,7 @@ class _ShareScreenState extends State<ShareScreen> {
             _busy = false;
             _problem = '"${file.name}" was not sent. Check your connection.';
           });
+          widget.onSending?.call(false);
         }
         return;
       }
@@ -114,12 +134,7 @@ class _ShareScreenState extends State<ShareScreen> {
         _part = 0;
       });
     }
-    widget.runtime.notifications.show(
-      title: '${_things(_count)} sent',
-      message: 'To $where.',
-      icon: Icons.check_circle_outline,
-    );
-    widget.onDone();
+    widget.onDone('${_things(_count)} sent to $where');
   }
 
   String _things(int n) {
@@ -127,33 +142,31 @@ class _ShareScreenState extends State<ShareScreen> {
     return n == 1 ? '1 $one' : '$n ${one}s';
   }
 
-  void _toFotoScale({required bool enlarge}) {
-    final client = _client;
-    if (client == null) return;
+  void _toImmich(Map<Object?, Object?> way) {
+    final id = '${way['id']}';
+    widget.onUsed?.call(id);
     unawaited(_start(
-      enlarge ? 'Foto Scale' : 'Immich',
-      (f, _) => client.sharePicture(
+      '${way['to'] ?? 'Immich'}',
+      (f, _) => widget.client.sharePicture(
         f.file,
         name: f.name,
-        enlarge: enlarge,
+        choice: id,
         album: _album,
       ),
     ));
   }
 
   Future<void> _toFiles() async {
-    final client = _client;
-    if (client == null) return;
     final folder = await pickFolder(
       context,
-      client: client,
+      client: widget.client,
       title: 'Save to',
       startPath: DriveRootScope.personal.path,
     );
     if (folder == null || !mounted) return;
     await _start(
       folder == DriveRootScope.personal.path ? 'My files' : folder.split('/').last,
-      (f, progress) async => client.uploadFile(
+      (f, progress) async => widget.client.uploadFile(
         folder: folder,
         name: f.name,
         size: await f.file.length(),
@@ -165,17 +178,14 @@ class _ShareScreenState extends State<ShareScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.runtime.connection,
-      builder: (context, _) => HarrborPage(
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-        children: [
-          HarrborWindowHeader(title: 'Share', subtitle: _things(_count)),
-          const SizedBox(height: 18),
-          if (_pictures) ...[_previews(context), const SizedBox(height: 22)],
-          if (_send == null) ..._choices() else _progress(context),
-        ],
-      ),
+    return HarrborPage(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      children: [
+        HarrborWindowHeader(title: 'Share', subtitle: _things(_count)),
+        const SizedBox(height: 18),
+        if (_pictures) ...[_previews(context), const SizedBox(height: 22)],
+        if (_send == null) ..._choices() else _progress(context),
+      ],
     );
   }
 
@@ -220,14 +230,8 @@ class _ShareScreenState extends State<ShareScreen> {
   }
 
   List<Widget> _choices() {
-    final online = _client != null;
     final targets = _targets;
-    final ready = online && targets?['ready'] == true;
-    final why = !online
-        ? 'Connecting to your server.'
-        : targets == null
-            ? 'Asking your server.'
-            : '${targets['problem'] ?? ''}';
+    final ready = targets?['ready'] == true;
     final albums = [
       for (final a in (targets?['albums'] as List? ?? const []).whereType<Map>())
         HarrborOption(value: '${a['id']}', label: '${a['name']}'),
@@ -250,22 +254,23 @@ class _ShareScreenState extends State<ShareScreen> {
                   onChanged: (v) => setState(() => _album = v),
                 ),
               ),
-            HarrborSettingsRow(
-              key: const ValueKey('share_keep'),
-              icon: Icons.photo_library_outlined,
-              title: 'Save as it is',
-              subtitle: ready ? null : why,
-              opensPage: ready,
-              onTap: ready ? () => _toFotoScale(enlarge: false) : null,
-            ),
-            HarrborSettingsRow(
-              key: const ValueKey('share_enlarge'),
-              icon: Icons.auto_awesome_outlined,
-              title: 'Enlarge with Foto Scale',
-              subtitle: ready ? 'Saved in Immich when it is done' : why,
-              opensPage: ready,
-              onTap: ready ? () => _toFotoScale(enlarge: true) : null,
-            ),
+            if (ready)
+              for (final way in _ways)
+                HarrborSettingsRow(
+                  key: ValueKey('share_${way['id']}'),
+                  icon: _icons[way['id']] ?? Icons.photo_outlined,
+                  title: '${way['title']}',
+                  subtitle: way['about'] as String?,
+                  opensPage: true,
+                  onTap: () => _toImmich(way),
+                )
+            else
+              HarrborSettingsRow(
+                key: const ValueKey('share_not_ready'),
+                icon: Icons.photo_library_outlined,
+                title: targets == null ? 'Asking your server' : 'Not available now',
+                subtitle: targets == null ? null : '${targets['problem']}',
+              ),
           ],
         ),
       SettingsGroup(
@@ -275,9 +280,9 @@ class _ShareScreenState extends State<ShareScreen> {
             key: const ValueKey('share_files'),
             icon: Icons.folder_outlined,
             title: 'Save in a folder',
-            subtitle: online ? 'On your Google Drive' : 'Connecting to your server.',
-            opensPage: online,
-            onTap: online ? _toFiles : null,
+            subtitle: 'On your Google Drive',
+            opensPage: true,
+            onTap: _toFiles,
           ),
         ],
       ),

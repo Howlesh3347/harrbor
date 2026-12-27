@@ -148,15 +148,43 @@ void main() {
     await tester.pump();
     // Then until pictures come on time, for a moment at most.
     await tester.pump();
-    for (var i = 0; i < 12; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
+    Future<void> play(int ms) async {
+      for (var i = 0; i < ms ~/ 16; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
     }
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(drawn(), inExclusiveRange(0, 1));
+
+    await play(800);
+    final before = drawn();
+    expect(before, inExclusiveRange(0, 1));
+    // The computer stops for a moment: the logo goes on from where it was.
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(drawn(), inExclusiveRange(before, before + 0.12));
     expect(done, isFalse);
-    await tester.pump(const Duration(milliseconds: 1600));
-    await tester.pump(const Duration(seconds: 1));
+    await play(2400);
     expect(done, isTrue);
+  });
+
+  testWidgets('the opening waits until pictures come as fast as the screen shows them',
+      (tester) async {
+    tester.view.display.refreshRate = 240;
+    addTearDown(tester.view.display.reset);
+    await _pump(tester, HarrborBootOverlay(onCompleted: () {}));
+    await tester.pump();
+    await tester.pump();
+    double drawn() => tester.widget<HarrborBrandMark>(find.byType(HarrborBrandMark)).progress;
+    Color color() => tester.widget<HarrborBrandMark>(find.byType(HarrborBrandMark)).color;
+    // Four times slower than the screen: still rehearsing, too faint to see.
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(color().a, lessThan(0.01));
+    }
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 4));
+    }
+    expect(color().a, 1);
+    expect(drawn(), inExclusiveRange(0, 0.5));
+    await tester.pumpAndSettle();
   });
 
   test('the dial stays on screen and icons never overlap', () {

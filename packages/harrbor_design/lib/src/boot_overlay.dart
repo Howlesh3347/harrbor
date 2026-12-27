@@ -1,10 +1,29 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show FramePhase;
 
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'umbrel_primitives.dart';
+
+/// How the opening animation went, to find out where it was not smooth.
+class HarrborOpeningTimings {
+  const HarrborOpeningTimings({
+    required this.frames,
+    required this.waited,
+    required this.startedAt,
+  });
+
+  /// The pictures of the animation only, without those before and after it.
+  final List<FrameTiming> frames;
+
+  /// How long it took until drawing was steady.
+  final Duration waited;
+
+  /// On the clock of [FrameTiming.timestampInMicroseconds].
+  final int startedAt;
+}
 
 /// Opening animation: draws the chosen logo, then opens in a growing circle
 /// onto the home screen. Tap to skip.
@@ -35,7 +54,7 @@ class HarrborBootOverlay extends StatefulWidget {
   final VoidCallback? onStart;
 
   /// How long every picture of the animation took, once it has played whole.
-  final ValueChanged<List<FrameTiming>>? onTimings;
+  final ValueChanged<HarrborOpeningTimings>? onTimings;
   final Future<void>? ready;
   final Duration duration;
   final String label;
@@ -48,6 +67,7 @@ class HarrborBootOverlay extends StatefulWidget {
 class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     with TickerProviderStateMixin {
   late final AnimationController _controller;
+  late final Ticker _player = createTicker(_step);
   bool _notified = false;
 
   /// How far the circle has opened. Kept apart from the logo so the full-screen
@@ -60,9 +80,6 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     _controller = AnimationController(
       vsync: this,
       duration: widget.duration,
-      // Without this, Windows' "Animation effects: off" and Android's "Remove
-      // animations" play the whole thing in a twentieth of the time.
-      animationBehavior: AnimationBehavior.preserve,
     )
       ..addListener(() {
         _reveal.value = const Cubic(0.6, 0, 0.2, 1)
@@ -70,11 +87,36 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
       })
       ..addStatusListener((status) {
         if (status != AnimationStatus.completed) return;
+        _endedAt = _clock;
         _report();
         _finish();
       });
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
+
+  /// The most one picture moves the animation on. When the computer stops for a
+  /// moment, the logo waits there and goes on, instead of jumping ahead.
+  static const Duration _longestStep = Duration(milliseconds: 34);
+  Duration _lastTick = Duration.zero;
+
+  /// Steps by hand, which also plays it whole when Windows' "Animation effects"
+  /// are off or Android removes animations.
+  void _step(Duration now) {
+    final took = now - _lastTick;
+    _lastTick = now;
+    if (_startedAt == null) {
+      _startedAt = _clock;
+      return;
+    }
+    final step = took > _longestStep ? _longestStep : took;
+    _controller.value += step.inMicroseconds / widget.duration.inMicroseconds;
+    if (_controller.isCompleted) _player.stop();
+  }
+
+  int? _startedAt;
+  int? _endedAt;
+  int get _clock =>
+      SchedulerBinding.instance.currentSystemFrameTimeStamp.inMicroseconds;
 
   Future<void> _start() async {
     final ready = widget.ready;
@@ -94,7 +136,7 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
         _collecting = true;
         SchedulerBinding.instance.addTimingsCallback(_collect);
       }
-      unawaited(_controller.forward());
+      unawaited(_player.start());
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -105,19 +147,23 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
   double? _rehearsal;
   Ticker? _warmUp;
 
-  /// Waits until several pictures in a row came on time, or [_longest].
+  /// Waits until every picture came on time for a while, or [_longest]. On time
+  /// depends on the screen: at 240 Hz a picture is due every 4 ms.
   Future<void> _settle() async {
     if (!mounted) return;
     final steady = Completer<void>();
+    final hz = View.of(context).display.refreshRate;
+    final onTime = Duration(microseconds: (1600000 / (hz < 30 ? 60 : hz)).round());
     var last = Duration.zero;
-    var good = 0;
+    var goodSince = Duration.zero;
     var count = 0;
     _warmUp = createTicker((now) {
       final took = now - last;
       last = now;
-      good = count > 0 && took < _onTime ? good + 1 : 0;
+      if (count == 0 || took > onTime) goodSince = now;
       count++;
-      if (now >= _longest || (good >= 6 && count >= 10)) {
+      if (now >= _longest || (now - goodSince >= _steady && count >= 10)) {
+        _waited = now;
         if (!steady.isCompleted) steady.complete();
         return;
       }
@@ -130,8 +176,9 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     if (mounted) setState(() => _rehearsal = null);
   }
 
-  static const Duration _onTime = Duration(milliseconds: 24);
-  static const Duration _longest = Duration(milliseconds: 700);
+  static const Duration _steady = Duration(milliseconds: 120);
+  static const Duration _longest = Duration(milliseconds: 1000);
+  Duration _waited = Duration.zero;
 
   final List<FrameTiming> _timings = [];
   bool _collecting = false;
@@ -144,7 +191,20 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
     // The engine hands them over in groups, up to a second later.
     Timer(const Duration(milliseconds: 1200), () {
       SchedulerBinding.instance.removeTimingsCallback(_collect);
-      if (_timings.isNotEmpty) report(_timings);
+      final from = _startedAt ?? 0;
+      final until = _endedAt ?? 0;
+      final during = [
+        for (final f in _timings)
+          if (f.timestampInMicroseconds(FramePhase.vsyncStart) >= from &&
+              f.timestampInMicroseconds(FramePhase.vsyncStart) <= until)
+            f,
+      ];
+      if (during.isEmpty) return;
+      report(HarrborOpeningTimings(
+        frames: during,
+        waited: _waited,
+        startedAt: from,
+      ));
     });
   }
 
@@ -161,6 +221,7 @@ class _HarrborBootOverlayState extends State<HarrborBootOverlay>
       SchedulerBinding.instance.removeTimingsCallback(_collect);
     }
     _warmUp?.dispose();
+    _player.dispose();
     _controller.dispose();
     _reveal.dispose();
     super.dispose();

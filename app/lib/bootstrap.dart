@@ -58,6 +58,7 @@ class HarrborRuntime {
   Timer? _syncTimer;
   bool _isPullingSettings = false;
   bool _initialLoadDone = false;
+  bool _readOnly = false;
 
   /// Logo of a server app, from the server.
   ServerLogo serverLogo(ServerApp app) => ServerLogo(
@@ -186,7 +187,7 @@ class HarrborRuntime {
       final base = await ch.invokeMethod<String>('getPrivateDir');
       if (base != null && base.isNotEmpty) {
         _resolvedPersistence = JsonFileSettingsPersistence('$base/settings.json');
-        settings.addListener(_schedulePersist);
+        if (!_readOnly) settings.addListener(_schedulePersist);
       }
     } catch (_) {
       // Keep in-memory settings cleanly if channel unavailable.
@@ -197,7 +198,11 @@ class HarrborRuntime {
   ///
   /// No network, so it finishes in a moment and can run before the first
   /// frame. The opening animation then has the right logo and wallpaper.
-  Future<void> loadLocal() async {
+  ///
+  /// [readOnly] is for a second Harrbor beside the open one, such as the share
+  /// sheet: it never writes the settings.
+  Future<void> loadLocal({bool readOnly = false}) async {
+    _readOnly = readOnly;
     await _ensureAndroidPersistence();
     try {
       await _activePersistence?.loadInto(settings);
@@ -270,6 +275,17 @@ class HarrborRuntime {
     registry.dispose();
     settings.dispose();
   }
+}
+
+/// The colours of Harrbor as they are set now.
+HarrborThemeTokens harrborTokens(HarrborRuntime runtime) {
+  final look = HomeLook.of(runtime.settings, runtime.defaultDeviceKind);
+  return HarrborThemeTokens.darkDefaults
+      .withBrand(runtime.wallpapers.activeBrandColor)
+      .withGlass(
+        window: look(LookSliders.windowTransparency),
+        menu: look(LookSliders.menuTransparency),
+      );
 }
 
 /// Detects the current platform's [DeviceKind].

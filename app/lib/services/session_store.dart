@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 
+import 'share_inbox.dart';
+
 /// Persists only the device's own session token and API URL in private local
 /// storage (`%LOCALAPPDATA%\Harrbor\session.json` on Windows, `filesDir` on Android).
 ///
@@ -68,5 +70,8 @@ class SessionPersistence {
     }));
   }
 
-  Future<void> clear() async => (await _store())?.delete();
+  Future<void> clear() async {
+    await (await _store())?.delete();
+    await const ShareInbox().forget();
+  }
 }

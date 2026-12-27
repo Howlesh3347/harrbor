@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show FramePhase;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -17,7 +18,7 @@ import 'features/look/look_editor.dart';
 import 'features/look/look_panel.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/settings_screen.dart';
-import 'features/share/share_screen.dart';
+import 'features/share/share_app.dart';
 import 'features/store/app_store.dart';
 import 'features/web/web_app_view.dart';
 import 'features/web/web_page.dart';
@@ -27,7 +28,6 @@ import 'services/notices.dart';
 import 'services/page_holes.dart';
 import 'services/platform_updater.dart';
 import 'services/session_store.dart';
-import 'services/share_inbox.dart';
 import 'services/update_apply.dart';
 import 'version.dart';
 
@@ -55,6 +55,18 @@ Future<void> main(List<String> args) async {
   ));
 }
 
+/// The sheet Android's share menu opens, see `ShareActivity.kt`. It runs beside
+/// Harrbor, so it is there at once and Harrbor stays as it is.
+@pragma('vm:entry-point')
+Future<void> shareMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final runtime = bootstrapHarrbor(sessionPersistence: SessionPersistence());
+  await runtime
+      .loadLocal(readOnly: true)
+      .timeout(const Duration(seconds: 2), onTimeout: () {});
+  runApp(ShareApp(runtime: runtime));
+}
+
 class HarrborApp extends StatelessWidget {
   const HarrborApp({
     super.key,
@@ -64,14 +76,10 @@ class HarrborApp extends StatelessWidget {
     this.onOpened,
     this.webPages,
     this.windowFrame,
-    this.shared = const ShareInbox(),
   });
 
   final HarrborRuntime runtime;
   final bool showBootOverlay;
-
-  /// What other apps on the phone shared with Harrbor.
-  final ShareInbox shared;
 
   /// Makes the pages server apps are shown in. Null opens them in the browser
   /// where Harrbor cannot show them itself.
@@ -92,13 +100,7 @@ class HarrborApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([runtime.wallpapers, runtime.settings]),
       builder: (context, _) {
-        final look = HomeLook.of(runtime.settings, runtime.defaultDeviceKind);
-        final tokens = HarrborThemeTokens.darkDefaults
-            .withBrand(runtime.wallpapers.activeBrandColor)
-            .withGlass(
-              window: look(LookSliders.windowTransparency),
-              menu: look(LookSliders.menuTransparency),
-            );
+        final tokens = harrborTokens(runtime);
         return MaterialApp(
           title: 'Harrbor',
           debugShowCheckedModeBanner: false,
@@ -132,7 +134,6 @@ class HarrborApp extends StatelessWidget {
             checkForUpdates: checkForUpdates,
             onOpened: onOpened,
             webPages: webPages ?? (canShowWebPages ? makeWebPage : null),
-            shared: shared,
           ),
         );
       },
@@ -140,7 +141,7 @@ class HarrborApp extends StatelessWidget {
   }
 }
 
-enum _OverlayMode { none, settings, store, module, customise, share }
+enum _OverlayMode { none, settings, store, module, customise }
 
 class HarrborShell extends StatefulWidget {
   const HarrborShell({
@@ -150,11 +151,9 @@ class HarrborShell extends StatefulWidget {
     this.checkForUpdates = false,
     this.onOpened,
     this.webPages,
-    this.shared = const ShareInbox(),
   });
 
   final HarrborRuntime runtime;
-  final ShareInbox shared;
   final WebPageMaker? webPages;
   final bool showBootOverlay;
   final bool checkForUpdates;
@@ -180,7 +179,6 @@ class _HarrborShellState extends State<HarrborShell>
   /// The home screen as one still picture while the opening animation plays.
   /// Otherwise it is drawn again under every step of it, blur and all.
   final _still = SnapshotController();
-  List<SharedFile> _shared = const [];
   SettingsPage? _settingsPage;
 
   /// Part of the home screen whose panel is open, and where it was clicked.
@@ -235,52 +233,47 @@ class _HarrborShellState extends State<HarrborShell>
     widget.runtime.settings.addListener(_matchAppIcon);
     _matchAppIcon();
     unawaited(widget.runtime.prepareLogos(keptOnly: true));
-    if (Platform.isAndroid || widget.shared.runtimeType != ShareInbox) {
-      widget.shared.onShared(_takeShared);
-      unawaited(_takeShared());
-    }
   }
 
-  /// Shows where to put what another app shared. One lot at a time; more waits.
-  Future<void> _takeShared() async {
-    if (!mounted || !_hasOpened || _locked || _overlay == _OverlayMode.share) {
-      return;
-    }
-    final files = await widget.shared.take();
-    if (files.isEmpty || !mounted) return;
-    setState(() {
-      _dialOpen = false;
-      _editing = null;
-      _shared = files;
-      _overlay = _OverlayMode.share;
-    });
-  }
-
-  void _reportOpening(List<FrameTiming> frames) {
+  /// How smooth the opening was, and where it stopped longest.
+  void _reportOpening(HarrborOpeningTimings opening) {
+    final frames = opening.frames;
     final hz = View.of(context).display.refreshRate;
-    final limit = Duration(microseconds: (1500000 / (hz < 30 ? 60 : hz)).round());
+    final due = 1000000 / (hz < 30 ? 60 : hz);
+    int at(FrameTiming f, FramePhase phase) => f.timestampInMicroseconds(phase);
     int middle(Duration Function(FrameTiming) part) {
       final all = [for (final f in frames) part(f).inMicroseconds]..sort();
       return (all[all.length ~/ 2] / 1000).round();
     }
 
-    var slowest = Duration.zero;
-    var late = 0;
-    for (final f in frames) {
-      final work = f.buildDuration > f.rasterDuration
-          ? f.buildDuration
-          : f.rasterDuration;
-      if (work > slowest) slowest = work;
-      if (work > limit) late++;
-    }
+    // What the eye sees is the time between two pictures.
+    final gaps = [
+      for (var i = 1; i < frames.length; i++)
+        (
+          gap: at(frames[i], FramePhase.rasterFinish) -
+              at(frames[i - 1], FramePhase.rasterFinish),
+          frame: frames[i],
+        ),
+    ]..sort((a, b) => b.gap.compareTo(a.gap));
+    int ms(num micros) => (micros / 1000).round();
     final numbers = {
       'device': _device.name,
       'frames': frames.length,
-      'late': late,
-      'slowest_ms': slowest.inMilliseconds,
+      'late': gaps.where((g) => g.gap > due * 1.6).length,
+      'slowest_ms': gaps.isEmpty ? 0 : ms(gaps.first.gap),
       'build_ms': middle((f) => f.buildDuration),
       'raster_ms': middle((f) => f.rasterDuration),
       'hz': hz.round(),
+      'waited_ms': opening.waited.inMilliseconds,
+      'stops': [
+        for (final g in gaps.take(4))
+          [
+            ms(at(g.frame, FramePhase.rasterFinish) - opening.startedAt),
+            ms(g.gap),
+            ms(g.frame.buildDuration.inMicroseconds),
+            ms(g.frame.rasterDuration.inMicroseconds),
+          ],
+      ],
     };
     // Harrbor is still connecting then.
     Timer(const Duration(seconds: 8), () {
@@ -393,7 +386,6 @@ class _HarrborShellState extends State<HarrborShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (Platform.isAndroid) unawaited(_takeShared());
       final client = widget.runtime.connection.client;
       if (client != null) {
         unawaited(
@@ -642,10 +634,7 @@ class _HarrborShellState extends State<HarrborShell>
       _editing = null;
       _activeModuleId = null;
     });
-    if (!_locked) {
-      unawaited(_takeShared());
-      return;
-    }
+    if (!_locked) return;
     _openModuleIds.clear();
     _webApps.keys.toList().forEach(_forgetWebApp);
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -1152,22 +1141,6 @@ class _HarrborShellState extends State<HarrborShell>
                 onLaunchApp: _openCustomApp,
                 onOpenEditor: _openCustomise,
                 onReconnect: _reconnect,
-              ),
-            ),
-          if (_overlay == _OverlayMode.share)
-            HarrborWindow(
-              key: const ValueKey('window_share'),
-              size: HarrborWindowSize.medium,
-              onClose: _returnToHub,
-              backdrop: backdrop,
-              child: ShareScreen(
-                key: ObjectKey(_shared),
-                runtime: runtime,
-                files: _shared,
-                onDone: () {
-                  _returnToHub();
-                  unawaited(_takeShared());
-                },
               ),
             ),
           if (_overlay == _OverlayMode.store)

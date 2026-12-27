@@ -43,6 +43,11 @@ class FakeServerApps {
   Map<String, dynamic> shareTargets = {
     'ready': true,
     'problem': '',
+    'choices': [
+      {'id': 'save', 'title': 'Save', 'about': 'As it is'},
+      {'id': 'upscale', 'title': 'Upscale', 'about': 'Keeps the full file', 'to': 'Foto Scale'},
+      {'id': 'upscale_reduce', 'title': 'Upscale and reduce size', 'to': 'Foto Scale'},
+    ],
     'albums': [
       {'id': 'a1', 'name': 'Trips'},
     ],
@@ -202,11 +207,11 @@ class _Client extends HarrborApiClient {
   Future<void> sharePicture(
     File file, {
     required String name,
-    required bool enlarge,
+    required String choice,
     String album = '',
   }) async {
     if (fake.shareFails) throw const HttpException('HTTP 503');
-    fake.pictures.add('$name ${enlarge ? 'enlarge' : 'keep'} $album');
+    fake.pictures.add('$name $choice $album');
   }
 
   // Nothing else in these tests may reach a network.

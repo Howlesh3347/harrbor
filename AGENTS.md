@@ -31,7 +31,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Web app in a window | `WebAppView` + `WebPage` (`app/lib/features/web`) | name, logo; `HarrborWindowSize.large`. The page is drawn by the system, never copied into a texture; on Windows Harrbor shows on top of it only through `PageHoles` |
 | What an app asks for when it opens | `AppSignInGroup`, `packages/harrbor_core/lib/src/app_sign_in.dart`; server: `sign_in.py` (page and check), `oidc.py` (Immich) | mode per app; the page takes the app's logo and colours (`LOOKS`) |
 | Controls of a full-screen app | `HarrborEdgePanel` | side and height of its tab; Home, open apps, Reload, Window and nothing more |
-| What other apps share with Harrbor | `ShareScreen`, `ShareInbox`, `ShareActivity.kt`; server: `share.py` | where it can go |
+| What other apps share with Harrbor | `ShareApp` (started by `shareMain`, beside Harrbor), `ShareScreen`, `ShareInbox`, `ShareActivity.kt`, `ShareShortcuts.kt`; server: `share.py` | where it can go; the choices for pictures come from Foto Scale |
 | App icon | `HarrborAppIcon`, logos through `HarrborLogo` | symbol, colour, logo; the rim and the highlight are always the same |
 | Window title | `HarrborWindowHeader` | subtitle, trailing controls; shows a back arrow inside `HarrborSubpage` |
 | Page inside a window | `HarrborSubpage` + `HarrborPage` | its content |

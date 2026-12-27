@@ -8,26 +8,37 @@ SharedFile sharedFile(String name, {String type = 'image/jpeg'}) => SharedFile(
       type: type,
     );
 
-/// Something another app shared.
+/// Something another app shared, and what the sheet told Android.
 class FakeShareInbox extends ShareInbox {
-  FakeShareInbox([this.waiting = const []]);
+  FakeShareInbox(this.files, {this.chosen, this.answer});
 
-  List<SharedFile> waiting;
-  void Function()? _call;
+  final List<SharedFile> files;
+  final String? chosen;
+  Map<String, dynamic>? answer;
 
-  /// Shares more while Harrbor is open.
-  void share(List<SharedFile> files) {
-    waiting = [...waiting, ...files];
-    _call?.call();
-  }
-
-  @override
-  void onShared(void Function() call) => _call = call;
+  /// Closed, and with what message.
+  final List<String?> closed = [];
+  final List<String> uses = [];
+  int opened = 0;
 
   @override
-  Future<List<SharedFile>> take() async {
-    final files = waiting;
-    waiting = const [];
-    return files;
-  }
+  Future<List<SharedFile>> take() async => files;
+
+  @override
+  Future<String?> choice() async => chosen;
+
+  @override
+  Future<void> used(String choice) async => uses.add(choice);
+
+  @override
+  Future<void> openHarrbor() async => opened++;
+
+  @override
+  Future<void> close([String? say]) async => closed.add(say);
+
+  @override
+  Future<Map<String, dynamic>?> known() async => answer;
+
+  @override
+  Future<void> keep(Map<String, dynamic> answer) async => this.answer = answer;
 }

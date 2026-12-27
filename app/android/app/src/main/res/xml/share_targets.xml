@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What ShareShortcuts puts in the top row of Android's share menu. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.harrbor.harrbor_app.ShareActivity">
+        <data android:mimeType="image/*" />
+        <category android:name="com.harrbor.harrbor_app.PICTURE" />
+    </share-target>
+</shortcuts>

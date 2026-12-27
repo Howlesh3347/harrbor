@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:harrbor_core/harrbor_core.dart';
 
 /// A picture or file another app on the phone shared with Harrbor. A copy of
 /// it waits in Harrbor's own temporary folder, see `ShareActivity.kt`.
@@ -16,35 +18,72 @@ class SharedFile {
   bool get isPicture => type.startsWith('image/');
 }
 
-/// What was shared from Android's share menu.
+/// The Android side of the share sheet.
 class ShareInbox {
   const ShareInbox();
 
   static const MethodChannel _channel =
       MethodChannel('com.harrbor.harrbor_app/share');
 
-  /// Called when something is shared while Harrbor is open.
-  void onShared(void Function() call) =>
-      _channel.setMethodCallHandler((message) async {
-        if (message.method == 'shared') call();
-      });
-
-  /// Everything shared since the last time. Each file is handed over once.
-  Future<List<SharedFile>> take() async {
+  Future<T?> _ask<T>(String method, [Map<String, Object?>? with_]) async {
     try {
-      final list = await _channel.invokeListMethod<Map<Object?, Object?>>('take');
-      return [
-        for (final m in list ?? const <Map<Object?, Object?>>[])
+      return await _channel.invokeMethod<T>(method, with_);
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// What was shared, once it is copied.
+  Future<List<SharedFile>> take() async => [
+        for (final m in (await _ask<List<Object?>>('take') ?? const []).whereType<Map>())
           SharedFile(
             file: File('${m['path']}'),
             name: '${m['name']}',
             type: '${m['type'] ?? ''}',
           ),
       ];
+
+  /// The choice already made in the top row of Android's share menu.
+  Future<String?> choice() => _ask<String>('choice');
+
+  /// Helps Android to put the choices you use first.
+  Future<void> used(String choice) => _ask<void>('used', {'choice': choice});
+
+  Future<void> openHarrbor() => _ask<void>('openHarrbor');
+
+  /// Takes the sheet away, with a short message at the bottom of the screen.
+  Future<void> close([String? say]) => _ask<void>('close', {'say': say});
+
+  Future<SafeFile?> _kept() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final base = await const MethodChannel('com.harrbor.harrbor_app/updater')
+          .invokeMethod<String>('getPrivateDir');
+      return base == null ? null : SafeFile('$base/share.json');
     } on PlatformException {
-      return const [];
-    } on MissingPluginException {
-      return const [];
+      return null;
     }
   }
+
+  /// The server's last answer, so the sheet opens filled in.
+  Future<Map<String, dynamic>?> known() async {
+    try {
+      final raw = await (await _kept())?.read();
+      return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> keep(Map<String, dynamic> answer) async {
+    try {
+      await (await _kept())?.write(jsonEncode(answer));
+    } on FileSystemException {
+      // Asked again next time.
+    }
+  }
+
+  Future<void> forget() async => (await _kept())?.delete();
 }

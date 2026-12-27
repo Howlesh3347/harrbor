@@ -34,41 +34,69 @@ tail -4 /tmp/page.log
 echo "$seen" | grep '^page' | grep -vq 'edges=True,True' && { echo "The page does not reach the edges"; exit 1; }
 echo "Android draws the page in both windows."
 
-# Another app shares a picture with Harrbor, through Android's share menu.
-python3 - <<'P'
-import random
-from PIL import Image
-im = Image.new('RGB', (64, 64)); im.putdata([tuple(random.randrange(256) for _ in range(3)) for _ in range(4096)])
-im.save('/tmp/harrbor_share.png')
-P
-# The storage is not there right after the phone has started.
-for _ in $(seq 20); do
-  adb push /tmp/harrbor_share.png /sdcard/Pictures/harrbor_share.png >/dev/null 2>&1 && break
-  sleep 3
-done
+# Another app shares a picture with Harrbor, through Android itself: a sheet
+# comes over that app, and the picture reaches the server.
+app=com.harrbor.harrbor_app
+python3 ../tests/share_server.py &
+server=$!
+trap 'kill $server 2>/dev/null || true' EXIT
+for _ in $(seq 20); do adb push /dev/null /sdcard/Pictures/.ready >/dev/null 2>&1 && break; sleep 3; done
+python3 ../tests/share_server.py picture /tmp/harrbor_share.png
+adb push /tmp/harrbor_share.png /sdcard/Pictures/harrbor_share.png >/dev/null
 adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1 || true
-# The one from the test above would take the picture.
-adb uninstall com.harrbor.harrbor_app >/dev/null 2>&1 || true
-flutter test integration_test/android/share_test.dart -d emulator-5554 > /tmp/share.log 2>&1 &
-run=$!
-sent=""
-while kill -0 $run 2>/dev/null; do
-  sleep 3
-  # A test's own words do not reach the phone's log, so wait for its window.
-  focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r' || true)
-  if [ -z "$sent" ] && [[ "$focus" == *harrbor_app/* ]]; then
-    sleep 12
-    id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep harrbor_share.png | grep -o '_id=[0-9]*' | cut -d= -f2 | tail -1 || true)
-    [ -n "$id" ] || { echo "The picture is not in the gallery yet: $focus"; continue; }
-    [ "$(adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep -c com.harrbor || true)" -gt 0 ] || { echo "Harrbor is not in the share menu"; kill $run; exit 1; }
-    # Apps pass the permission along by themselves; this command only for -d.
-    adb shell am start -a android.intent.action.SEND -t image/png --grant-read-uri-permission \
-      -d "content://media/external/images/media/$id" \
-      --eu android.intent.extra.STREAM "content://media/external/images/media/$id" \
-      -n com.harrbor.harrbor_app/.ShareActivity
-    sent=1
-  fi
+flutter build apk --debug > /tmp/apk.log 2>&1 || { tail -40 /tmp/apk.log; exit 1; }
+adb uninstall $app >/dev/null 2>&1 || true
+adb install build/app/outputs/flutter-apk/app-debug.apk >/dev/null
+adb shell "run-as $app sh -c 'mkdir -p files && echo \"{\\\"base_url\\\":\\\"http://10.0.2.2:8099\\\",\\\"token\\\":\\\"test\\\"}\" > files/session.json'"
+id=""
+for _ in $(seq 20); do
+  id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep harrbor_share.png | grep -o '_id=[0-9]*' | cut -d= -f2 | tail -1 || true)
+  [ -n "$id" ] && break; sleep 3
 done
-wait $run || { tail -40 /tmp/share.log; echo "last seen: ${focus:-}"; adb logcat -d | grep -i 'HarrborShare\|AndroidRuntime\|MediaProvider\|Permission' | tail -30 || true; exit 1; }
-tail -3 /tmp/share.log
-echo "A shared picture arrives in Harrbor."
+[ -n "$id" ] || { echo "The picture is not in the gallery"; exit 1; }
+[ "$(adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep -c com.harrbor || true)" -gt 0 ] || { echo "Harrbor is not in the share menu"; exit 1; }
+focus() { adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r' || true; }
+share() {
+  # Apps pass the permission along by themselves; this command only for -d.
+  adb shell am start -a android.intent.action.SEND -t image/png --grant-read-uri-permission \
+    -d "content://media/external/images/media/$id" \
+    --eu android.intent.extra.STREAM "content://media/external/images/media/$id" \
+    -n $app/.ShareActivity "$@" >/dev/null
+}
+trouble() {
+  echo "$1; in front: $(focus)"
+  adb logcat -d | grep -i 'HarrborShare\|AndroidRuntime\|flutter' | tail -30 || true
+  exit 1
+}
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 6
+adb exec-out screencap -p > /tmp/before.png
+share
+for _ in $(seq 30); do sleep 2; [ -f /tmp/share_asked ] && break; done
+[ -f /tmp/share_asked ] || trouble "The sheet did not ask the server"
+sleep 5
+adb exec-out screencap -p > /tmp/sheet.png
+python3 - <<'P' || trouble "The sheet is not over the other app"
+from PIL import Image, ImageChops
+a, b = (Image.open(f'/tmp/{n}.png').convert('RGB') for n in ('before', 'sheet'))
+w, h = a.size
+def same(top, bottom):
+    d = ImageChops.difference(a.crop((0, int(h*top), w, int(h*bottom))), b.crop((0, int(h*top), w, int(h*bottom)))).resize((60, 60)).convert('L')
+    return sum(v < 12 for v in d.getdata()) / 3600
+above, below = same(.05, .2), same(.55, .9)
+print(f'sheet: above unchanged {above:.2f}, below unchanged {below:.2f}')
+raise SystemExit(not (above > .9 and below < .4))
+P
+adb shell input keyevent BACK; sleep 3
+[[ "$(focus)" != *ShareActivity* ]] || trouble "Back does not close the sheet"
+# Chosen in the top row of the share menu: sent without another question.
+share --es android.intent.extra.shortcut.ID save
+for _ in $(seq 30); do sleep 2; [ -f /tmp/share_got.png ] && break; done
+cmp /tmp/harrbor_share.png /tmp/share_got.png || trouble "The picture did not arrive whole"
+sleep 3
+[[ "$(focus)" == *ettings* ]] || trouble "The other app is not back"
+# Harrbor offers those choices to Android once it has been opened.
+adb shell am start -n $app/.Logo_night >/dev/null
+offered=""
+for _ in $(seq 15); do sleep 2; offered=$(adb shell dumpsys shortcut $app 2>/dev/null | grep -c 'Save to Immich' || true); [ "$offered" -gt 0 ] && break; done
+[ "$offered" -gt 0 ] || trouble "No place in the top row of the share menu"
+echo "A picture is shared from another app without leaving it."

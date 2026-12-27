@@ -8,11 +8,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     /** Logo to switch the launcher icon to once the app is out of sight. */
@@ -21,6 +23,15 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestFullRefreshRate()
+        val app = applicationContext
+        thread {
+            try {
+                ShareShortcuts.offer(app)
+            } catch (e: Exception) {
+                // Harrbor stays in the list below.
+                Log.w("HarrborShare", "No place in the top row", e)
+            }
+        }
     }
 
     /**
@@ -48,17 +59,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private var notices: MethodChannel? = null
-    private var share: MethodChannel? = null
-
-    /** Something was shared while Harrbor was open. */
-    fun sharedArrived() {
-        share?.invokeMethod("shared", null)
-    }
-
-    override fun onDestroy() {
-        if (live === this) live = null
-        super.onDestroy()
-    }
 
     /** App whose message was tapped, until Harrbor asks for it. */
     private var openedApp: String? = null
@@ -125,10 +125,6 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
-        /** The one Harrbor that is open. */
-        var live: MainActivity? = null
-            private set
-
         private const val DEFAULT_LOGO = "night"
         private val LOGOS = listOf(
             "umbrella",
@@ -146,16 +142,6 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         openedApp = takeApp(intent)
-        live = this
-        share = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "com.harrbor.harrbor_app/share",
-        ).apply {
-            setMethodCallHandler { call, result ->
-                if (call.method == "take") result.success(SharedFiles.take())
-                else result.notImplemented()
-            }
-        }
         notices = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.harrbor.harrbor_app/notices",

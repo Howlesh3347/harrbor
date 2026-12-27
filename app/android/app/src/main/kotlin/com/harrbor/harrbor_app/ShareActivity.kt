@@ -1,69 +1,98 @@
 package com.harrbor.harrbor_app
 
-import android.app.Activity
-import android.app.ActivityManager
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
-import android.view.Gravity
-import android.widget.FrameLayout
-import android.widget.ProgressBar
 import android.widget.Toast
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterActivityLaunchConfigs.BackgroundMode
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
 import kotlin.concurrent.thread
 
-/** Files waiting for Harrbor to ask for them. */
-object SharedFiles {
-    private val waiting = mutableListOf<Map<String, String>>()
-
-    @Synchronized
-    fun add(files: List<Map<String, String>>) {
-        waiting += files
-    }
-
-    @Synchronized
-    fun take(): List<Map<String, String>> = waiting.toList().also { waiting.clear() }
-}
-
 /**
- * Harrbor in Android's share menu. Copies what was shared, because only this
- * screen may read it, and brings the one Harrbor there is to the front.
+ * Harrbor in Android's share menu: a small sheet over the app that shares, drawn
+ * by `shareMain` in main.dart. Harrbor itself stays as it is, open or closed.
+ *
+ * What was shared is copied first, because only this screen may read it.
  */
-class ShareActivity : Activity() {
+class ShareActivity : FlutterActivity() {
+    private var files: List<Map<String, String>>? = null
+    private var asked: MethodChannel.Result? = null
+
+    override fun getDartEntrypointFunctionName() = "shareMain"
+
+    override fun getBackgroundMode() = BackgroundMode.transparent
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(
-            FrameLayout(this).apply {
-                addView(
-                    ProgressBar(context),
-                    FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        Gravity.CENTER,
-                    ),
-                )
-            },
-        )
+        // The app behind keeps its own bars.
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
         val shared = sharedUris(intent)
         thread {
-            val files = shared.mapNotNull(::copy)
+            val copied = shared.mapNotNull(::copy)
             runOnUiThread {
-                if (files.isEmpty()) {
-                    Toast.makeText(
-                        applicationContext,
-                        "Harrbor can take pictures and files, not links.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                } else {
-                    SharedFiles.add(files)
-                    openHarrbor()
-                }
-                finish()
+                files = copied
+                asked?.success(copied)
+                asked = null
             }
         }
+    }
+
+    override fun onDestroy() {
+        val copied = files.orEmpty()
+        thread { copied.forEach { File(it.getValue("path")).parentFile?.deleteRecursively() } }
+        super.onDestroy()
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "com.harrbor.harrbor_app/updater")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getPrivateDir") result.success(filesDir.absolutePath)
+                else result.notImplemented()
+            }
+        MethodChannel(messenger, "com.harrbor.harrbor_app/share")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "take" -> files.let { if (it == null) asked = result else result.success(it) }
+                    "choice" -> result.success(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)
+                        } else {
+                            null
+                        },
+                    )
+                    "used" -> {
+                        ShareShortcuts.used(applicationContext, call.argument<String>("choice"))
+                        result.success(null)
+                    }
+                    "openHarrbor" -> {
+                        packageManager.getLaunchIntentForPackage(packageName)
+                            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            ?.let(::startActivity)
+                        result.success(null)
+                    }
+                    "close" -> {
+                        result.success(null)
+                        call.argument<String>("say")?.let {
+                            Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show()
+                        }
+                        finish()
+                        @Suppress("DEPRECATION")
+                        overridePendingTransition(0, android.R.anim.fade_out)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     @Suppress("DEPRECATION")
@@ -104,22 +133,6 @@ class ShareActivity : Activity() {
     private fun nameOf(uri: Uri): String? =
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
-
-    private fun openHarrbor() {
-        val open = getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
-            val top = it.taskInfo.baseIntent.component?.className.orEmpty()
-            top.endsWith(".MainActivity") || top.contains(".Logo_")
-        }
-        Log.i("HarrborShare", "Handing over; Harrbor is ${if (open == null) "closed" else "open"}")
-        if (open != null) {
-            open.moveToFront()
-            MainActivity.live?.sharedArrived()
-        } else {
-            packageManager.getLaunchIntentForPackage(packageName)
-                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ?.let(::startActivity)
-        }
-    }
 
     private companion object {
         const val MOST = 100

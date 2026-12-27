@@ -17,7 +17,11 @@ from starlette.concurrency import run_in_threadpool
 
 # Foto Scale's own limit.
 MAX_BYTES = 200 * 1024 * 1024
-MODES = ("send", "process")
+# What Foto Scale offers by itself, before it can say so (0.3).
+BEFORE = [
+    {"id": "send", "title": "Save", "about": ""},
+    {"id": "process", "title": "Upscale", "about": "Saved in Immich when it is done"},
+]
 
 
 @dataclass(frozen=True)
@@ -51,15 +55,20 @@ def create_share_router(config: ShareConfig) -> APIRouter:
             albums = ask("/api/albums")
         except HTTPException as error:
             return {"ready": False, "problem": error.detail, "albums": []}
+        try:
+            choices = ask("/api/choices")["share"]
+        except (HTTPException, KeyError):
+            choices = BEFORE
         return {
             "ready": True,
             "problem": "",
+            "choices": choices,
             "albums": [{"id": str(a["id"]), "name": str(a["name"])} for a in albums.get("albums") or []],
         }
 
     @router.post("/share/pictures", status_code=201)
     async def picture(request: Request, name: str, mode: str, album: str = "") -> dict[str, Any]:
-        if mode not in MODES:
+        if not re.fullmatch(r"[a-z_]{1,30}", mode):
             raise HTTPException(status_code=400, detail="Unknown choice.")
         name = re.sub(r"[\x00-\x1f/\\]", "_", name).strip()[:200] or "picture"
         size = 0
@@ -85,9 +94,11 @@ def create_share_router(config: ShareConfig) -> APIRouter:
                 reply = await run_in_threadpool(send)
             except httpx.HTTPError:
                 raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+        if reply.status_code == 400:
+            raise HTTPException(status_code=400, detail="Foto Scale does not know this choice.")
         if reply.status_code != 201:
             raise HTTPException(status_code=502, detail="Foto Scale did not take this picture.")
-        config.log_event("share", "INFO", f"Picture sent to Foto Scale ({'enlarge' if mode == 'process' else 'as it is'}).")
+        config.log_event("share", "INFO", f"Picture sent to Foto Scale ({mode}).")
         return {"job": reply.json().get("job")}
 
     @router.post("/app/opening")
@@ -99,12 +110,23 @@ def create_share_router(config: ShareConfig) -> APIRouter:
                 numbers[key] = min(max(int(payload[key]), 0), 100_000)
             except (KeyError, TypeError, ValueError):
                 raise HTTPException(status_code=400, detail=f"{key} is missing.")
+        stops = []
+        for stop in (payload.get("stops") or [])[:4]:
+            try:
+                at, gap, build, draw = (min(max(int(n), 0), 100_000) for n in stop)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="stops are four numbers each.")
+            stops.append(f"{gap} ms at {at} (build {build}, draw {draw})")
+        try:
+            waited = min(max(int(payload.get("waited_ms") or 0), 0), 100_000)
+        except (TypeError, ValueError):
+            waited = 0
         device = "phone" if payload.get("device") == "android" else "PC"
         config.log_event(
             "app",
             "INFO",
             f"Opening animation on the {device}: {numbers['frames']} pictures at {numbers['hz']} Hz, {numbers['late']} late, "
-            f"slowest {numbers['slowest_ms']} ms (typical build {numbers['build_ms']}, draw {numbers['raster_ms']}).",
+            f"slowest {numbers['slowest_ms']} ms (typical build {numbers['build_ms']}, draw {numbers['raster_ms']}), began after {waited} ms. Longest stops: {'; '.join(stops) or 'none'}.",
         )
         return {"ok": True}
 

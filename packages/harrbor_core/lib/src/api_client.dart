@@ -597,11 +597,12 @@ class HarrborApiClient {
   Future<Map<String, dynamic>> shareTargets() =>
       _requestJson('GET', '/api/v1/share');
 
-  /// Hands a picture to Foto Scale. [enlarge] runs it through Topaz first.
+  /// Hands a picture to Foto Scale. [choice] is one of those [shareTargets]
+  /// names.
   Future<void> sharePicture(
     File file, {
     required String name,
-    required bool enlarge,
+    required String choice,
     String album = '',
   }) async {
     final client = HttpClient()..connectionTimeout = timeout;
@@ -609,7 +610,7 @@ class HarrborApiClient {
       final request = await client.openUrl(
         'POST',
         _uri('/api/v1/share/pictures?name=${_q(name)}'
-            '&mode=${enlarge ? 'process' : 'send'}&album=${_q(album)}'),
+            '&mode=${_q(choice)}&album=${_q(album)}'),
       );
       request.headers.contentType = ContentType.binary;
       request.contentLength = await file.length();
