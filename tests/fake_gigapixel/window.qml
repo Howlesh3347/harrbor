@@ -45,7 +45,10 @@ ApplicationWindow {
         horizontalAlignment: TextInput.AlignRight
         validator: DoubleValidator { bottom: 1; top: 6; decimals: 2; notation: DoubleValidator.StandardNotation; locale: "C" }
         // Only a confirmed value counts, as in Gigapixel.
-        onAccepted: window.rescale(parseFloat(text))
+        onAccepted: { backend.note("fake-gigapixel-log", "enter " + text); window.rescale(parseFloat(text)) }
+        onActiveFocusChanged: backend.note("fake-gigapixel-log", "focus " + activeFocus)
+        onPressed: backend.note("fake-gigapixel-log", "pressed")
+        onTextEdited: backend.note("fake-gigapixel-log", "text " + text)
         Binding on text { value: window.current < 0 ? "" : String(list.get(window.current).scale); when: !factor.activeFocus }
     }
     Label { x: 800; y: 130; text: "Dimensions" }

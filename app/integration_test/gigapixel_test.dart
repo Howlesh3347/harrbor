@@ -70,10 +70,11 @@ void main() {
       await worker.check();
       await Future<void>.delayed(const Duration(seconds: 1));
     }
+    final log = File('${Directory.systemTemp.path}\\fake-gigapixel-log');
     expect(
       queue.results,
       {5: (width: 240, height: 180), 6: (width: 105, height: 79)},
-      reason: '${queue.said} ${await there()}',
+      reason: '${queue.said} ${log.existsSync() ? log.readAsLinesSync() : 'nothing written'} ${await there()}',
     );
     expect(queue.said, ['/5 {note: Cloud render}', '/6 {note: Cloud render}']);
     // Out of its list, and only that was pressed.

@@ -421,10 +421,30 @@ EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
     return EncodableValue(false);
   }
   POINT spot{at.left + (at.right - at.left) * 3 / 4, (at.top + at.bottom) / 2};
-  if (!ScreenToClient(window, &spot)) return EncodableValue(false);
+  if (IsIconic(window)) {
+    // Minimised, it lies far outside the screen, but its parts still tell where
+    // they were. The window among them starts where its contents do.
+    RECT all{};
+    bool found = false;
+    for (size_t i = 0; i < eyes.seen.size() && !found; i++) {
+      CONTROLTYPEID type = 0;
+      found = eyes.inside[i] == window &&
+              SUCCEEDED(eyes.seen[i]->get_CachedControlType(&type)) &&
+              type == UIA_WindowControlTypeId &&
+              SUCCEEDED(eyes.seen[i]->get_CachedBoundingRectangle(&all));
+    }
+    if (!found) return EncodableValue(false);
+    spot.x -= all.left;
+    spot.y -= all.top;
+  } else if (!ScreenToClient(window, &spot)) {
+    return EncodableValue(false);
+  }
   const LPARAM place = MAKELPARAM(spot.x, spot.y);
   StayHere here;
-  bool ok = PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, place) &&
+  // It ignores keys while it does not think it has the keyboard. It is only
+  // told so: the keyboard stays with your window.
+  bool ok = PostMessageW(window, WM_SETFOCUS, 0, 0) &&
+            PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, place) &&
             PostMessageW(window, WM_LBUTTONUP, 0, place);
   here.Keep(200);
   const auto key = [&](WORD code, bool extended) {
@@ -443,6 +463,7 @@ EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
   here.Keep(100);
   key(VK_RETURN, false);
   here.Keep(300);
+  if (GetForegroundWindow() != window) PostMessageW(window, WM_KILLFOCUS, 0, 0);
   return EncodableValue(ok);
 }
 
