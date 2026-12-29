@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.6] - 2026-12-30
+
+### Fixed
+- The Scale factor also reaches Gigapixel when its window came up or went down a moment before. Some pictures were sent at 2x instead.
+- A picture is never sent with a smaller scale than Foto Scale asks for. If Gigapixel does not take it, the picture is tried again later.
+
 ## [0.21.5] - 2026-12-30
 
 ### Fixed

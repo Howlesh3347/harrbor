@@ -263,7 +263,7 @@ void main() {
     w.dispose();
   });
 
-  test('writes a scale in hundredths, or takes the next smaller button', () async {
+  test('writes a scale in hundredths, and never sends a smaller one', () async {
     queue
       ..waiting.add(1)
       ..factor = 4.94;
@@ -284,9 +284,8 @@ void main() {
       ..waiting.add(2)
       ..factor = 2.62;
     await w.check();
-    expect(gigapixel.list.last.scale.single, '2.00x');
-    expect(gigapixel.sent, hasLength(3));
-    expect(queue.said.last, contains('2.00x'));
+    expect(gigapixel.sent, hasLength(2));
+    expect(queue.said.last, contains('did not take the scale 2.62'));
     w.dispose();
   });
 

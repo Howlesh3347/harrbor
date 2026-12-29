@@ -423,9 +423,10 @@ EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
     return EncodableValue(false);
   }
   POINT spot{at.left + (at.right - at.left) * 3 / 4, (at.top + at.bottom) / 2};
-  if (IsIconic(window)) {
-    // Minimised, it lies far outside the screen, but its parts still tell where
-    // they were. The window among them starts where its contents do.
+  if (IsIconic(window) || at.left < -20000) {
+    // Minimised, it lies far outside the screen, and so do its parts. They were
+    // looked at a moment ago: it can be up again by now. The window among them
+    // starts where its contents do.
     RECT all{};
     bool found = false;
     for (size_t i = 0; i < eyes.seen.size() && !found; i++) {
