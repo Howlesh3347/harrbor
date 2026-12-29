@@ -69,8 +69,7 @@ ApplicationWindow {
             model: list
             Item {
                 width: 780; height: 32
-                Accessible.role: Accessible.ListItem
-                Accessible.name: ""
+                // Without a box of its own: in Gigapixel the last line has one without a size.
                 Label { x: 40; y: 8; width: 250; text: model.name }
                 Label { x: 350; y: 8; text: model.scale.toFixed(2) + "x" }
                 Label { x: 480; y: 8; text: "Wonder v4" }

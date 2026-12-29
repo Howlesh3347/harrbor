@@ -119,25 +119,21 @@ extension GigapixelLook on List<GigapixelPart> {
   }
 
   /// Everything in the line of the picture list that [file] is on, left to
-  /// right. The buttons beside the list are at the same height, so only what is
-  /// inside the line's own box counts.
+  /// right. The box around the last line has no size in Gigapixel, so only the
+  /// height counts. The panel beside the list, with buttons at the same height,
+  /// starts where its Export button does.
   List<GigapixelPart> row(String file) {
     final name = text(file)?.place;
-    if (name == null) return const [];
-    bool holds(Rect box, Rect inner) =>
-        box.left <= inner.left &&
-        box.top <= inner.top &&
-        box.right >= inner.right &&
-        box.bottom >= inner.bottom;
-    final boxes = where((p) => p.kind == 'other' && holds(p.place, name)).toList()
-      ..sort((a, b) => (a.place.width * a.place.height)
-          .compareTo(b.place.width * b.place.height));
-    final box = boxes.firstOrNull?.place;
-    if (box == null || box.height > name.height * 8) return const [];
+    final panel = where((p) => p.kind == 'button' && p.name.startsWith('Export '))
+        .firstOrNull
+        ?.place
+        .left;
+    if (name == null || name.isEmpty || panel == null) return const [];
     return where((p) =>
             (p.kind == 'text' || p.kind == 'button') &&
             p.place.left > name.left &&
-            holds(box, p.place))
+            p.place.right <= panel &&
+            (p.place.center.dy - name.center.dy).abs() < name.height)
         .toList()
       ..sort((a, b) => a.place.left.compareTo(b.place.left));
   }
@@ -540,13 +536,7 @@ class UpscaleWorker extends ChangeNotifier {
     final wanted = model.replaceFirst('Wonder ', 'Wonder v');
     bool? isRight(List<GigapixelPart> all) =>
         all.row(name).any((p) => p.name == wanted) ? true : null;
-    var right = await _until(const Duration(seconds: 4), isRight);
-    if (right == null) {
-      // Minimised, it does not lay out its first picture: every part of the
-      // line has the wrong place.
-      await gigapixel.behind(true);
-      right = await _until(const Duration(seconds: 15), isRight);
-    }
+    final right = await _until(const Duration(seconds: 15), isRight);
     if (right == null) {
       throw GigapixelProblem(
         'Choose $model for one picture in Gigapixel. It then uses it for all.',

@@ -275,6 +275,7 @@ void main() {
       ..factor = 3.62;
     await w.check();
     expect(gigapixel.list.last.scale.single, '3.62x');
+    expect(gigapixel.raised, isFalse, reason: 'down again');
     gigapixel.writable = false;
     queue
       ..waiting.add(2)
@@ -283,17 +284,6 @@ void main() {
     expect(gigapixel.list.last.scale.single, '2.00x');
     expect(gigapixel.sent, hasLength(3));
     expect(queue.said.last, contains('2.00x'));
-    w.dispose();
-  });
-
-  test('brings a list that is not laid out up behind the others, and down again', () async {
-    queue.waiting.add(1);
-    gigapixel.unlaid = true;
-    final w = worker();
-    await w.check();
-    expect(w.problem, isEmpty);
-    expect(gigapixel.sent, hasLength(1));
-    expect(gigapixel.raised, isFalse);
     w.dispose();
   });
 
