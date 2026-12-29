@@ -59,12 +59,12 @@ class ShareInbox {
   /// Takes the sheet away, with a short message at the bottom of the screen.
   Future<void> close([String? say]) => _ask<void>('close', {'say': say});
 
-  Future<SafeFile?> _kept() async {
+  Future<SafeFile?> _kept([String name = 'share.json']) async {
     if (!Platform.isAndroid) return null;
     try {
       final base = await const MethodChannel('com.harrbor.harrbor_app/updater')
           .invokeMethod<String>('getPrivateDir');
-      return base == null ? null : SafeFile('$base/share.json');
+      return base == null ? null : SafeFile('$base/$name');
     } on PlatformException {
       return null;
     }
@@ -88,5 +88,27 @@ class ShareInbox {
     }
   }
 
-  Future<void> forget() async => (await _kept())?.delete();
+  static const _albumFile = 'share_album';
+
+  /// The Immich album pictures went to last time. Empty for none.
+  Future<String> album() async {
+    try {
+      return (await (await _kept(_albumFile))?.read())?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> keepAlbum(String id) async {
+    try {
+      await (await _kept(_albumFile))?.write(id);
+    } on FileSystemException {
+      // Chosen again next time.
+    }
+  }
+
+  Future<void> forget() async {
+    await (await _kept())?.delete();
+    await (await _kept(_albumFile))?.delete();
+  }
 }

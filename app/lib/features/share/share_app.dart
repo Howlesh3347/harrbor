@@ -32,6 +32,7 @@ class _ShareAppState extends State<ShareApp> {
   List<SharedFile>? _files;
   String? _choice;
   Map<String, dynamic>? _known;
+  String _album = '';
   bool _sending = false;
 
   late final bool _signedOut = widget.runtime.needsSignIn;
@@ -45,6 +46,7 @@ class _ShareAppState extends State<ShareApp> {
   Future<void> _load() async {
     final known = widget.inbox.known();
     final choice = widget.inbox.choice();
+    final album = widget.inbox.album();
     final files = await widget.inbox.take();
     if (files.isEmpty) {
       await widget.inbox.close('Harrbor can take pictures and files, not links.');
@@ -52,6 +54,7 @@ class _ShareAppState extends State<ShareApp> {
     }
     _known = await known;
     _choice = await choice;
+    _album = await album;
     if (mounted) setState(() => _files = files);
   }
 
@@ -89,6 +92,8 @@ class _ShareAppState extends State<ShareApp> {
             HarrborApiClient(config: widget.runtime.connection.config),
         known: _known,
         choice: _choice,
+        album: _album,
+        onAlbum: (id) => unawaited(widget.inbox.keepAlbum(id)),
         onAnswer: (answer) => unawaited(widget.inbox.keep(answer)),
         onSending: (sending) => setState(() => _sending = sending),
         onUsed: (choice) => unawaited(widget.inbox.used(choice)),

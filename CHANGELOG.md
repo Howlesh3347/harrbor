@@ -3,6 +3,11 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.1] - 2026-12-29
+
+### Fixed
+- Sharing a picture on the phone starts with the album you used last time, also from the top row of the share menu.
+
 ## [0.20.0] - 2026-12-27
 
 ### Added

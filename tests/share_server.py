@@ -73,7 +73,7 @@ class Server(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if self.path == "/api/v1/apps/notes:shop/update":
             return self.answer(200, {"operation": "op1"})
-        if self.path.startswith("/api/v1/share/pictures?") and "mode=save" in self.path:
+        if self.path.startswith("/api/v1/share/pictures?") and "mode=save&album=a1" in self.path:
             with open(GOT + ".part", "wb") as f:
                 f.write(body)
             os.replace(GOT + ".part", GOT)

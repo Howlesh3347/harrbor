@@ -58,6 +58,49 @@ void main() {
     expect(inbox.answer, server.shareTargets, reason: 'kept for next time');
   });
 
+  testWidgets('the album used last time is chosen again', (tester) async {
+    Future<FakeShareInbox> next(FakeShareInbox last, {String? chosen}) async {
+      await tester.pumpWidget(const SizedBox());
+      return open(
+        tester,
+        FakeShareInbox([sharedFile('a.jpg')], chosen: chosen, lastAlbum: last.lastAlbum),
+      );
+    }
+
+    Future<void> save() async {
+      await tester.tap(find.byKey(const ValueKey('share_save')));
+      await tester.pumpAndSettle();
+    }
+
+    var inbox = await open(tester, FakeShareInbox([sharedFile('a.jpg')]));
+    await tester.tap(find.text('None'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trips').last);
+    await tester.pumpAndSettle();
+    await save();
+    inbox = await next(inbox);
+    expect(find.text('Trips'), findsOneWidget);
+    await save();
+    // Also from the top row of the share menu, where no album is asked.
+    inbox = await next(inbox, chosen: 'save');
+    expect(server.pictures, List.filled(3, 'a.jpg save a1'));
+
+    // None is remembered too.
+    inbox = await next(inbox);
+    await tester.tap(find.text('Trips'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('None').last);
+    await tester.pumpAndSettle();
+    await save();
+    expect((server.pictures.last, inbox.lastAlbum), ('a.jpg save ', ''));
+
+    // An album that was deleted in Immich is not used.
+    inbox = await next(FakeShareInbox(const [], lastAlbum: 'gone'));
+    expect(find.text('None'), findsOneWidget);
+    await save();
+    expect(server.pictures.last, 'a.jpg save ');
+  });
+
   testWidgets('offers what the server offers, with nothing chosen before it answers',
       (tester) async {
     await open(tester, FakeShareInbox([sharedFile('a.jpg')]));

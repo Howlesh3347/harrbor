@@ -18,6 +18,8 @@ class ShareScreen extends StatefulWidget {
     required this.onDone,
     this.known,
     this.choice,
+    this.album = '',
+    this.onAlbum,
     this.onAnswer,
     this.onSending,
     this.onUsed,
@@ -32,6 +34,10 @@ class ShareScreen extends StatefulWidget {
 
   /// Already chosen, in the share menu itself: starts at once.
   final String? choice;
+
+  /// The album used last time, and the one used now.
+  final String album;
+  final ValueChanged<String>? onAlbum;
 
   final ValueChanged<Map<String, dynamic>>? onAnswer;
   final ValueChanged<bool>? onSending;
@@ -53,7 +59,7 @@ class _ShareScreenState extends State<ShareScreen> {
   late final bool _pictures = widget.files.every((f) => f.isPicture);
 
   Map<String, dynamic>? _targets;
-  String _album = '';
+  late String _album = widget.album;
   final List<int> _jobs = [];
 
   /// What is being sent and where. Null while nothing has been chosen.
@@ -72,6 +78,14 @@ class _ShareScreenState extends State<ShareScreen> {
 
   List<Map<Object?, Object?>> get _ways =>
       (_targets?['choices'] as List? ?? const []).whereType<Map>().toList();
+
+  List<HarrborOption<String>> get _albums => [
+        for (final a in (_targets?['albums'] as List? ?? const []).whereType<Map>())
+          HarrborOption(value: '${a['id']}', label: '${a['name']}'),
+      ];
+
+  /// None once the album is no longer in Immich.
+  String get _albumNow => _albums.any((a) => a.value == _album) ? _album : '';
 
   @override
   void initState() {
@@ -150,7 +164,9 @@ class _ShareScreenState extends State<ShareScreen> {
 
   void _toImmich(Map<Object?, Object?> way) {
     final id = '${way['id']}';
+    final album = _albumNow;
     widget.onUsed?.call(id);
+    widget.onAlbum?.call(_album);
     unawaited(_start(
       '${way['to'] ?? 'Immich'}',
       (f, _) async {
@@ -158,7 +174,7 @@ class _ShareScreenState extends State<ShareScreen> {
           f.file,
           name: f.name,
           choice: id,
-          album: _album,
+          album: album,
         );
         if (job != null) _jobs.add(job);
       },
@@ -241,10 +257,7 @@ class _ShareScreenState extends State<ShareScreen> {
   List<Widget> _choices() {
     final targets = _targets;
     final ready = targets?['ready'] == true;
-    final albums = [
-      for (final a in (targets?['albums'] as List? ?? const []).whereType<Map>())
-        HarrborOption(value: '${a['id']}', label: '${a['name']}'),
-    ];
+    final albums = _albums;
     return [
       if (_pictures)
         SettingsGroup(
@@ -255,7 +268,7 @@ class _ShareScreenState extends State<ShareScreen> {
                 title: 'Album',
                 trailing: HarrborSelect<String>(
                   semanticLabel: 'Album',
-                  value: _album,
+                  value: _albumNow,
                   options: [
                     const HarrborOption(value: '', label: 'None'),
                     ...albums,

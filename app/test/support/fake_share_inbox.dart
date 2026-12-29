@@ -10,11 +10,18 @@ SharedFile sharedFile(String name, {String type = 'image/jpeg'}) => SharedFile(
 
 /// Something another app shared, and what the sheet told Android.
 class FakeShareInbox extends ShareInbox {
-  FakeShareInbox(this.files, {this.chosen, this.answer});
+  FakeShareInbox(this.files, {this.chosen, this.answer, this.lastAlbum = ''});
 
   final List<SharedFile> files;
   final String? chosen;
   Map<String, dynamic>? answer;
+  String lastAlbum;
+
+  @override
+  Future<String> album() async => lastAlbum;
+
+  @override
+  Future<void> keepAlbum(String id) async => lastAlbum = id;
 
   /// Closed, and with what message.
   final List<String?> closed = [];
