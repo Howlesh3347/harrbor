@@ -237,6 +237,9 @@ class UpscaleWorker extends ChangeNotifier {
   static const Duration _rest = Duration(minutes: 5);
   DateTime? _restUntil;
 
+  /// It stopped at a problem with Gigapixel and tries again later.
+  bool get isResting => _restUntil?.isAfter(now()) ?? false;
+
   String get problem => _problem;
   String _problem = '';
 
@@ -306,7 +309,7 @@ class UpscaleWorker extends ChangeNotifier {
         _toldAbout = _waiting;
         return;
       }
-      if (_restUntil?.isAfter(now()) ?? false) return;
+      if (isResting) return;
       // Opening one would change the picture you are looking at.
       while (!_ended && _rendering.length < most && !await gigapixel.inFront()) {
         final next = (await api.upscale('POST', '/next'))['job'];
@@ -465,6 +468,8 @@ class UpscaleWorker extends ChangeNotifier {
     } on Exception {
       await _giveUp(api, id, 'back', true);
       rethrow;
+    } finally {
+      await gigapixel.behind(false);
     }
   }
 
@@ -515,11 +520,7 @@ class UpscaleWorker extends ChangeNotifier {
 
     if (await write()) return factor;
     await gigapixel.behind(true);
-    try {
-      if (await write()) return factor;
-    } finally {
-      await gigapixel.behind(false);
-    }
+    if (await write()) return factor;
     for (final by in const [6, 4, 2]) {
       if (by < factor && await press(by)) return by.toDouble();
     }
@@ -537,9 +538,15 @@ class UpscaleWorker extends ChangeNotifier {
     }
     // It keeps what you chose last, also for new pictures.
     final wanted = model.replaceFirst('Wonder ', 'Wonder v');
-    final right = await _until(const Duration(seconds: 15), (all) {
-      return all.row(name).any((p) => p.name == wanted) ? true : null;
-    });
+    bool? isRight(List<GigapixelPart> all) =>
+        all.row(name).any((p) => p.name == wanted) ? true : null;
+    var right = await _until(const Duration(seconds: 4), isRight);
+    if (right == null) {
+      // Minimised, it does not lay out its first picture: every part of the
+      // line has the wrong place.
+      await gigapixel.behind(true);
+      right = await _until(const Duration(seconds: 15), isRight);
+    }
     if (right == null) {
       throw GigapixelProblem(
         'Choose $model for one picture in Gigapixel. It then uses it for all.',

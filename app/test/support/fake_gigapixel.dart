@@ -87,6 +87,11 @@ class FakeGigapixel extends Gigapixel {
     button(plugIn ? 'Export to Harrbor' : 'Export 1 image', const Rect.fromLTWH(2112, 1456, 448, 72));
     for (final (i, item) in list.indexed) {
       final top = 1398.0 + 64 * i;
+      if (unlaid) {
+        add('text', nameOf(item.file), Rect.fromLTWH(135, top + 18, 745, 22));
+        add('text', model, const Rect.fromLTWH(0, 0, 93, 22));
+        continue;
+      }
       add('other', '', Rect.fromLTWH(12, top, 2098, 60));
       add('text', nameOf(item.file), Rect.fromLTWH(135, top + 18, 745, 22));
       add('text', item.scale.first, Rect.fromLTWH(1111, top + 18, 48, 22));
@@ -114,12 +119,17 @@ class FakeGigapixel extends Gigapixel {
   /// Only takes text after its window was up once.
   bool shy = false;
 
+  /// Minimised, its first picture has no place in the list yet.
+  bool unlaid = false;
+  bool raised = false;
+
   /// Took itself for a plug-in of the program that opened the picture.
   bool plugIn = false;
 
   @override
   Future<bool> behind(bool up) async {
-    if (up) shy = false;
+    if (up) shy = unlaid = false;
+    raised = up;
     return true;
   }
 

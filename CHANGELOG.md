@@ -3,6 +3,14 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.4] - 2026-12-30
+
+### Fixed
+- The first picture in an empty, minimised Gigapixel is recognised. It has no place in the list until the window was on screen, so Harrbor brings it up behind the others for a moment.
+
+### Added
+- When upscaling stopped at a problem, Settings, Apps says which one and has "Try again".
+
 ## [0.21.3] - 2026-12-29
 
 ### Fixed

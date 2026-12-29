@@ -286,12 +286,24 @@ void main() {
     w.dispose();
   });
 
+  test('brings a list that is not laid out up behind the others, and down again', () async {
+    queue.waiting.add(1);
+    gigapixel.unlaid = true;
+    final w = worker();
+    await w.check();
+    expect(w.problem, isEmpty);
+    expect(gigapixel.sent, hasLength(1));
+    expect(gigapixel.raised, isFalse);
+    w.dispose();
+  });
+
   test('says when Gigapixel is a plug-in, and that nothing was sent', () async {
     queue.waiting.addAll([1, 2]);
     gigapixel.plugIn = true;
     final w = worker();
     await w.check();
     expect(w.problem, contains('plug-in'));
+    expect(w.isResting, isTrue);
     expect(queue.waiting.toSet(), {1, 2}, reason: 'none has failed');
     gigapixel.plugIn = false;
     await w.process();
