@@ -3,6 +3,11 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-29
+
+### Fixed
+- Topaz Gigapixel is found while it is closed, also when its installer did not write down the folder: through its shortcut in the Start menu, and from then on by the place it had.
+
 ## [0.21.0] - 2026-12-29
 
 ### Changed

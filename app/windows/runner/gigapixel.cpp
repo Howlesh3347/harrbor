@@ -1,7 +1,9 @@
 #include "gigapixel.h"
 
 #include <flutter/standard_method_codec.h>
+#include <msi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <tlhelp32.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
@@ -126,12 +128,115 @@ std::wstring Installed() {
   return L"";
 }
 
-std::wstring Program() {
-  for (DWORD process : Running()) {
-    const std::wstring path = PathOf(process);
-    if (!path.empty()) return path;
+bool IsProgram(const std::wstring& path) {
+  const size_t cut = path.find_last_of(L'\\');
+  return cut != std::wstring::npos &&
+         _wcsicmp(path.c_str() + cut + 1, kProgram) == 0 && IsFile(path);
+}
+
+// What a shortcut starts. Installers often leave a kind that names their
+// product instead of a file.
+std::wstring TargetOf(const std::wstring& shortcut) {
+  wchar_t product[39], feature[MAX_FEATURE_CHARS + 1], component[39];
+  if (MsiGetShortcutTargetW(shortcut.c_str(), product, feature, component) ==
+      ERROR_SUCCESS) {
+    wchar_t path[MAX_PATH * 4];
+    DWORD size = ARRAYSIZE(path);
+    if (MsiGetComponentPathW(product, component, path, &size) ==
+        INSTALLSTATE_LOCAL) {
+      return path;
+    }
   }
-  return Installed();
+  ComPtr<IShellLinkW> link;
+  ComPtr<IPersistFile> file;
+  wchar_t path[MAX_PATH * 4] = L"";
+  if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&link))) ||
+      FAILED(link.As(&file)) ||
+      FAILED(file->Load(shortcut.c_str(), STGM_READ)) ||
+      FAILED(link->GetPath(path, ARRAYSIZE(path), nullptr, SLGP_RAWPATH))) {
+    return L"";
+  }
+  wchar_t full[MAX_PATH * 4];
+  const DWORD size = ExpandEnvironmentStringsW(path, full, ARRAYSIZE(full));
+  return size > 0 && size <= ARRAYSIZE(full) ? full : path;
+}
+
+// Looks at shortcuts named after it, also in folders of the Start menu.
+std::wstring FromShortcuts(const std::wstring& folder, int deeper) {
+  WIN32_FIND_DATAW entry;
+  HANDLE all = FindFirstFileW((folder + L"\\*").c_str(), &entry);
+  if (all == INVALID_HANDLE_VALUE) return L"";
+  std::wstring found;
+  do {
+    const std::wstring name = entry.cFileName;
+    if (name == L"." || name == L"..") continue;
+    const std::wstring path = folder + L"\\" + name;
+    if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+      if (deeper > 0) found = FromShortcuts(path, deeper - 1);
+    } else if (name.size() > 4 &&
+               _wcsicmp(name.c_str() + name.size() - 4, L".lnk") == 0 &&
+               name.find(L"Gigapixel") != std::wstring::npos) {
+      const std::wstring target = TargetOf(path);
+      if (IsProgram(target)) found = target;
+    }
+  } while (found.empty() && FindNextFileW(all, &entry));
+  FindClose(all);
+  return found;
+}
+
+std::wstring FromStartMenu() {
+  for (const KNOWNFOLDERID& id :
+       {FOLDERID_CommonPrograms, FOLDERID_Programs, FOLDERID_PublicDesktop,
+        FOLDERID_Desktop}) {
+    PWSTR folder = nullptr;
+    std::wstring found;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &folder))) {
+      const bool menu = id == FOLDERID_CommonPrograms || id == FOLDERID_Programs;
+      found = FromShortcuts(folder, menu ? 3 : 0);
+    }
+    CoTaskMemFree(folder);
+    if (!found.empty()) return found;
+  }
+  return L"";
+}
+
+constexpr wchar_t kOurs[] = L"Software\\Harrbor";
+constexpr wchar_t kPlace[] = L"Gigapixel";
+
+// Where it was the last time, whatever the installer wrote down.
+std::wstring Known() {
+  HKEY key;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kOurs, 0, KEY_READ, &key) !=
+      ERROR_SUCCESS) {
+    return L"";
+  }
+  const std::wstring path = TextOf(key, kPlace);
+  RegCloseKey(key);
+  return IsProgram(path) ? path : L"";
+}
+
+std::wstring Program() {
+  std::wstring path;
+  for (DWORD process : Running()) {
+    path = PathOf(process);
+    if (!path.empty()) break;
+  }
+  const std::wstring known = Known();
+  if (path.empty()) path = known;
+  if (path.empty()) {
+    // Not there a moment ago: no need to search again with every question.
+    static ULONGLONG missed = 0;
+    if (missed != 0 && GetTickCount64() - missed < 60000) return L"";
+    path = Installed();
+    if (path.empty()) path = FromStartMenu();
+    missed = path.empty() ? GetTickCount64() : 0;
+  }
+  if (!path.empty() && path != known) {
+    RegSetKeyValueW(HKEY_CURRENT_USER, kOurs, kPlace, REG_SZ, path.c_str(),
+                    static_cast<DWORD>((path.size() + 1) * sizeof(wchar_t)));
+  }
+  return path;
 }
 
 bool InFront() {

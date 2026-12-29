@@ -189,7 +189,11 @@ jobs:
         run: |
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           & $csc /nologo /target:winexe "/out:$env:RUNNER_TEMP\Topaz Gigapixel.exe" tests\fake_gigapixel\Program.cs
-          Start-Process "$env:RUNNER_TEMP\Topaz Gigapixel.exe" -WindowStyle Minimized
+          # Closed, and known only by its shortcut in the Start menu.
+          $menu = New-Item -ItemType Directory -Force "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Topaz Labs"
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$menu\Topaz Gigapixel.lnk")
+          $link.TargetPath = "$env:RUNNER_TEMP\Topaz Gigapixel.exe"
+          $link.Save()
           cd app
           flutter test integration_test/gigapixel_test.dart -d windows
           $code = $LASTEXITCODE

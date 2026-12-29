@@ -288,7 +288,10 @@ void main() {
     final w = worker();
     await w.check();
     await w.check();
-    expect(queue.said, [' {problem: Topaz Gigapixel is not on this PC.}'], reason: 'said once');
+    expect(queue.said, [contains('cannot find Topaz Gigapixel')], reason: 'said once');
+    gigapixel.installed = true;
+    await w.check();
+    expect(queue.said[1], ' {problem: }', reason: 'found, so the message goes');
     w.dispose();
   });
 }

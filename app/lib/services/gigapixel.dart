@@ -265,7 +265,11 @@ class UpscaleWorker extends ChangeNotifier {
         return await _tidyList();
       }
       if (!await gigapixel.isInstalled()) {
-        return await _say(api, 'Topaz Gigapixel is not on this PC.');
+        return await _say(api, _missing);
+      }
+      if (_problem == _missing || state['problem'] == _missing) {
+        _problem = _missing;
+        await _say(api, '');
       }
       for (final job in taken) {
         await _follow(api, job);
@@ -291,6 +295,9 @@ class UpscaleWorker extends ChangeNotifier {
       if (!_ended) notifyListeners();
     }
   }
+
+  static const _missing =
+      'Harrbor cannot find Topaz Gigapixel on this PC. Open Gigapixel once, then it knows the place.';
 
   Future<void> _say(HarrborApiClient api, String problem) async {
     if (problem == _problem) return;
