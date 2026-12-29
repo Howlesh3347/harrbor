@@ -105,6 +105,19 @@ extension GigapixelLook on List<GigapixelPart> {
     ).firstOrNull;
   }
 
+  /// How many pictures are on their way through the cloud: the number beside
+  /// "Cloud queue", which is only there when there are any.
+  int get inCloud {
+    final queue = text('Cloud queue')?.place;
+    if (queue == null || queue.isEmpty) return 0;
+    for (final p in this) {
+      if (p.kind != 'text' || (p.place.center.dy - queue.center.dy).abs() > queue.height) continue;
+      if (p.place.left > queue.right + 100 || p.place.right < queue.left - 100) continue;
+      if (int.tryParse(p.name) case final count?) return count;
+    }
+    return 0;
+  }
+
   /// The field in the same line as this text, right of it.
   GigapixelPart? field(String name) {
     final label = text(name)?.place;
@@ -276,6 +289,10 @@ class UpscaleWorker extends ChangeNotifier {
           Map<String, dynamic>.from(j),
       ];
       _waiting = (state['waiting'] as num? ?? 0).toInt();
+      // From before Harrbor was started again.
+      if (_problem.isEmpty && '${state['problem'] ?? ''}'.isNotEmpty) {
+        await api.upscale('POST', '', body: {'problem': ''});
+      }
       await _clear(api, {for (final j in taken) (j['id'] as num).toInt()});
       if (_waiting == 0 && taken.isEmpty) {
         _rendering.clear();
@@ -291,10 +308,7 @@ class UpscaleWorker extends ChangeNotifier {
       if (!await gigapixel.isInstalled()) {
         return await _say(api, _missing);
       }
-      if (_problem == _missing || state['problem'] == _missing) {
-        _problem = _missing;
-        await _say(api, '');
-      }
+      if (_problem == _missing) await _say(api, '');
       for (final job in taken) {
         await _follow(api, job);
       }
@@ -337,9 +351,11 @@ class UpscaleWorker extends ChangeNotifier {
     final result = await _result(place);
     if (result == null) {
       // Harrbor was closed before it was sent, or it never came.
-      // Gigapixel writes the empty file at once, so without it there is nothing
-      // to wait for.
-      final since = _rendering[id];
+      // Harrbor may have been started again since. Without the note it was never
+      // sent, with it it must not be sent, and paid, again.
+      final note = _note(place);
+      final since = _rendering[id] ?? (await note.exists() ? await note.lastModified() : null);
+      if (since != null) _rendering[id] = since;
       if (since == null || now().difference(since) > _patience) {
         await _giveUp(api, id, 'back', true);
       }
@@ -353,9 +369,9 @@ class UpscaleWorker extends ChangeNotifier {
       }
       return;
     }
-    // Still being written?
+    // Still being written? A large one comes slowly, with breaks.
     await Future<void>.delayed(pause);
-    if (await result.length() != size) return;
+    if (await result.length() != size || !await _isWhole(result, size)) return;
     try {
       await api.upscaleResult(id, result);
     } on HttpException catch (err) {
@@ -366,6 +382,20 @@ class UpscaleWorker extends ChangeNotifier {
     _rendering.remove(id);
     _handing = true;
     _toRemove.addAll(await _originals(_place(id)));
+  }
+
+  /// Written once Gigapixel has taken the picture.
+  File _note(Directory place) => File('${place.path}${_slash}sent');
+
+  /// Whether a PNG or JPEG has its end.
+  static Future<bool> _isWhole(File file, int size) async {
+    final end = await file.openRead(size > 16 ? size - 16 : 0).fold<List<int>>([], (all, b) => all..addAll(b));
+    final name = file.path.toLowerCase();
+    if (name.endsWith('.png')) return String.fromCharCodes(end).contains('IEND');
+    if (name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+      return end.length > 1 && end[end.length - 2] == 0xFF && end.last == 0xD9;
+    }
+    return true;
   }
 
   /// Results that Foto Scale has but Immich does not have yet.
@@ -401,7 +431,8 @@ class UpscaleWorker extends ChangeNotifier {
   Future<List<String>> _originals(Directory place) async => [
         if (await place.exists())
           await for (final f in place.list())
-            if (f.path.split(_slash).last case final name when !name.contains('-cloud-'))
+            if (f.path.split(_slash).last case final name
+                when name.startsWith('harrbor-') && !name.contains('-cloud-'))
               name,
       ];
 
@@ -450,6 +481,7 @@ class UpscaleWorker extends ChangeNotifier {
         model: '${job['model']}',
       );
       _rendering[id] = now();
+      await _note(place).writeAsString(scale.toStringAsFixed(2));
       await _say(api, '');
       await api.upscale('POST', '/$id', body: {'note': 'Cloud render, ${scale.toStringAsFixed(2)}x'});
     } on GigapixelProblem catch (err) {
@@ -572,15 +604,19 @@ class UpscaleWorker extends ChangeNotifier {
         if (p.kind == 'button') p.name,
     };
     // Looked again, so the button is pressed as it is now.
-    final button = (await gigapixel.look()).button(_cloud);
+    final last = await gigapixel.look();
+    var inCloud = last.inCloud;
+    final button = last.button(_cloud);
     if (button == null || !await gigapixel.press(button)) {
       throw const GigapixelProblem('Cloud render could not be pressed.', forAll: true);
     }
-    // The empty result file means that it was taken.
+    // Gigapixel counts what it has taken. The file comes minutes later.
     for (var left = const Duration(seconds: 60); left > Duration.zero; left -= _look) {
       await Future<void>.delayed(pause);
       if (await _result(file.parent) != null) return scale;
       final all = await gigapixel.look();
+      if (all.inCloud > inCloud) return scale;
+      inCloud = all.inCloud;
       // Gigapixel can ask first. Only what was not there before is an answer.
       for (final yes in const ['Continue', 'Confirm', 'Render', 'Start', 'Yes', 'OK']) {
         final answer = before.contains(yes) ? null : all.button(yes);

@@ -9,6 +9,7 @@ ApplicationWindow {
     property int current: -1
     // While it works out the time a render takes, there is nothing to press.
     property bool calculating: false
+    property int inCloud: 0
     function rescale(by) {
         if (current < 0 || !(by >= 1 && by <= 6)) return
         list.setProperty(current, "scale", by)
@@ -18,8 +19,12 @@ ApplicationWindow {
     Timer { id: settle; interval: 700; onTriggered: window.calculating = false }
     ListModel { id: list }
 
+    Label { x: 40; y: 370; text: "Cloud queue" }
+    Label { x: 140; y: 370; visible: window.inCloud > 0; text: window.inCloud }
+
     Connections {
         target: backend
+        function onCloud(more) { window.inCloud += more }
         function onOpened(path, name) {
             list.append({ path: path, name: name, scale: 4 })
             window.current = list.count - 1

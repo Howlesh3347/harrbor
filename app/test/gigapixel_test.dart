@@ -113,10 +113,13 @@ void main() {
     expect(w.rendering, 3);
 
     await w.check();
-    expect(queue.results, isEmpty, reason: 'an empty file is not a result');
+    expect(queue.results, isEmpty, reason: 'nothing there yet');
+    await gigapixel.sent['harrbor-2.jpg']!.writeAsString('half');
+    await w.check();
+    expect(queue.results, isEmpty, reason: 'half a file is not a result');
     await gigapixel.finish('harrbor-2.jpg');
     await w.check();
-    expect(queue.results, {2: 'large'});
+    expect(queue.results, {2: 'largeIEND'});
     expect(gigapixel.list.map((i) => gigapixel.nameOf(i.file)), ['harrbor-1.jpg', 'harrbor-3.jpg']);
     await gigapixel.finish('harrbor-1.jpg');
     await gigapixel.finish('harrbor-3.jpg');
@@ -308,6 +311,33 @@ void main() {
     final w = worker();
     await w.check();
     expect(gigapixel.sent, hasLength(1));
+    w.dispose();
+  });
+
+  test('one that was sent is not sent again, also after a restart', () async {
+    queue.waiting.add(1);
+    final w = worker();
+    await w.check();
+    expect(gigapixel.sent, hasLength(1));
+    expect(queue.said.last, contains('Cloud render'), reason: 'taken before there is a file');
+    w.dispose();
+    final again = worker();
+    await again.check();
+    await again.check();
+    expect(gigapixel.cloud, 1);
+    expect(queue.taken, [1]);
+    await gigapixel.finish('harrbor-1.jpg');
+    await again.check();
+    expect(queue.results.keys, [1]);
+    again.dispose();
+  });
+
+  test('says when Gigapixel did not take one', () async {
+    queue.waiting.add(1);
+    gigapixel.broke = true;
+    final w = worker();
+    await w.check();
+    expect(queue.said.single, contains('did not send'));
     w.dispose();
   });
 

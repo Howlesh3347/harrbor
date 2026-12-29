@@ -43,6 +43,7 @@ def starter():
 
 class Backend(QObject):
     opened = Signal(str, str)
+    cloud = Signal(int)
 
     def __init__(self):
         super().__init__()
@@ -64,9 +65,10 @@ class Backend(QObject):
     @Slot(str, float)
     def render(self, path, by):
         to = os.path.splitext(path)[0] + "-cloud-wonder 4-%gx.png" % by
-        open(to, "wb").close()
+        self.cloud.emit(1)
 
         def done():
+            self.cloud.emit(-1)
             im = QImage(path)
             im.scaled(round(im.width() * by), round(im.height() * by)).save(to, "PNG")
         QTimer.singleShot(2500, done)

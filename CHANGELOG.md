@@ -3,6 +3,13 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.5] - 2026-12-30
+
+### Fixed
+- A large picture is sent to Cloud render once. Harrbor went by the result file, which Gigapixel only writes minutes later, and sent the picture again. It now goes by the number beside Cloud queue, and remembers what was sent, also after a restart.
+- A result that is still being downloaded is not taken for the finished one.
+- A problem from before Harrbor was started again no longer stays on Foto Scale's page.
+
 ## [0.21.4] - 2026-12-30
 
 ### Fixed

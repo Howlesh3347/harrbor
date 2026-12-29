@@ -28,10 +28,17 @@ class FakeGigapixel extends Gigapixel {
   /// What Topaz's computers do in the end.
   Future<void> finish(String name, [String content = 'large']) async {
     final f = sent[name]!;
-    await f.writeAsString(content);
+    await f.writeAsString('${content}IEND');
+    cloud--;
   }
 
   final Map<String, File> sent = {};
+
+  /// How many are in the cloud, as it says beside "Cloud queue".
+  int cloud = 0;
+
+  /// It does not take what is sent.
+  bool broke = false;
 
   @override
   Future<bool> isInstalled() async => installed;
@@ -77,6 +84,8 @@ class FakeGigapixel extends Gigapixel {
         _calculating = 2;
       });
     }
+    add('text', 'Cloud queue', const Rect.fromLTWH(133, 1288, 109, 22));
+    if (cloud > 0) add('text', '$cloud', const Rect.fromLTWH(262, 1288, 9, 22));
     add('text', 'Scale factor', const Rect.fromLTWH(2148, 487, 90, 19));
     add('field', '', const Rect.fromLTWH(2244, 472, 268, 48));
     add('field', '', const Rect.fromLTWH(2169, 573, 108, 48));
@@ -105,10 +114,11 @@ class FakeGigapixel extends Gigapixel {
   }
 
   void _send() {
+    if (broke) return;
+    cloud++;
     final f = list.last.file;
     final name = nameOf(f);
-    final result = File('${f.path.substring(0, f.path.lastIndexOf('.'))}-cloud-wonder 4-6x.png')
-      ..createSync();
+    final result = File('${f.path.substring(0, f.path.lastIndexOf('.'))}-cloud-wonder 4-6x.png');
     sent[name] = result;
   }
 
