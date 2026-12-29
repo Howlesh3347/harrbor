@@ -13,6 +13,7 @@ import share
 class ShareTests(unittest.TestCase):
     def setUp(self):
         self.ready, self.down, self.got, self.log = True, False, [], []
+        self.direct = {"choice": "save", "album": "last"}
         self.choices = [{"id": "save", "title": "Save", "about": ""}]
 
         def foto_scale(request):
@@ -24,7 +25,7 @@ class ShareTests(unittest.TestCase):
             if path == "/api/albums":
                 return httpx.Response(200, json={"albums": [{"id": "a1", "name": "Trips", "count": 2}], "error": None})
             if path == "/api/choices":
-                return httpx.Response(200, json={"share": self.choices}) if self.choices else httpx.Response(404)
+                return httpx.Response(200, json={"share": self.choices, "direct": self.direct}) if self.choices else httpx.Response(404)
             self.got.append(request.read())
             if b"delete" in self.got[-1]:
                 return httpx.Response(400, json={"error": "no"})
@@ -37,7 +38,7 @@ class ShareTests(unittest.TestCase):
 
     def test_says_what_can_be_chosen(self):
         self.assertEqual(self.api.get("/api/v1/share").json(), {
-            "ready": True, "problem": "", "choices": self.choices, "albums": [{"id": "a1", "name": "Trips"}]})
+            "ready": True, "problem": "", "choices": self.choices, "direct": self.direct, "albums": [{"id": "a1", "name": "Trips"}]})
         self.choices = None
         self.assertEqual([c["id"] for c in self.api.get("/api/v1/share").json()["choices"]], ["send", "process"])
         self.ready = False

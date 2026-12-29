@@ -11,7 +11,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APK = b"not really an app" * 5000
-ASKED, GOT = "/tmp/share_asked", "/tmp/share_got.png"
+ASKED, GOT, DIRECT = "/tmp/share_asked", "/tmp/share_got.png", "/tmp/share_direct"
 
 
 class Server(BaseHTTPRequestHandler):
@@ -65,6 +65,7 @@ class Server(BaseHTTPRequestHandler):
             "ready": True,
             "problem": "",
             "choices": [{"id": "save", "title": "Save", "about": ""}, {"id": "upscale", "title": "Upscale", "about": ""}],
+            "direct": {"choice": "save", "album": "last"} if os.path.exists(DIRECT) else None,
             "albums": [{"id": "a1", "name": "Trips"}],
         })
         open(ASKED, "w").close()

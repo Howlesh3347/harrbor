@@ -37,6 +37,7 @@ echo "Android draws the page in both windows."
 # Another app shares a picture with Harrbor, through Android itself: a sheet
 # comes over that app, and the picture reaches the server.
 app=com.harrbor.harrbor_app
+rm -f /tmp/share_direct
 python3 ../tests/share_server.py &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
@@ -88,7 +89,7 @@ print(f'sheet: above unchanged {above:.2f}, below unchanged {below:.2f}')
 raise SystemExit(not (above > .9 and below < .4))
 P
 adb shell input keyevent BACK; sleep 3
-[[ "$(focus)" != *ShareActivity* ]] || trouble "Back does not close the sheet"
+[[ "$(focus)" != *Share*Activity* ]] || trouble "Back does not close the sheet"
 # Chosen in the top row of the share menu: sent without another question, into
 # the album used last time (the server only takes it with that album).
 adb shell "run-as $app sh -c 'printf a1 > files/share_album'"
@@ -124,6 +125,33 @@ for _ in $(seq 60); do adb shell dumpsys jobscheduler $app 2>/dev/null | grep -q
 adb shell am start -n $app/.ShareActivity -a $app.PICK --es android.intent.extra.shortcut.ID save >/dev/null; sleep 6
 [[ "$(focus)" == *hoto*icker* ]] || trouble "The gallery did not open"
 echo "A picture is shared from another app without leaving it."
+
+# Foto Scale says to send at once: pressing Harrbor opens nothing.
+touch /tmp/share_direct
+adb shell input keyevent HOME; sleep 2
+adb shell cmd jobscheduler run -f $app 4801
+for _ in $(seq 20); do adb shell run-as $app cat files/share.json 2>/dev/null | grep -q '"last"' && break; sleep 1; done
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
+arrives() {
+  for _ in $(seq 30); do [ -f /tmp/share_got.png ] && break; sleep 2; done
+  cmp /tmp/harrbor_share.png /tmp/share_got.png || trouble "$1"
+}
+rm -f /tmp/share_got.png; adb logcat -c
+share
+arrives "The picture was not sent at once"
+adb logcat -d | grep -q 'ShareSheetActivity' && trouble "The sheet opened"
+[[ "$(focus)" == *ettings* ]] || trouble "The other app is not in front"
+# Without a connection it waits, and goes along later.
+rm -f /tmp/share_got.png; kill $server; sleep 1
+share
+told "1 picture waits"
+python3 ../tests/share_server.py &
+server=$!
+sleep 2
+adb shell cmd jobscheduler run -f $app 4803 || true
+arrives "What waited was not sent"
+[ -z "$(adb shell run-as $app ls files/outbox)" ] || trouble "A copy stayed on the phone"
+echo "Pressing Harrbor sends at once, later when there is no connection."
 
 # Updates come as notifications, and their buttons do them.
 adb shell input keyevent HOME; sleep 2

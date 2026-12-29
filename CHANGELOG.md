@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-29
+
+### Changed
+- **Pressing Harrbor in the phone's share menu sends pictures at once**, without a sheet, into the album chosen in Foto Scale (Settings > Sharing from the phone). "Choose where" in the top row still opens the sheet, and so do other files.
+- Pictures shared without a connection wait on the phone and are sent later.
+
 ## [0.20.1] - 2026-12-29
 
 ### Fixed

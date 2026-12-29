@@ -48,6 +48,8 @@ class NoticeJob : JobService() {
         // One that fails does not keep the others from being shown.
         for (look in listOf<() -> Unit>(
             { messages(this, server) },
+            { Outbox.refresh(this, server) },
+            { sendWhatWaits() },
             { PictureNews.check(this, server) },
             { UpdateNews.checkApps(this, server) },
             { UpdateNews.check(this, server) },
@@ -58,6 +60,11 @@ class NoticeJob : JobService() {
                 Log.i("HarrborNews", "Not now: ${e.message}")
             }
         }
+    }
+
+    private fun sendWhatWaits() {
+        Outbox.tidy(this)
+        if (Outbox.waiting(this).isNotEmpty()) SendJob.start(this)
     }
 
     private fun keepLooking(server: HarrborServer) {

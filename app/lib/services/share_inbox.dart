@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 
 /// A picture or file another app on the phone shared with Harrbor. A copy of
-/// it waits in Harrbor's own temporary folder, see `ShareActivity.kt`.
+/// it waits in Harrbor's own temporary folder, see `ShareSheetActivity.kt`.
 class SharedFile {
   const SharedFile({required this.file, required this.name, this.type = ''});
 

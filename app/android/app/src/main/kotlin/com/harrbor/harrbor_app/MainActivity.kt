@@ -77,6 +77,15 @@ class MainActivity : FlutterActivity() {
 
     private fun watchNotices() {
         NoticeJob.schedule(applicationContext)
+        thread {
+            // How to share, for the next time you press Harrbor in the share menu.
+            try {
+                HarrborServer.of(applicationContext)?.let { Outbox.refresh(applicationContext, it) }
+            } catch (_: Exception) {
+                // NoticeJob asks again.
+            }
+            if (Outbox.waiting(applicationContext).isNotEmpty()) SendJob.start(applicationContext)
+        }
         val permission = "android.permission.POST_NOTIFICATIONS"
         val asked = getSharedPreferences("notices", MODE_PRIVATE)
         if (

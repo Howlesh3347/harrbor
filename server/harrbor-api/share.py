@@ -55,14 +55,18 @@ def create_share_router(config: ShareConfig) -> APIRouter:
             albums = ask("/api/albums")
         except HTTPException as error:
             return {"ready": False, "problem": error.detail, "albums": []}
+        direct = None
         try:
-            choices = ask("/api/choices")["share"]
+            offered = ask("/api/choices")
+            choices, direct = offered["share"], offered.get("direct")
         except (HTTPException, KeyError):
             choices = BEFORE
         return {
             "ready": True,
             "problem": "",
             "choices": choices,
+            # What the phone does without asking, set in Foto Scale. None: it asks.
+            "direct": direct,
             "albums": [{"id": str(a["id"]), "name": str(a["name"])} for a in albums.get("albums") or []],
         }
 

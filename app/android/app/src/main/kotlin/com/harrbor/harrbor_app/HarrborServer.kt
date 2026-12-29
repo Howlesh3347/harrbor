@@ -32,6 +32,29 @@ class HarrborServer private constructor(private val base: String, private val to
         }
     }
 
+    /** The server answered, but not with yes. */
+    class Refused(val status: Int) : IOException("HTTP $status")
+
+    /** Sends a file of any size without holding it in memory. */
+    fun send(path: String, file: File): JSONObject {
+        val connection = URL("$base$path").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 120_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Content-Type", "application/octet-stream")
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(file.length())
+            connection.outputStream.use { to -> file.inputStream().use { it.copyTo(to, 256 * 1024) } }
+            if (connection.responseCode != 201) throw Refused(connection.responseCode)
+            return JSONObject(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     companion object {
         fun of(context: Context): HarrborServer? {
             val file = File(context.filesDir, "session.json")

@@ -14,7 +14,10 @@ import android.util.Log
  */
 object ShareShortcuts {
     private const val PICTURE = "com.harrbor.harrbor_app.PICTURE"
-    private val CHOICES = listOf("save" to "Save to Immich", "upscale_reduce" to "Upscale")
+
+    /** Opens the sheet, also when Foto Scale says to send at once. */
+    private const val ASK = "ask"
+    private val CHOICES = listOf("save" to "Save to Immich", "upscale_reduce" to "Upscale", ASK to "Choose where")
 
     fun offer(context: Context) {
         // Older phones have no such row.
