@@ -128,6 +128,8 @@ echo "A picture is shared from another app without leaving it."
 
 # Foto Scale says to send at once: pressing Harrbor opens nothing.
 touch /tmp/share_direct
+# The gallery from before is closed first; it would come back with Harrbor.
+for _ in 1 2 3; do [[ "$(focus)" == *hoto*icker* || "$(focus)" == *Share*Activity* ]] || break; adb shell input keyevent BACK; sleep 3; done
 adb shell input keyevent HOME; sleep 2
 adb shell cmd jobscheduler run -f $app 4801
 for _ in $(seq 20); do adb shell run-as $app cat files/share.json 2>/dev/null | grep -q '"last"' && break; sleep 1; done
