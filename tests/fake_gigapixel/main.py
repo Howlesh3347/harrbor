@@ -11,7 +11,8 @@ from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 
-TEMP = tempfile.gettempdir()
+# The same for everyone: the desktop can have another temporary folder than the test.
+TEMP = os.environ.get("PUBLIC") or tempfile.gettempdir()
 INBOX = os.path.join(TEMP, "fake-gigapixel-inbox")
 
 

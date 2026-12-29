@@ -70,7 +70,7 @@ void main() {
       await worker.check();
       await Future<void>.delayed(const Duration(seconds: 1));
     }
-    final log = File('${Directory.systemTemp.path}\\fake-gigapixel-log');
+    final log = File('${Platform.environment['PUBLIC']}\\fake-gigapixel-log');
     expect(
       queue.results,
       {5: (width: 240, height: 180), 6: (width: 105, height: 79)},
@@ -79,7 +79,7 @@ void main() {
     expect(queue.said, ['/5 {note: Cloud render, 6.00x}', '/6 {note: Cloud render, 2.62x}']);
     // Out of its list, and only that was pressed.
     await worker.check();
-    final temp = Directory.systemTemp.path;
+    final temp = Platform.environment['PUBLIC']!;
     for (var i = 0; i < 20 && !File('$temp\\fake-gigapixel-removed').existsSync(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       await worker.check();
