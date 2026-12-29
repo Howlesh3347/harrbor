@@ -207,9 +207,10 @@ class UpscaleWorker extends ChangeNotifier {
   final Duration pause;
   final DateTime Function() now;
 
-  /// More wait in Foto Scale, so a break in the middle loses little.
-  static const int most = 10;
-  static const Duration _patience = Duration(minutes: 45);
+  /// More wait in Foto Scale, so a break in the middle loses little, and the
+  /// connection stays usable: each is some 50 MB up and 100 MB down.
+  static const int most = 4;
+  static const Duration _patience = Duration(hours: 3);
 
   /// What one look counts for. The same as [pause], except in tests.
   static const Duration _look = Duration(milliseconds: 500);
@@ -356,8 +357,10 @@ class UpscaleWorker extends ChangeNotifier {
       final note = _note(place);
       final since = _rendering[id] ?? (await note.exists() ? await note.lastModified() : null);
       if (since != null) _rendering[id] = since;
-      if (since == null || now().difference(since) > _patience) {
+      if (since == null) {
         await _giveUp(api, id, 'back', true);
+      } else if (now().difference(since) > _patience) {
+        await _giveUp(api, id, 'failed', 'Cloud render did not finish.');
       }
       return;
     }

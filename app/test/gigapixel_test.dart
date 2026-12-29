@@ -175,7 +175,7 @@ void main() {
     await gigapixel.finish('harrbor-1.jpg');
     await w.check();
     await w.check();
-    expect(queue.results, {1: 'large'});
+    expect(queue.results, {1: 'largeIEND'});
     expect(folder.listSync(), hasLength(1));
     expect(told, isEmpty);
     queue.onTheirWay.clear();
@@ -195,7 +195,7 @@ void main() {
     await gigapixel.finish('harrbor-1.jpg');
     final after = worker();
     await after.check();
-    expect(queue.results, {1: 'large'});
+    expect(queue.results, {1: 'largeIEND'});
     // One that was taken but never got here goes back.
     queue.taken.add(9);
     await after.check();
@@ -227,7 +227,7 @@ void main() {
     await gigapixel.finish('harrbor-1.jpg');
     gigapixel.front = true;
     await w.check();
-    expect(queue.results, {1: 'large'}, reason: 'the result does not wait');
+    expect(queue.results, {1: 'largeIEND'}, reason: 'the result does not wait');
     expect(gigapixel.list, hasLength(1));
     gigapixel.front = false;
     await w.check();
@@ -379,7 +379,7 @@ void main() {
     // One that never finishes is told after a while.
     queue.waiting.add(3);
     await w.check();
-    time = time.add(const Duration(hours: 1));
+    time = time.add(const Duration(hours: 4));
     await w.check();
     expect(queue.said.last, contains('did not finish'));
     expect(folder.listSync(), isEmpty);
