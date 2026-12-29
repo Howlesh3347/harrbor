@@ -1,8 +1,10 @@
 #include "gigapixel.h"
 
+#include <exdisp.h>
 #include <flutter/standard_method_codec.h>
 #include <msi.h>
 #include <shellapi.h>
+#include <shldisp.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <uiautomation.h>
@@ -467,18 +469,94 @@ EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
   return EncodableValue(ok);
 }
 
+// Lets the desktop start it, as when you open a picture with it yourself.
+// Started by a program it does not know, Gigapixel takes itself for a plug-in of
+// that program: a window of its own for every picture, with "Export to ..." and
+// without Cloud render.
+bool StartFromDesktop(const std::wstring& program, const std::wstring& with) {
+  ComPtr<IShellWindows> windows;
+  if (FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER,
+                              IID_PPV_ARGS(&windows)))) {
+    return false;
+  }
+  VARIANT desktop{}, none{};
+  desktop.vt = VT_I4;
+  desktop.lVal = CSIDL_DESKTOP;
+  long window = 0;
+  ComPtr<IDispatch> found;
+  ComPtr<IServiceProvider> services;
+  ComPtr<IShellBrowser> browser;
+  ComPtr<IShellView> view;
+  ComPtr<IDispatch> background;
+  ComPtr<IShellFolderViewDual> folder;
+  ComPtr<IDispatch> application;
+  ComPtr<IShellDispatch2> shell;
+  if (windows->FindWindowSW(&desktop, &none, SWC_DESKTOP, &window,
+                            SWFO_NEEDDISPATCH, &found) != S_OK ||
+      FAILED(found.As(&services)) ||
+      FAILED(services->QueryService(SID_STopLevelBrowser,
+                                    IID_PPV_ARGS(&browser))) ||
+      FAILED(browser->QueryActiveShellView(&view)) ||
+      FAILED(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background))) ||
+      FAILED(background.As(&folder)) ||
+      FAILED(folder->get_Application(&application)) ||
+      FAILED(application.As(&shell))) {
+    return false;
+  }
+  const BSTR file = SysAllocString(program.c_str());
+  VARIANT arguments{}, show{};
+  arguments.vt = VT_BSTR;
+  arguments.bstrVal = SysAllocString(with.c_str());
+  show.vt = VT_I4;
+  show.lVal = SW_SHOWMINNOACTIVE;
+  const HRESULT done = shell->ShellExecute(file, arguments, none, none, show);
+  SysFreeString(file);
+  VariantClear(&arguments);
+  return SUCCEEDED(done);
+}
+
+// Brings its minimised window up behind all others, or down again. Some of it
+// is only laid out once it was on screen.
+EncodableValue Behind(bool up) {
+  static std::set<HWND> raised;
+  StayHere here;
+  if (!up) {
+    for (const HWND window : raised) {
+      if (IsWindow(window) && GetForegroundWindow() != window) {
+        ShowWindowAsync(window, SW_SHOWMINNOACTIVE);
+      }
+    }
+    raised.clear();
+    return EncodableValue(true);
+  }
+  std::set<HWND> down;
+  EnumWindows(
+      [](HWND window, LPARAM into) -> BOOL {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (IsWindowVisible(window) && IsIconic(window) &&
+            Running().count(process)) {
+          reinterpret_cast<std::set<HWND>*>(into)->insert(window);
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&down));
+  for (const HWND window : down) {
+    ShowWindowAsync(window, SW_SHOWNOACTIVATE);
+    SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    raised.insert(window);
+  }
+  here.Keep(1000);
+  return EncodableValue(!down.empty());
+}
+
 EncodableValue Open(const std::wstring& file) {
   const std::wstring program = Program();
   if (program.empty() || !IsFile(file)) return EncodableValue(false);
   const std::wstring quoted = L"\"" + file + L"\"";
   StayHere here;
-  SHELLEXECUTEINFOW run{};
-  run.cbSize = sizeof(run);
-  run.fMask = SEE_MASK_FLAG_NO_UI;
-  run.lpFile = program.c_str();
-  run.lpParameters = quoted.c_str();
-  run.nShow = SW_SHOWMINNOACTIVE;
-  const bool ok = ShellExecuteExW(&run) != FALSE;
+  const bool ok = StartFromDesktop(program, quoted);
   here.Keep(2500);
   return EncodableValue(ok);
 }
@@ -517,6 +595,10 @@ Gigapixel::Gigapixel(HWND window, flutter::BinaryMessenger* messenger)
       }
       Later([eyes, at, text] { return Write(*eyes, at, text); },
             std::move(result));
+    } else if (name == "behind") {
+      const auto* up = std::get_if<bool>(call.arguments());
+      const bool raise = up && *up;
+      Later([raise] { return Behind(raise); }, std::move(result));
     } else if (name == "open") {
       const auto* path = std::get_if<std::string>(call.arguments());
       const std::wstring file = path ? Widen(*path) : L"";

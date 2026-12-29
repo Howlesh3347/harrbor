@@ -3,6 +3,16 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.3] - 2026-12-29
+
+### Fixed
+- Pictures that Harrbor opens in Gigapixel get Cloud render. Gigapixel took itself for a plug-in of Harrbor, with "Export to Harrbor" and no Cloud render, whatever the size of the picture. Windows now opens them, as when you do it yourself.
+- A picture that was taken but never sent goes back to the queue at once, not after 45 minutes.
+- If the Scale factor is not taken while Gigapixel is minimised, its window comes up behind the others for a moment.
+
+### Added
+- Foto Scale shows the scale each picture was sent with.
+
 ## [0.21.2] - 2026-12-29
 
 ### Fixed

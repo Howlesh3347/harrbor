@@ -268,13 +268,44 @@ void main() {
     await w.check();
     expect(gigapixel.list.single.scale.single, '4.94x');
     expect(gigapixel.sent, hasLength(1));
+    expect(queue.said.last, contains('4.94x'), reason: 'the scale is said in Foto Scale');
+    gigapixel.shy = true;
+    queue
+      ..waiting.add(3)
+      ..factor = 3.62;
+    await w.check();
+    expect(gigapixel.list.last.scale.single, '3.62x');
     gigapixel.writable = false;
     queue
       ..waiting.add(2)
       ..factor = 2.62;
     await w.check();
     expect(gigapixel.list.last.scale.single, '2.00x');
+    expect(gigapixel.sent, hasLength(3));
+    expect(queue.said.last, contains('2.00x'));
+    w.dispose();
+  });
+
+  test('says when Gigapixel is a plug-in, and that nothing was sent', () async {
+    queue.waiting.addAll([1, 2]);
+    gigapixel.plugIn = true;
+    final w = worker();
+    await w.check();
+    expect(w.problem, contains('plug-in'));
+    expect(queue.waiting.toSet(), {1, 2}, reason: 'none has failed');
+    gigapixel.plugIn = false;
+    await w.process();
+    await w.check();
     expect(gigapixel.sent, hasLength(2));
+    w.dispose();
+  });
+
+  test('one that was never sent goes back at once', () async {
+    queue.taken.add(1);
+    Directory('${folder.path}${Platform.pathSeparator}1').createSync(recursive: true);
+    final w = worker();
+    await w.check();
+    expect(gigapixel.sent, hasLength(1));
     w.dispose();
   });
 

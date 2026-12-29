@@ -56,11 +56,12 @@ ApplicationWindow {
 
     Button {
         x: 800; y: 520; width: 270; height: 40
+        visible: plugIn === ""
         enabled: window.current >= 0 && !window.calculating
         contentItem: Label { text: window.calculating ? "Calculating..." : "Cloud render" }
         onClicked: { window.requestActivate(); backend.render(list.get(window.current).path, list.get(window.current).scale) }
     }
-    Button { x: 800; y: 565; width: 270; height: 40; text: "Export 1 image"; onClicked: backend.note("fake-gigapixel-wrong", "export") }
+    Button { x: 800; y: 565; width: 270; height: 40; text: plugIn === "" ? "Export 1 image" : "Export to " + plugIn; onClicked: backend.note("fake-gigapixel-wrong", "export") }
 
     Column {
         x: 5; y: 400

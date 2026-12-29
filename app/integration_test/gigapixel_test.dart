@@ -76,7 +76,7 @@ void main() {
       {5: (width: 240, height: 180), 6: (width: 105, height: 79)},
       reason: '${queue.said} ${log.existsSync() ? log.readAsLinesSync() : 'nothing written'} ${await there()}',
     );
-    expect(queue.said, ['/5 {note: Cloud render}', '/6 {note: Cloud render}']);
+    expect(queue.said, ['/5 {note: Cloud render, 6.00x}', '/6 {note: Cloud render, 2.62x}']);
     // Out of its list, and only that was pressed.
     await worker.check();
     final temp = Directory.systemTemp.path;

@@ -83,8 +83,8 @@ class FakeGigapixel extends Gigapixel {
     final busy = _calculating-- > 0;
     // Beside the list and as high as its first line: never to be mistaken.
     button(busy ? 'Calculating...' : 'Cloud render', const Rect.fromLTWH(2112, 1384, 448, 72),
-        named: false, on: !busy && signedIn, does: asks ? () => _asking = true : _send);
-    button('Export 1 image', const Rect.fromLTWH(2112, 1456, 448, 72));
+        named: false, on: !busy && signedIn && !plugIn, does: asks ? () => _asking = true : _send);
+    button(plugIn ? 'Export to Harrbor' : 'Export 1 image', const Rect.fromLTWH(2112, 1456, 448, 72));
     for (final (i, item) in list.indexed) {
       final top = 1398.0 + 64 * i;
       add('other', '', Rect.fromLTWH(12, top, 2098, 60));
@@ -111,9 +111,21 @@ class FakeGigapixel extends Gigapixel {
     sent[name] = result;
   }
 
+  /// Only takes text after its window was up once.
+  bool shy = false;
+
+  /// Took itself for a plug-in of the program that opened the picture.
+  bool plugIn = false;
+
+  @override
+  Future<bool> behind(bool up) async {
+    if (up) shy = false;
+    return true;
+  }
+
   @override
   Future<bool> write(GigapixelPart field, String text) async {
-    if (field.place.top == 472 && writable) {
+    if (field.place.top == 472 && writable && !shy) {
       list.last.scale[0] = '${text}x';
       _calculating = 2;
     }

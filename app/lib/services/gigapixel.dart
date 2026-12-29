@@ -68,6 +68,9 @@ class Gigapixel {
   Future<bool> write(GigapixelPart field, String text) async =>
       await _ask<bool>('write', [field.index, text]) ?? false;
 
+  /// Its minimised window, up behind all others or down again.
+  Future<bool> behind(bool up) async => await _ask<bool>('behind', up) ?? false;
+
   /// Adds a picture to the open Gigapixel, or starts it.
   Future<bool> open(File file) async =>
       await _ask<bool>('open', file.path) ?? false;
@@ -335,10 +338,10 @@ class UpscaleWorker extends ChangeNotifier {
     final result = await _result(place);
     if (result == null) {
       // Harrbor was closed before it was sent, or it never came.
-      final since = _rendering[id] ?? (await place.exists() ? null : DateTime(0));
-      if (since == null) {
-        _rendering[id] = now();
-      } else if (now().difference(since) > _patience) {
+      // Gigapixel writes the empty file at once, so without it there is nothing
+      // to wait for.
+      final since = _rendering[id];
+      if (since == null || now().difference(since) > _patience) {
         await _giveUp(api, id, 'back', true);
       }
       return;
@@ -442,10 +445,14 @@ class UpscaleWorker extends ChangeNotifier {
       await place.create(recursive: true);
       final file = File('${place.path}$_slash${_name(id, '${job['fmt']}')}');
       await api.upscalePicture(id, file);
-      await _render(file, factor: (job['factor'] as num).toDouble(), model: '${job['model']}');
+      final scale = await _render(
+        file,
+        factor: (job['factor'] as num).toDouble(),
+        model: '${job['model']}',
+      );
       _rendering[id] = now();
       await _say(api, '');
-      await api.upscale('POST', '/$id', body: {'note': 'Cloud render'});
+      await api.upscale('POST', '/$id', body: {'note': 'Cloud render, ${scale.toStringAsFixed(2)}x'});
     } on GigapixelProblem catch (err) {
       if (err.forAll) {
         await _giveUp(api, id, 'back', true);
@@ -481,7 +488,9 @@ class UpscaleWorker extends ChangeNotifier {
   /// Sets the scale of the picture that is open: with a button if there is one
   /// for it, otherwise in the field, in hundredths. If the field does not take
   /// it, the next smaller button does.
-  Future<bool> _scale(String name, double factor) async {
+  ///
+  /// Answers with the scale that it has then.
+  Future<double?> _scale(String name, double factor) async {
     Future<bool> has(double scale, Duration patience) async {
       final text = '${scale.toStringAsFixed(2)}x';
       return await _until(patience, (all) => all.row(name).any((p) => p.name == text) ? true : null) ?? false;
@@ -495,23 +504,29 @@ class UpscaleWorker extends ChangeNotifier {
           await has(by.toDouble(), const Duration(seconds: 15));
     }
 
-    if (await has(factor, Duration.zero)) return true;
-    if (factor == factor.roundToDouble() && await press(factor.round())) return true;
-    for (var i = 0; i < 2; i++) {
+    if (await has(factor, Duration.zero)) return factor;
+    if (factor == factor.roundToDouble() && await press(factor.round())) return factor;
+    Future<bool> write() async {
       final field = (await gigapixel.look()).field('Scale factor');
-      if (field != null &&
+      return field != null &&
           await gigapixel.write(field, factor.toStringAsFixed(2)) &&
-          await has(factor, const Duration(seconds: 8))) {
-        return true;
-      }
+          await has(factor, const Duration(seconds: 8));
+    }
+
+    if (await write()) return factor;
+    await gigapixel.behind(true);
+    try {
+      if (await write()) return factor;
+    } finally {
+      await gigapixel.behind(false);
     }
     for (final by in const [6, 4, 2]) {
-      if (by < factor && await press(by)) return true;
+      if (by < factor && await press(by)) return by.toDouble();
     }
-    return false;
+    return null;
   }
 
-  Future<void> _render(File file, {required double factor, required String model}) async {
+  Future<double> _render(File file, {required double factor, required String model}) async {
     final name = file.path.split(_slash).last;
     if (!await gigapixel.open(file)) {
       throw const GigapixelProblem('Gigapixel did not start.', forAll: true);
@@ -531,7 +546,15 @@ class UpscaleWorker extends ChangeNotifier {
         forAll: true,
       );
     }
-    if (!await _scale(name, factor)) {
+    // Only one that takes it for a plug-in has this instead of Cloud render.
+    if ((await gigapixel.look()).any((p) => p.name.startsWith('Export to '))) {
+      throw const GigapixelProblem(
+        'Gigapixel opened as a plug-in, without Cloud render. Close it, then try again.',
+        forAll: true,
+      );
+    }
+    final scale = await _scale(name, factor);
+    if (scale == null) {
       throw GigapixelProblem('Gigapixel did not take the scale $factor for this picture.');
     }
     final send = await _until(const Duration(seconds: 60), (all) {
@@ -559,7 +582,7 @@ class UpscaleWorker extends ChangeNotifier {
     // The empty result file means that it was taken.
     for (var left = const Duration(seconds: 60); left > Duration.zero; left -= _look) {
       await Future<void>.delayed(pause);
-      if (await _result(file.parent) != null) return;
+      if (await _result(file.parent) != null) return scale;
       final all = await gigapixel.look();
       // Gigapixel can ask first. Only what was not there before is an answer.
       for (final yes in const ['Continue', 'Confirm', 'Render', 'Start', 'Yes', 'OK']) {
