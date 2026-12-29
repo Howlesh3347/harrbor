@@ -11,6 +11,9 @@ class FakeGigapixel extends Gigapixel {
   bool front = false;
   bool signedIn = true;
   bool asks = false;
+
+  /// Whether the scale factor field takes what is written into it.
+  bool writable = true;
   String model = 'Wonder v4';
 
   /// Kinds of file it cannot open.
@@ -74,6 +77,9 @@ class FakeGigapixel extends Gigapixel {
         _calculating = 2;
       });
     }
+    add('text', 'Scale factor', const Rect.fromLTWH(2148, 487, 90, 19));
+    add('field', '', const Rect.fromLTWH(2244, 472, 268, 48));
+    add('field', '', const Rect.fromLTWH(2169, 573, 108, 48));
     final busy = _calculating-- > 0;
     // Beside the list and as high as its first line: never to be mistaken.
     button(busy ? 'Calculating...' : 'Cloud render', const Rect.fromLTWH(2112, 1384, 448, 72),
@@ -103,6 +109,15 @@ class FakeGigapixel extends Gigapixel {
     final result = File('${f.path.substring(0, f.path.lastIndexOf('.'))}-cloud-wonder 4-6x.png')
       ..createSync();
     sent[name] = result;
+  }
+
+  @override
+  Future<bool> write(GigapixelPart field, String text) async {
+    if (field.place.top == 472 && writable) {
+      list.last.scale[0] = '${text}x';
+      _calculating = 2;
+    }
+    return true;
   }
 
   @override

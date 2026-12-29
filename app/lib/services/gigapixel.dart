@@ -12,7 +12,7 @@ class GigapixelPart {
   /// Its number in the look it came from, to press it by.
   final int index;
 
-  /// `button`, `text`, `window` or `other`.
+  /// `button`, `text`, `field`, `window` or `other`.
   final String kind;
   final String name;
   final bool on;
@@ -64,6 +64,10 @@ class Gigapixel {
   Future<bool> press(GigapixelPart part) async =>
       await _ask<bool>('press', part.index) ?? false;
 
+  /// Replaces what is in a field, and confirms it with Enter.
+  Future<bool> write(GigapixelPart field, String text) async =>
+      await _ask<bool>('write', [field.index, text]) ?? false;
+
   /// Adds a picture to the open Gigapixel, or starts it.
   Future<bool> open(File file) async =>
       await _ask<bool>('open', file.path) ?? false;
@@ -96,6 +100,19 @@ extension GigapixelLook on List<GigapixelPart> {
     return where(
       (p) => p.kind == 'button' && p.place.contains(label.place.center),
     ).firstOrNull;
+  }
+
+  /// The field in the same line as this text, right of it.
+  GigapixelPart? field(String name) {
+    final label = text(name)?.place;
+    if (label == null) return null;
+    final line = where((p) =>
+        p.kind == 'field' &&
+        p.place.top <= label.center.dy &&
+        p.place.bottom >= label.center.dy &&
+        p.place.right > label.right).toList()
+      ..sort((a, b) => a.place.left.compareTo(b.place.left));
+    return line.firstOrNull;
   }
 
   /// Everything in the line of the picture list that [file] is on, left to
@@ -205,12 +222,17 @@ class UpscaleWorker extends ChangeNotifier {
   /// Your word to start with what waits.
   Future<void> process() async {
     _approved = true;
+    _restUntil = null;
     notifyListeners();
     while (_busy && !_ended) {
       await Future<void>.delayed(pause);
     }
     _plan(Duration.zero);
   }
+
+  /// After a problem with Gigapixel itself: not the same again right away.
+  static const Duration _rest = Duration(minutes: 5);
+  DateTime? _restUntil;
 
   String get problem => _problem;
   String _problem = '';
@@ -281,6 +303,7 @@ class UpscaleWorker extends ChangeNotifier {
         _toldAbout = _waiting;
         return;
       }
+      if (_restUntil?.isAfter(now()) ?? false) return;
       // Opening one would change the picture you are looking at.
       while (!_ended && _rendering.length < most && !await gigapixel.inFront()) {
         final next = (await api.upscale('POST', '/next'))['job'];
@@ -419,7 +442,7 @@ class UpscaleWorker extends ChangeNotifier {
       await place.create(recursive: true);
       final file = File('${place.path}$_slash${_name(id, '${job['fmt']}')}');
       await api.upscalePicture(id, file);
-      await _render(file, factor: (job['factor'] as num).toInt(), model: '${job['model']}');
+      await _render(file, factor: (job['factor'] as num).toDouble(), model: '${job['model']}');
       _rendering[id] = now();
       await _say(api, '');
       await api.upscale('POST', '/$id', body: {'note': 'Cloud render'});
@@ -427,6 +450,7 @@ class UpscaleWorker extends ChangeNotifier {
       if (err.forAll) {
         await _giveUp(api, id, 'back', true);
         await _say(api, err.message);
+        _restUntil = now().add(_rest);
       } else {
         await _giveUp(api, id, 'failed', err.message);
       }
@@ -452,8 +476,42 @@ class UpscaleWorker extends ChangeNotifier {
   }
 
   static const _cloud = 'Cloud render';
+  int _notOffered = 0;
 
-  Future<void> _render(File file, {required int factor, required String model}) async {
+  /// Sets the scale of the picture that is open: with a button if there is one
+  /// for it, otherwise in the field, in hundredths. If the field does not take
+  /// it, the next smaller button does.
+  Future<bool> _scale(String name, double factor) async {
+    Future<bool> has(double scale, Duration patience) async {
+      final text = '${scale.toStringAsFixed(2)}x';
+      return await _until(patience, (all) => all.row(name).any((p) => p.name == text) ? true : null) ?? false;
+    }
+
+    Future<bool> press(int by) async {
+      if (await has(by.toDouble(), Duration.zero)) return true;
+      final button = (await gigapixel.look()).button('${by}x');
+      return button != null &&
+          await gigapixel.press(button) &&
+          await has(by.toDouble(), const Duration(seconds: 15));
+    }
+
+    if (await has(factor, Duration.zero)) return true;
+    if (factor == factor.roundToDouble() && await press(factor.round())) return true;
+    for (var i = 0; i < 2; i++) {
+      final field = (await gigapixel.look()).field('Scale factor');
+      if (field != null &&
+          await gigapixel.write(field, factor.toStringAsFixed(2)) &&
+          await has(factor, const Duration(seconds: 8))) {
+        return true;
+      }
+    }
+    for (final by in const [6, 4, 2]) {
+      if (by < factor && await press(by)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _render(File file, {required double factor, required String model}) async {
     final name = file.path.split(_slash).last;
     if (!await gigapixel.open(file)) {
       throw const GigapixelProblem('Gigapixel did not start.', forAll: true);
@@ -473,24 +531,22 @@ class UpscaleWorker extends ChangeNotifier {
         forAll: true,
       );
     }
-    final scale = '$factor.00x';
-    bool isScaled(List<GigapixelPart> all) => all.row(name).any((p) => p.name == scale);
-    if (!isScaled(await gigapixel.look())) {
-      final button = (await gigapixel.look()).button('${factor}x');
-      if (button == null || !await gigapixel.press(button)) {
-        throw GigapixelProblem('The ${factor}x button was not found in Gigapixel.', forAll: true);
-      }
-      if (await _until(const Duration(seconds: 15), (all) => isScaled(all) ? true : null) == null) {
-        throw GigapixelProblem('Gigapixel did not take ${factor}x for this picture.');
-      }
+    if (!await _scale(name, factor)) {
+      throw GigapixelProblem('Gigapixel did not take the scale $factor for this picture.');
     }
     final send = await _until(const Duration(seconds: 60), (all) {
       final b = all.button(_cloud);
       return b != null && b.on ? b : null;
     });
     if (send == null) {
-      throw const GigapixelProblem('Gigapixel does not offer Cloud render. Is it signed in?', forAll: true);
+      // Once can be the picture. Twice in a row is Gigapixel.
+      _notOffered++;
+      throw GigapixelProblem(
+        'Gigapixel does not offer Cloud render${_notOffered > 1 ? '. Is it signed in?' : ' for this picture.'}',
+        forAll: _notOffered > 1,
+      );
     }
+    _notOffered = 0;
     final before = {
       for (final p in await gigapixel.look())
         if (p.kind == 'button') p.name,

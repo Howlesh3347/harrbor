@@ -35,8 +35,9 @@ class _Queue extends HarrborApiClient {
                       : 'gone',
       };
 
+  num factor = 6;
   Map<String, dynamic> _job(int id) =>
-      {'id': id, 'fmt': type, 'factor': 6, 'model': 'Wonder 4', 'cloud': true};
+      {'id': id, 'fmt': type, 'factor': factor, 'model': 'Wonder 4', 'cloud': true};
 
   @override
   Future<Map<String, dynamic>> upscale(String method, String path, {Map<String, Object?>? body}) async {
@@ -251,7 +252,47 @@ void main() {
     expect(gigapixel.list, isEmpty, reason: 'nothing stays in its list');
     gigapixel.model = 'Wonder v4';
     await w.check();
+    expect(gigapixel.sent, isEmpty, reason: 'not again right away');
+    time = time.add(const Duration(minutes: 6));
+    await w.check();
     expect(w.problem, isEmpty);
+    expect(gigapixel.sent, hasLength(2));
+    w.dispose();
+  });
+
+  test('writes a scale in hundredths, or takes the next smaller button', () async {
+    queue
+      ..waiting.add(1)
+      ..factor = 4.94;
+    final w = worker();
+    await w.check();
+    expect(gigapixel.list.single.scale.single, '4.94x');
+    expect(gigapixel.sent, hasLength(1));
+    gigapixel.writable = false;
+    queue
+      ..waiting.add(2)
+      ..factor = 2.62;
+    await w.check();
+    expect(gigapixel.list.last.scale.single, '2.00x');
+    expect(gigapixel.sent, hasLength(2));
+    w.dispose();
+  });
+
+  test('without Cloud render one picture fails, and then it rests', () async {
+    queue.waiting.addAll([1, 2, 3]);
+    gigapixel.signedIn = false;
+    final w = worker();
+    await w.check();
+    expect(queue.said.first, contains('does not offer Cloud render for this picture'));
+    expect(w.problem, contains('Is it signed in?'));
+    expect(queue.waiting.toSet(), {2, 3});
+    final said = queue.said.length;
+    await w.check();
+    expect(queue.said, hasLength(said));
+    // Your word counts at once.
+    gigapixel.signedIn = true;
+    await w.process();
+    await w.check();
     expect(gigapixel.sent, hasLength(2));
     w.dispose();
   });

@@ -185,14 +185,16 @@ jobs:
 
       - name: A picture goes through Gigapixel by itself
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
-          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:winexe "/out:$env:RUNNER_TEMP\Topaz Gigapixel.exe" tests\fake_gigapixel\Program.cs
+          pip install --quiet --disable-pip-version-check "PySide6-Essentials==6.*" "pyinstaller==6.*"
+          pyinstaller --noconfirm --windowed --log-level WARN --name "Topaz Gigapixel" --distpath $env:RUNNER_TEMP --workpath "$env:RUNNER_TEMP\work" --specpath $env:RUNNER_TEMP --add-data "$PWD\tests\fake_gigapixel\window.qml;." tests\fake_gigapixel\main.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = "$env:RUNNER_TEMP\Topaz Gigapixel\Topaz Gigapixel.exe"
           # Closed, and known only by its shortcut in the Start menu.
           $menu = New-Item -ItemType Directory -Force "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Topaz Labs"
           $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$menu\Topaz Gigapixel.lnk")
-          $link.TargetPath = "$env:RUNNER_TEMP\Topaz Gigapixel.exe"
+          $link.TargetPath = $exe
           $link.Save()
           cd app
           flutter test integration_test/gigapixel_test.dart -d windows

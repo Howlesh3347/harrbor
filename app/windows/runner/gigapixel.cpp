@@ -292,6 +292,8 @@ struct Eyes {
   ComPtr<IUIAutomationCacheRequest> wanted;
   ComPtr<IUIAutomationCondition> everything;
   std::vector<ComPtr<IUIAutomationElement>> seen;
+  // The window that each of them is in.
+  std::vector<HWND> inside;
 
   bool Open() {
     if (windows) return true;
@@ -318,6 +320,7 @@ int Round(double value) {
 
 EncodableValue Look(Eyes& eyes) {
   eyes.seen.clear();
+  eyes.inside.clear();
   EncodableList parts;
   const std::set<DWORD> processes = Running();
   if (processes.empty() || !eyes.Open()) return EncodableValue(parts);
@@ -336,7 +339,7 @@ EncodableValue Look(Eyes& eyes) {
         return TRUE;
       },
       reinterpret_cast<LPARAM>(&search));
-  const auto add = [&](IUIAutomationElement* part) {
+  const auto add = [&](IUIAutomationElement* part, HWND window) {
     CONTROLTYPEID type = 0;
     BOOL on = FALSE;
     BSTR name = nullptr;
@@ -351,11 +354,13 @@ EncodableValue Look(Eyes& eyes) {
         EncodableValue(type == UIA_ButtonControlTypeId   ? "button"
                        : type == UIA_TextControlTypeId   ? "text"
                        : type == UIA_WindowControlTypeId ? "window"
+                       : type == UIA_EditControlTypeId   ? "field"
                                                          : "other"),
         EncodableValue(Narrow(text)), EncodableValue(on != FALSE),
         EncodableValue(Round(at.left)), EncodableValue(Round(at.top)),
         EncodableValue(Round(at.right)), EncodableValue(Round(at.bottom))}));
     eyes.seen.push_back(part);
+    eyes.inside.push_back(window);
   };
   for (HWND window : search.found) {
     ComPtr<IUIAutomationElement> root;
@@ -364,7 +369,7 @@ EncodableValue Look(Eyes& eyes) {
         !root) {
       continue;
     }
-    add(root.Get());
+    add(root.Get(), window);
     ComPtr<IUIAutomationElementArray> all;
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants,
                                        eyes.everything.Get(), eyes.wanted.Get(),
@@ -376,7 +381,9 @@ EncodableValue Look(Eyes& eyes) {
     all->get_Length(&count);
     for (int i = 0; i < count; i++) {
       ComPtr<IUIAutomationElement> part;
-      if (SUCCEEDED(all->GetElement(i, &part)) && part) add(part.Get());
+      if (SUCCEEDED(all->GetElement(i, &part)) && part) {
+        add(part.Get(), window);
+      }
     }
   }
   return EncodableValue(parts);
@@ -396,6 +403,46 @@ EncodableValue Press(Eyes& eyes, int index) {
   StayHere here;
   const bool ok = SUCCEEDED(button->Invoke());
   here.Keep(700);
+  return EncodableValue(ok);
+}
+
+// Writes into a field of the last look and presses Enter. Its fields take
+// nothing through accessibility, so its own window gets the messages of a click
+// and of keys. Your mouse, keyboard and window in front are not involved.
+EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
+  if (index < 0 || index >= static_cast<int>(eyes.seen.size())) {
+    return EncodableValue(false);
+  }
+  const HWND window = eyes.inside[index];
+  RECT at{};
+  if (!IsWindow(window) ||
+      FAILED(eyes.seen[index]->get_CachedBoundingRectangle(&at)) ||
+      at.right <= at.left || at.bottom <= at.top) {
+    return EncodableValue(false);
+  }
+  POINT spot{at.left + (at.right - at.left) * 3 / 4, (at.top + at.bottom) / 2};
+  if (!ScreenToClient(window, &spot)) return EncodableValue(false);
+  const LPARAM place = MAKELPARAM(spot.x, spot.y);
+  StayHere here;
+  bool ok = PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, place) &&
+            PostMessageW(window, WM_LBUTTONUP, 0, place);
+  here.Keep(200);
+  const auto key = [&](WORD code, bool extended) {
+    const UINT scan = MapVirtualKeyW(code, MAPVK_VK_TO_VSC);
+    const LPARAM down = 1 | (scan << 16) | (extended ? 1 << 24 : 0);
+    const LPARAM up = down | static_cast<LPARAM>(0xC0000000u);
+    ok = ok && PostMessageW(window, WM_KEYDOWN, code, down) &&
+         PostMessageW(window, WM_KEYUP, code, up);
+  };
+  key(VK_END, true);
+  for (int i = 0; i < 12; i++) key(VK_BACK, false);
+  here.Keep(100);
+  for (const wchar_t c : text) {
+    ok = ok && PostMessageW(window, WM_CHAR, c, 1);
+  }
+  here.Keep(100);
+  key(VK_RETURN, false);
+  here.Keep(300);
   return EncodableValue(ok);
 }
 
@@ -437,6 +484,18 @@ Gigapixel::Gigapixel(HWND window, flutter::BinaryMessenger* messenger)
       const auto* index = std::get_if<int32_t>(call.arguments());
       const int at = index ? *index : -1;
       Later([eyes, at] { return Press(*eyes, at); }, std::move(result));
+    } else if (name == "write") {
+      int at = -1;
+      std::wstring text;
+      if (const auto* both = std::get_if<EncodableList>(call.arguments());
+          both && both->size() == 2) {
+        if (const auto* i = std::get_if<int32_t>(&(*both)[0])) at = *i;
+        if (const auto* t = std::get_if<std::string>(&(*both)[1])) {
+          text = Widen(*t);
+        }
+      }
+      Later([eyes, at, text] { return Write(*eyes, at, text); },
+            std::move(result));
     } else if (name == "open") {
       const auto* path = std::get_if<std::string>(call.arguments());
       const std::wstring file = path ? Widen(*path) : L"";

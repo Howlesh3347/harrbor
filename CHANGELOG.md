@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.2] - 2026-12-29
+
+### Fixed
+- Large pictures are sent to Cloud render: Harrbor writes the scale that Foto Scale works out for 100 megapixels, such as 4.94, into Gigapixel's Scale factor. At 6x Gigapixel did not offer Cloud render for them, and the whole queue stood still.
+- A picture that Gigapixel does not render no longer holds up the others. After a problem with Gigapixel itself Harrbor waits five minutes before it tries again, or until you press Upscale now.
+
 ## [0.21.1] - 2026-12-29
 
 ### Fixed
