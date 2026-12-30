@@ -4,7 +4,13 @@ import { browser } from '$app/env';
  * What Harrbor adds to Immich. Each one can be switched off in Harrbor, under
  * Settings > Apps. Unknown or not reachable: on, as before.
  */
-export type HarrborFeature = 'grid_zoom' | 'stack_count' | 'album_stacks' | 'phone_viewer' | 'smooth_swipe';
+export type HarrborFeature =
+  | 'grid_zoom'
+  | 'stack_count'
+  | 'album_stacks'
+  | 'phone_viewer'
+  | 'smooth_swipe'
+  | 'no_arrows';
 
 const KEPT = 'harrbor-features';
 

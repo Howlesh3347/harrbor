@@ -6,8 +6,8 @@
   "exposable": true,
   "dynamic_config": true,
   "port": 8765,
-  "tipi_version": 13,
-  "version": "0.6.3",
+  "tipi_version": 14,
+  "version": "0.6.4",
   "categories": [
     "photography"
   ],
@@ -22,5 +22,5 @@
   ],
   "min_tipi_version": "4.13.0",
   "created_at": 1798053407000,
-  "updated_at": 1798640369394
+  "updated_at": 1798646202563
 }

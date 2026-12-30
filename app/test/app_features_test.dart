@@ -58,10 +58,13 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('a server without them shows nothing, and it fits a phone', (tester) async {
+  testWidgets('a server without them shows nothing', (tester) async {
     server.features = null;
     await open(tester);
     expect(find.text('Added by Harrbor'), findsNothing);
+  });
+
+  testWidgets('fits a phone', (tester) async {
     server.features = {'grid_zoom': true};
     await open(tester, size: const Size(360, 1800));
     await tester.tap(find.byKey(const ValueKey('features_immich')));

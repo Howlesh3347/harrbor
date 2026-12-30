@@ -54,6 +54,11 @@ class FeaturesTests(unittest.TestCase):
         self.assertEqual(lengths, {1024})
         self.assertLess(len(json.dumps({"off": [i for i, _, _ in features.IMMICH]})), 1024)
 
+    def test_the_arrows_stay_without_swiping(self):
+        self.api.put("/api/v1/app-features/immich/smooth_swipe", json={"on": False})
+        about = {f["id"]: f["about"] for f in self.apps()["immich"]["features"]}
+        self.assertIn("Waits for", about["no_arrows"])
+
     def test_says_when_a_new_immich_is_still_being_made(self):
         told = self.apps()["immich"]
         self.assertIn("3.4.3", told["note"])

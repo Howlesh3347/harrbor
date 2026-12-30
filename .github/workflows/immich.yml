@@ -34,3 +34,14 @@ jobs:
           pnpm --filter @immich/sdk build
           pnpm --filter immich-web build
           grep -rqs harrbor-features web/build/_app
+
+      - name: Use them as a finger and a mouse do
+        run: |
+          pip install -q playwright pillow && playwright install --with-deps chromium
+          sudo apt-get install -y -q ffmpeg >/dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=400x600:rate=15:duration=6 -c:v libvpx "$RUNNER_TEMP/v.webm"
+          pages="$RUNNER_TEMP/immich/web/build"
+          sh server/immich/web/add.sh "$pages"
+          python server/immich/features/tests/fake_immich.py "$pages" "$RUNNER_TEMP/v.webm" 2>/dev/null &
+          sleep 3
+          SHOTS="$RUNNER_TEMP" python server/immich/features/tests/test_pages.py "$pages"

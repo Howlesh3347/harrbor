@@ -18,7 +18,8 @@ from pydantic import BaseModel
 
 IMMICH = [
     ("grid_zoom", "Larger pictures", "Pinch to change their size, or Ctrl and the mouse wheel on a PC."),
-    ("smooth_swipe", "Swipe that follows your finger", "The next picture slides in beside this one."),
+    ("smooth_swipe", "Swipe that follows your finger", "The next picture slides in beside this one. Also with the mouse."),
+    ("no_arrows", "No arrows beside a picture", "Swipe, drag with the mouse, or use the arrow keys."),
     ("compare", "Compare pictures in a stack", "A button in the viewer: slider, side by side, or one at a time."),
     ("stack_count", "Small stack numbers", "A round number instead of the large icon."),
     ("album_stacks", "Stacks in albums", "Pictures of a stack show as one, as on the main page."),
@@ -26,7 +27,7 @@ IMMICH = [
     ("newest_first", "Newest previews first", "After a large upload the pictures at the top are ready first."),
 ]
 # These come with Harrbor's build of Immich's pages, made for each version.
-IMMICH_BUILT = {"grid_zoom", "smooth_swipe", "stack_count", "album_stacks", "phone_viewer"}
+IMMICH_BUILT = {"grid_zoom", "smooth_swipe", "no_arrows", "stack_count", "album_stacks", "phone_viewer"}
 
 WEALTHFOLIO = [
     ("live_prices", "Frequent price updates", "Without it, prices refresh every six hours."),
@@ -66,6 +67,8 @@ def create_features_router(config: FeaturesConfig) -> APIRouter:
         if not config.immich_dir.is_dir():
             return None
         off, note, built = immich_off(), "", True
+        # Without swiping the arrows are needed, so they stay.
+        waits = {"no_arrows": "Waits for Swipe that follows your finger."} if "smooth_swipe" in off else {}
         try:
             v = http.get(f"{config.immich_url}/api/server/version").raise_for_status().json()
             version = f"v{v['major']}.{v['minor']}.{v['patch']}"
@@ -79,7 +82,7 @@ def create_features_router(config: FeaturesConfig) -> APIRouter:
             "name": "Immich",
             "note": note,
             "features": [
-                {"id": i, "title": t, "about": a, "on": i not in off, "ready": built or i not in IMMICH_BUILT}
+                {"id": i, "title": t, "about": waits.get(i, a), "on": i not in off, "ready": built or i not in IMMICH_BUILT}
                 for i, t, a in IMMICH
             ],
         }

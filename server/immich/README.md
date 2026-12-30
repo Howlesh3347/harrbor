@@ -31,7 +31,8 @@ is off into `/opt/harrbor/immich/web/features.json`; Immich reads it from there.
 |---|---|---|
 | `compare` | Two pictures of a stack: slider, side by side, one at a time | `web/compare.js` |
 | `grid_zoom` | Larger pictures: pinch, or Ctrl and the mouse wheel | `features/` |
-| `smooth_swipe` | The next picture follows the finger | `features/` |
+| `smooth_swipe` | The next picture follows the finger or the mouse | `features/` |
+| `no_arrows` | No arrows beside a picture; needs `smooth_swipe` | `features/` |
 | `stack_count` | A small round number on stacks | `features/` |
 | `album_stacks` | A stack in an album shows as one | `features/`, `web/server.mjs` |
 | `phone_viewer` | Info fills a phone's screen, Back goes one step | `features/` |

@@ -1,0 +1,671 @@
+{
+ "/config": {
+  "ffmpeg": {
+   "realtime": {
+    "enabled": false,
+    "resolutions": [],
+    "videoCodecs": []
+   }
+  },
+  "image": {
+   "fullsize": {
+    "enabled": false
+   },
+   "preview": {
+    "size": 1
+   },
+   "thumbnail": {
+    "size": 1
+   }
+  },
+  "machineLearning": {
+   "clip": {
+    "enabled": false
+   },
+   "duplicateDetection": {
+    "enabled": false
+   },
+   "enabled": false,
+   "facialRecognition": {
+    "enabled": false,
+    "minFaces": 1
+   },
+   "ocr": {
+    "enabled": false
+   }
+  },
+  "map": {
+   "darkStyle": "",
+   "enabled": false,
+   "lightStyle": ""
+  },
+  "notifications": {
+   "smtp": {
+    "enabled": false
+   }
+  },
+  "oauth": {
+   "autoLaunch": false,
+   "buttonText": "",
+   "enabled": false
+  },
+  "passkey": {
+   "enabled": false
+  },
+  "passwordLogin": {
+   "enabled": false
+  },
+  "reverseGeocoding": {
+   "enabled": false
+  },
+  "server": {
+   "externalDomain": "",
+   "loginPageMessage": "",
+   "publicUsers": false
+  },
+  "trash": {
+   "days": 1,
+   "enabled": false
+  },
+  "user": {
+   "deleteDelay": 1
+  }
+ },
+ "/public/config": {
+  "ffmpeg": {
+   "realtime": {
+    "enabled": false
+   }
+  },
+  "map": {
+   "darkStyle": "",
+   "enabled": false,
+   "lightStyle": ""
+  },
+  "oauth": {
+   "autoLaunch": false,
+   "buttonText": "",
+   "enabled": false
+  },
+  "passkey": {
+   "enabled": false
+  },
+  "passwordLogin": {
+   "enabled": false
+  },
+  "server": {
+   "loginPageMessage": ""
+  }
+ },
+ "/users/me/preferences": {
+  "albums": {
+   "defaultAssetOrder": "asc"
+  },
+  "cast": {
+   "gCastEnabled": false
+  },
+  "download": {
+   "archiveSize": 1,
+   "includeEmbeddedVideos": false
+  },
+  "emailNotifications": {
+   "albumInvite": false,
+   "albumUpdate": false,
+   "enabled": false
+  },
+  "folders": {
+   "enabled": false,
+   "sidebarWeb": false
+  },
+  "memories": {
+   "duration": 1,
+   "enabled": false,
+   "sidebarWeb": false
+  },
+  "people": {
+   "enabled": false,
+   "sidebarWeb": false,
+   "updateStrategy": "self"
+  },
+  "purchase": {
+   "hideBuyButtonUntil": "",
+   "showSupportBadge": false
+  },
+  "ratings": {
+   "enabled": false
+  },
+  "recentlyAdded": {
+   "sidebarWeb": false
+  },
+  "sharedLinks": {
+   "enabled": false,
+   "sidebarWeb": false
+  },
+  "tags": {
+   "enabled": false,
+   "sidebarWeb": false
+  }
+ },
+ "/admin/config": {
+  "backup": {
+   "database": {
+    "cronExpression": "",
+    "enabled": false,
+    "keepLastAmount": 1
+   }
+  },
+  "ffmpeg": {
+   "accel": "nvenc",
+   "accelDecode": false,
+   "acceptedAudioCodecs": [],
+   "acceptedContainers": [],
+   "acceptedVideoCodecs": [],
+   "bframes": 1,
+   "cqMode": "auto",
+   "crf": 1,
+   "gopSize": 1,
+   "maxBitrate": "",
+   "preferredHwDevice": "",
+   "preset": "",
+   "realtime": {
+    "enabled": false,
+    "resolutions": [],
+    "videoCodecs": []
+   },
+   "refs": 1,
+   "targetAudioCodec": "mp3",
+   "targetResolution": "",
+   "targetVideoCodec": "h264",
+   "temporalAQ": false,
+   "threads": 1,
+   "tonemap": "hable",
+   "transcode": "all",
+   "twoPass": false
+  },
+  "image": {
+   "colorspace": "srgb",
+   "extractEmbedded": false,
+   "fullsize": {
+    "enabled": false,
+    "format": "jpeg",
+    "quality": 1
+   },
+   "preview": {
+    "format": "jpeg",
+    "quality": 1,
+    "size": 1
+   },
+   "thumbnail": {
+    "format": "jpeg",
+    "quality": 1,
+    "size": 1
+   }
+  },
+  "integrityChecks": {
+   "checksumFiles": {
+    "cronExpression": "",
+    "enabled": false,
+    "percentageLimit": 1,
+    "timeLimit": 1
+   },
+   "missingFiles": {
+    "cronExpression": "",
+    "enabled": false
+   },
+   "untrackedFiles": {
+    "cronExpression": "",
+    "enabled": false
+   }
+  },
+  "job": {
+   "backgroundTask": {
+    "concurrency": 1
+   },
+   "editor": {
+    "concurrency": 1
+   },
+   "faceDetection": {
+    "concurrency": 1
+   },
+   "integrityCheck": {
+    "concurrency": 1
+   },
+   "library": {
+    "concurrency": 1
+   },
+   "metadataExtraction": {
+    "concurrency": 1
+   },
+   "migration": {
+    "concurrency": 1
+   },
+   "notifications": {
+    "concurrency": 1
+   },
+   "ocr": {
+    "concurrency": 1
+   },
+   "search": {
+    "concurrency": 1
+   },
+   "sidecar": {
+    "concurrency": 1
+   },
+   "smartSearch": {
+    "concurrency": 1
+   },
+   "thumbnailGeneration": {
+    "concurrency": 1
+   },
+   "videoConversion": {
+    "concurrency": 1
+   },
+   "workflow": {
+    "concurrency": 1
+   }
+  },
+  "library": {
+   "scan": {
+    "cronExpression": "",
+    "enabled": false
+   },
+   "watch": {
+    "enabled": false
+   }
+  },
+  "logging": {
+   "enabled": false,
+   "level": "verbose"
+  },
+  "machineLearning": {
+   "availabilityChecks": {
+    "enabled": false,
+    "interval": 1,
+    "timeout": 1
+   },
+   "clip": {
+    "enabled": false,
+    "modelName": ""
+   },
+   "duplicateDetection": {
+    "enabled": false,
+    "maxDistance": 1
+   },
+   "enabled": false,
+   "facialRecognition": {
+    "enabled": false,
+    "maxDistance": 1,
+    "minFaces": 1,
+    "minScore": 1,
+    "modelName": ""
+   },
+   "ocr": {
+    "enabled": false,
+    "maxResolution": 1,
+    "minDetectionScore": 1,
+    "minRecognitionScore": 1,
+    "modelName": ""
+   },
+   "urls": []
+  },
+  "map": {
+   "darkStyle": "",
+   "enabled": false,
+   "lightStyle": ""
+  },
+  "metadata": {
+   "faces": {
+    "import": false
+   }
+  },
+  "newVersionCheck": {
+   "channel": "stable",
+   "enabled": false
+  },
+  "nightlyTasks": {
+   "clusterNewFaces": false,
+   "databaseCleanup": false,
+   "generateMemories": false,
+   "missingThumbnails": false,
+   "startTime": "",
+   "syncQuotaUsage": false
+  },
+  "notifications": {
+   "smtp": {
+    "enabled": false,
+    "from": "",
+    "replyTo": "",
+    "transport": {
+     "host": "",
+     "ignoreCert": false,
+     "password": "",
+     "port": 1,
+     "secure": false,
+     "username": ""
+    }
+   }
+  },
+  "oauth": {
+   "allowInsecureRequests": false,
+   "autoLaunch": false,
+   "autoRegister": false,
+   "buttonText": "",
+   "clientId": "",
+   "clientSecret": "",
+   "defaultStorageQuota": 1,
+   "enabled": false,
+   "endSessionEndpoint": "",
+   "issuerUrl": "",
+   "mobileOverrideEnabled": false,
+   "mobileRedirectUri": "",
+   "profileSigningAlgorithm": "",
+   "prompt": "",
+   "roleClaim": "",
+   "scope": "",
+   "signingAlgorithm": "",
+   "storageLabelClaim": "",
+   "storageQuotaClaim": "",
+   "timeout": 1,
+   "tokenEndpointAuthMethod": "client_secret_post"
+  },
+  "passkey": {
+   "additionalDomains": [],
+   "domain": "",
+   "enabled": false
+  },
+  "passwordLogin": {
+   "enabled": false
+  },
+  "reverseGeocoding": {
+   "enabled": false
+  },
+  "server": {
+   "externalDomain": "",
+   "loginPageMessage": "",
+   "publicUsers": false
+  },
+  "storageTemplate": {
+   "enabled": false,
+   "hashVerificationEnabled": false,
+   "template": ""
+  },
+  "templates": {
+   "email": {
+    "albumInviteTemplate": "",
+    "albumUpdateTemplate": "",
+    "welcomeTemplate": ""
+   }
+  },
+  "theme": {
+   "customCss": ""
+  },
+  "trash": {
+   "days": 1,
+   "enabled": false
+  },
+  "user": {
+   "deleteDelay": 1
+  }
+ },
+ "/system-config": {
+  "backup": {
+   "database": {
+    "cronExpression": "",
+    "enabled": false,
+    "keepLastAmount": 1
+   }
+  },
+  "ffmpeg": {
+   "accel": "nvenc",
+   "accelDecode": false,
+   "acceptedAudioCodecs": [],
+   "acceptedContainers": [],
+   "acceptedVideoCodecs": [],
+   "bframes": 1,
+   "cqMode": "auto",
+   "crf": 1,
+   "gopSize": 1,
+   "maxBitrate": "",
+   "preferredHwDevice": "",
+   "preset": "",
+   "realtime": {
+    "enabled": false,
+    "resolutions": [],
+    "videoCodecs": []
+   },
+   "refs": 1,
+   "targetAudioCodec": "mp3",
+   "targetResolution": "",
+   "targetVideoCodec": "h264",
+   "temporalAQ": false,
+   "threads": 1,
+   "tonemap": "hable",
+   "transcode": "all",
+   "twoPass": false
+  },
+  "image": {
+   "colorspace": "srgb",
+   "extractEmbedded": false,
+   "fullsize": {
+    "enabled": false,
+    "format": "jpeg",
+    "quality": 1
+   },
+   "preview": {
+    "format": "jpeg",
+    "quality": 1,
+    "size": 1
+   },
+   "thumbnail": {
+    "format": "jpeg",
+    "quality": 1,
+    "size": 1
+   }
+  },
+  "integrityChecks": {
+   "checksumFiles": {
+    "cronExpression": "",
+    "enabled": false,
+    "percentageLimit": 1,
+    "timeLimit": 1
+   },
+   "missingFiles": {
+    "cronExpression": "",
+    "enabled": false
+   },
+   "untrackedFiles": {
+    "cronExpression": "",
+    "enabled": false
+   }
+  },
+  "job": {
+   "backgroundTask": {
+    "concurrency": 1
+   },
+   "editor": {
+    "concurrency": 1
+   },
+   "faceDetection": {
+    "concurrency": 1
+   },
+   "integrityCheck": {
+    "concurrency": 1
+   },
+   "library": {
+    "concurrency": 1
+   },
+   "metadataExtraction": {
+    "concurrency": 1
+   },
+   "migration": {
+    "concurrency": 1
+   },
+   "notifications": {
+    "concurrency": 1
+   },
+   "ocr": {
+    "concurrency": 1
+   },
+   "search": {
+    "concurrency": 1
+   },
+   "sidecar": {
+    "concurrency": 1
+   },
+   "smartSearch": {
+    "concurrency": 1
+   },
+   "thumbnailGeneration": {
+    "concurrency": 1
+   },
+   "videoConversion": {
+    "concurrency": 1
+   },
+   "workflow": {
+    "concurrency": 1
+   }
+  },
+  "library": {
+   "scan": {
+    "cronExpression": "",
+    "enabled": false
+   },
+   "watch": {
+    "enabled": false
+   }
+  },
+  "logging": {
+   "enabled": false,
+   "level": "verbose"
+  },
+  "machineLearning": {
+   "availabilityChecks": {
+    "enabled": false,
+    "interval": 1,
+    "timeout": 1
+   },
+   "clip": {
+    "enabled": false,
+    "modelName": ""
+   },
+   "duplicateDetection": {
+    "enabled": false,
+    "maxDistance": 1
+   },
+   "enabled": false,
+   "facialRecognition": {
+    "enabled": false,
+    "maxDistance": 1,
+    "minFaces": 1,
+    "minScore": 1,
+    "modelName": ""
+   },
+   "ocr": {
+    "enabled": false,
+    "maxResolution": 1,
+    "minDetectionScore": 1,
+    "minRecognitionScore": 1,
+    "modelName": ""
+   },
+   "urls": []
+  },
+  "map": {
+   "darkStyle": "",
+   "enabled": false,
+   "lightStyle": ""
+  },
+  "metadata": {
+   "faces": {
+    "import": false
+   }
+  },
+  "newVersionCheck": {
+   "channel": "stable",
+   "enabled": false
+  },
+  "nightlyTasks": {
+   "clusterNewFaces": false,
+   "databaseCleanup": false,
+   "generateMemories": false,
+   "missingThumbnails": false,
+   "startTime": "",
+   "syncQuotaUsage": false
+  },
+  "notifications": {
+   "smtp": {
+    "enabled": false,
+    "from": "",
+    "replyTo": "",
+    "transport": {
+     "host": "",
+     "ignoreCert": false,
+     "password": "",
+     "port": 1,
+     "secure": false,
+     "username": ""
+    }
+   }
+  },
+  "oauth": {
+   "allowInsecureRequests": false,
+   "autoLaunch": false,
+   "autoRegister": false,
+   "buttonText": "",
+   "clientId": "",
+   "clientSecret": "",
+   "defaultStorageQuota": 1,
+   "enabled": false,
+   "endSessionEndpoint": "",
+   "issuerUrl": "",
+   "mobileOverrideEnabled": false,
+   "mobileRedirectUri": "",
+   "profileSigningAlgorithm": "",
+   "prompt": "",
+   "roleClaim": "",
+   "scope": "",
+   "signingAlgorithm": "",
+   "storageLabelClaim": "",
+   "storageQuotaClaim": "",
+   "timeout": 1,
+   "tokenEndpointAuthMethod": "client_secret_post"
+  },
+  "passkey": {
+   "additionalDomains": [],
+   "domain": "",
+   "enabled": false
+  },
+  "passwordLogin": {
+   "enabled": false
+  },
+  "reverseGeocoding": {
+   "enabled": false
+  },
+  "server": {
+   "externalDomain": "",
+   "loginPageMessage": "",
+   "publicUsers": false
+  },
+  "storageTemplate": {
+   "enabled": false,
+   "hashVerificationEnabled": false,
+   "template": ""
+  },
+  "templates": {
+   "email": {
+    "albumInviteTemplate": "",
+    "albumUpdateTemplate": "",
+    "welcomeTemplate": ""
+   }
+  },
+  "theme": {
+   "customCss": ""
+  },
+  "trash": {
+   "days": 1,
+   "enabled": false
+  },
+  "user": {
+   "deleteDelay": 1
+  }
+ }
+}

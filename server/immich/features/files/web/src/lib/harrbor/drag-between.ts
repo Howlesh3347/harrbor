@@ -16,7 +16,14 @@ const FAR = 0.28; // of the width
 
 // Have their own use for a finger.
 const NOT_HERE =
-  '[data-testid="asset-viewer-navbar-actions"], [data-testid="detail-panel"], [data-testid="stack-slideshow"], #activity-panel';
+  '[data-testid="asset-viewer-navbar-actions"], [data-testid="detail-panel"], [data-testid="stack-slideshow"], #activity-panel, media-control-bar, immich-time-range, media-time-range, media-settings-menu, input';
+
+export const until = async (isTrue: () => boolean, milliseconds: number) => {
+  const end = performance.now() + milliseconds;
+  while (!isTrue() && performance.now() < end) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+};
 
 /** Moves [node] along with the finger, and on to the picture beside it. */
 export function dragBetween(node: HTMLElement, options: DragBetween) {
@@ -29,8 +36,14 @@ export function dragBetween(node: HTMLElement, options: DragBetween) {
   let trail: { x: number; at: number }[] = [];
   let dragging = false;
   let settling = false;
+  let isOver = false;
 
-  const put = (x: number) => (node.style.transform = x ? `translate3d(${x}px,0,0)` : '');
+  const put = (x: number) => {
+    // One that is on its way out stays where it is.
+    if (!isOver) {
+      node.style.transform = x ? `translate3d(${x}px,0,0)` : '';
+    }
+  };
 
   const slide = async (to: number, speed: number) => {
     const now = new DOMMatrix(getComputedStyle(node).transform).m41;
@@ -83,7 +96,7 @@ export function dragBetween(node: HTMLElement, options: DragBetween) {
   };
 
   const down = (event: PointerEvent) => {
-    if (event.pointerType === 'mouse' || (event.target as Element).closest(NOT_HERE)) {
+    if ((event.pointerType === 'mouse' && event.button !== 0) || (event.target as Element).closest(NOT_HERE)) {
       return;
     }
     fingers.add(event.pointerId);
@@ -138,6 +151,7 @@ export function dragBetween(node: HTMLElement, options: DragBetween) {
   area.addEventListener('pointerup', up);
   area.addEventListener('pointercancel', cancel);
   return () => {
+    isOver = true;
     area.style.touchAction = touchAction;
     area.removeEventListener('pointerdown', down);
     area.removeEventListener('pointermove', move);

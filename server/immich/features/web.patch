@@ -1,16 +1,17 @@
 diff --git a/web/src/lib/components/asset-viewer/AssetViewer.svelte b/web/src/lib/components/asset-viewer/AssetViewer.svelte
-index c326a67..db5a12e 100644
+index c326a67..433f1b1 100644
 --- a/web/src/lib/components/asset-viewer/AssetViewer.svelte
 +++ b/web/src/lib/components/asset-viewer/AssetViewer.svelte
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,8 @@
    import PreviousAssetAction from '#lib/components/asset-viewer/actions/PreviousAssetAction.svelte';
    import type { Action, OnAction, PreAction } from '#lib/components/asset-viewer/actions/action.ts';
    import { AssetAction, ProjectionType } from '#lib/constants.ts';
++  import { harrborFeatures } from '#lib/harrbor/features.svelte.ts';
 +  import { closesWithBack, viewerBack } from '#lib/harrbor/viewer-back.svelte.ts';
    import { activityManager } from '#lib/managers/activity-manager.svelte.ts';
    import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
    import { authManager } from '#lib/managers/auth-manager.svelte.ts';
-@@ -16,6 +17,7 @@
+@@ -16,6 +18,7 @@
    import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
    import { getAssetActions } from '#lib/services/asset.service.ts';
    import { faceManager } from '#lib/stores/face.svelte.ts';
@@ -18,7 +19,7 @@ index c326a67..db5a12e 100644
    import { ocrManager } from '#lib/stores/ocr.svelte.ts';
    import { alwaysLoadOriginalVideo } from '#lib/stores/preferences.store.ts';
    import { SlideshowNavigation, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
-@@ -412,6 +414,21 @@
+@@ -412,6 +415,21 @@
      untrack(() => handlePromiseError(refresh()));
    });
  
@@ -40,7 +41,22 @@ index c326a67..db5a12e 100644
    let lastCursor = $state<AssetCursor>();
  
    $effect(() => {
-@@ -470,6 +487,12 @@
+@@ -450,6 +468,14 @@
+     return 'PhotoViewer';
+   });
+ 
++  // Dragging does the same, and so do the arrow keys. A panorama turns instead.
++  const hasNoArrows = $derived(
++    harrborFeatures.isOn('no_arrows') &&
++      harrborFeatures.isOn('smooth_swipe') &&
++      viewerKind !== 'ImagePanaramaViewer' &&
++      asset.exifInfo?.projectionType !== ProjectionType.EQUIRECTANGULAR,
++  );
++
+   const showActivityStatus = $derived(
+     $slideshowState === SlideshowState.None &&
+       isShared &&
+@@ -470,6 +496,12 @@
        !assetViewerManager.isShowEditor,
    );
  
@@ -53,7 +69,32 @@ index c326a67..db5a12e 100644
    const onSwipe = (event: SwipeCustomEvent) => {
      if (assetViewerManager.zoom > 1) {
        return;
-@@ -580,7 +603,7 @@
+@@ -543,7 +575,7 @@
+   {/if}
+ 
+   {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && previousAsset}
+-    <div class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start">
++    <div class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start" class:hidden={hasNoArrows}>
+       <PreviousAssetAction onPreviousAsset={() => navigateAsset('previous')} />
+     </div>
+   {/if}
+@@ -558,6 +590,7 @@
+         loopVideo={true}
+         onPreviousAsset={() => navigateAsset('previous')}
+         onNextAsset={() => navigateAsset('next')}
++        beside={{ previous: previousAsset, next: nextAsset }}
+         onClose={closeViewer}
+         onVideoEnded={() => navigateAsset()}
+         onVideoStarted={handleVideoStarted}
+@@ -572,6 +605,7 @@
+         loopVideo={$slideshowState !== SlideshowState.PlaySlideshow}
+         onPreviousAsset={() => navigateAsset('previous')}
+         onNextAsset={() => navigateAsset('next')}
++        beside={{ previous: previousAsset, next: nextAsset }}
+         onVideoEnded={() => (assetViewerManager.isPlayingMotionPhoto = false)}
+         playOriginalVideo={isPlayingOriginalVideo}
+       />
+@@ -580,7 +614,7 @@
      {:else if viewerKind === 'CropArea'}
        <CropArea {asset} />
      {:else if viewerKind === 'PhotoViewer'}
@@ -62,7 +103,24 @@ index c326a67..db5a12e 100644
      {:else if viewerKind === 'VideoViewer'}
        <VideoViewer
          {asset}
-@@ -633,6 +656,7 @@
+@@ -590,6 +624,7 @@
+         extendedControls
+         onPreviousAsset={() => navigateAsset('previous')}
+         onNextAsset={() => navigateAsset('next')}
++        beside={{ previous: previousAsset, next: nextAsset }}
+         onClose={closeViewer}
+         onVideoEnded={() => navigateAsset()}
+         onVideoStarted={handleVideoStarted}
+@@ -621,7 +656,7 @@
+   </div>
+ 
+   {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && nextAsset}
+-    <div class="col-span-1 col-start-4 row-span-full row-start-1 my-auto justify-self-end">
++    <div class="col-span-1 col-start-4 row-span-full row-start-1 my-auto justify-self-end" class:hidden={hasNoArrows}>
+       <NextAssetAction onNextAsset={() => navigateAsset('next')} />
+     </div>
+   {/if}
+@@ -633,6 +668,7 @@
        class={[
          'row-span-4 row-start-1 overflow-y-auto bg-light transition-all dark:border-l dark:border-s-immich-dark-gray',
          showDetailPanel ? 'w-90' : 'w-100',
@@ -71,14 +129,15 @@ index c326a67..db5a12e 100644
        translate="yes"
      >
 diff --git a/web/src/lib/components/asset-viewer/PhotoViewer.svelte b/web/src/lib/components/asset-viewer/PhotoViewer.svelte
-index a73d98d..de8c446 100644
+index a73d98d..75ba883 100644
 --- a/web/src/lib/components/asset-viewer/PhotoViewer.svelte
 +++ b/web/src/lib/components/asset-viewer/PhotoViewer.svelte
-@@ -6,20 +6,22 @@
+@@ -6,20 +6,23 @@
    import Thumbhash from '#lib/components/Thumbhash.svelte';
    import OcrBoundingBox from '#lib/components/asset-viewer/OcrBoundingBox.svelte';
    import FaceEditor from '#lib/components/asset-viewer/face-editor/FaceEditor.svelte';
-+  import { DRAG_GAP, dragBetween } from '#lib/harrbor/drag-between.ts';
++  import DragBeside from '#lib/harrbor/DragBeside.svelte';
++  import { dragBetween, until } from '#lib/harrbor/drag-between.ts';
 +  import { harrborFeatures } from '#lib/harrbor/features.svelte.ts';
    import { assetViewerManager, type Faces } from '#lib/managers/asset-viewer-manager.svelte.ts';
    import { castManager } from '#lib/managers/cast-manager.svelte.ts';
@@ -100,7 +159,7 @@ index a73d98d..de8c446 100644
    import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
    import { t } from 'svelte-i18n';
    import type { AssetCursor } from './AssetViewer.svelte';
-@@ -31,9 +33,10 @@
+@@ -31,9 +34,10 @@
      onReady?: () => void;
      onError?: () => void;
      onSwipe?: (event: SwipeCustomEvent) => void;
@@ -112,7 +171,7 @@ index a73d98d..de8c446 100644
  
    const { slideshowState, slideshowLook } = slideshowStore;
    const asset = $derived(cursor.current);
-@@ -54,6 +57,54 @@
+@@ -54,6 +58,47 @@
      });
    });
  
@@ -125,13 +184,6 @@ index a73d98d..de8c446 100644
 +    asset.type === AssetTypeEnum.Video
 +      ? getAssetUrls(asset, sharedLink).thumbnail
 +      : getAssetUrls(asset, sharedLink).preview;
-+
-+  const until = async (isTrue: () => boolean, milliseconds: number) => {
-+    const end = performance.now() + milliseconds;
-+    while (!isTrue() && performance.now() < end) {
-+      await new Promise((resolve) => requestAnimationFrame(resolve));
-+    }
-+  };
 +
 +  $effect(() => {
 +    if (!element || !isDraggable) {
@@ -167,20 +219,20 @@ index a73d98d..de8c446 100644
    onDestroy(() => {
      assetViewerManager.clearHighlightedFaces();
      assetViewerManager.hideHiddenPeople();
-@@ -223,7 +274,11 @@
+@@ -223,7 +268,11 @@
    role="presentation"
    ondblclick={onZoom}
    use:zoomImageAction={{ zoomTarget: adaptiveImage }}
 -  {...useSwipe((event) => onSwipe?.(event))}
 +  {...useSwipe((event) => {
-+    if (!isDraggable || event.detail.pointerType === 'mouse') {
++    if (!isDraggable) {
 +      onSwipe?.(event);
 +    }
 +  })}
  >
    <AdaptiveImage
      {asset}
-@@ -300,6 +355,30 @@
+@@ -300,6 +349,23 @@
      {/snippet}
    </AdaptiveImage>
  
@@ -194,23 +246,148 @@ index a73d98d..de8c446 100644
 +    />
 +  {/if}
 +  {#if isDragged}
-+    {#each ['previous', 'next'] as const as side (side)}
-+      {@const neighbour = cover ? undefined : beside[side]}
-+      {#if neighbour || (cover && side)}
-+        <img
-+          src={previewOf(neighbour ?? cover!)}
-+          alt=""
-+          data-testid="drag-{side}"
-+          class="pointer-events-none absolute top-0 size-full object-contain"
-+          style:left={side === 'next' ? `calc(100% + ${DRAG_GAP}px)` : `calc(-100% - ${DRAG_GAP}px)`}
-+        />
-+      {/if}
-+    {/each}
++    <DragBeside
++      previous={cover ?? beside.previous}
++      next={cover ?? beside.next}
++      {sharedLink}
++    />
 +  {/if}
 +
    {#if assetViewerManager.isFaceEditMode && assetViewerManager.imgRef}
      <FaceEditor htmlElement={assetViewerManager.imgRef} {containerWidth} {containerHeight} assetId={asset.id} />
    {/if}
+diff --git a/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte b/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
+index 6f775e2..41e84be 100644
+--- a/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
++++ b/web/src/lib/components/asset-viewer/VideoNativeViewer.svelte
+@@ -6,6 +6,10 @@
+   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+   import { castManager } from '#lib/managers/cast-manager.svelte.ts';
+   import { mediaCapabilitiesManager } from '#lib/managers/media-capabilities-manager.svelte.ts';
++  import DragBeside from '#lib/harrbor/DragBeside.svelte';
++  import { dragBetween, until } from '#lib/harrbor/drag-between.ts';
++  import { harrborFeatures } from '#lib/harrbor/features.svelte.ts';
++  import { SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
+   import { createPreloadedQuery } from '#lib/queries/client.ts';
+   import { getPublicConfigQuery } from '#lib/queries/config-public.query.ts';
+   import { autoPlayVideo, lang, loopVideo as loopVideoPreference } from '#lib/stores/preferences.store.ts';
+@@ -41,12 +45,13 @@
+   import 'media-chrome/menu/media-settings-menu';
+   import 'media-chrome/menu/media-settings-menu-button';
+   import 'media-chrome/menu/media-settings-menu-item';
+-  import { onDestroy, onMount } from 'svelte';
++  import { onDestroy, onMount, tick } from 'svelte';
+   import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
+   import { t } from 'svelte-i18n';
+   import { fade } from 'svelte/transition';
+   import './immich-time-range';
+ 
++  const { slideshowState } = slideshowStore;
+   const query = createPreloadedQuery(getPublicConfigQuery);
+   const publicConfig = $derived(query.data);
+ 
+@@ -62,6 +67,7 @@
+     onVideoEnded?: () => void;
+     onVideoStarted?: () => void;
+     onClose?: () => void;
++    beside?: { previous?: AssetResponseDto | null; next?: AssetResponseDto | null };
+   }
+ 
+   let {
+@@ -76,6 +82,7 @@
+     onVideoEnded = () => {},
+     onVideoStarted = () => {},
+     onClose = () => {},
++    beside,
+   }: Props = $props();
+ 
+   let videoPlayer: HTMLVideoElement | undefined = $state();
+@@ -312,6 +319,9 @@
+   };
+ 
+   const onSwipe = (event: SwipeCustomEvent) => {
++    if (isDraggable) {
++      return;
++    }
+     if (event.detail.direction === 'left') {
+       onNextAsset();
+     } else if (event.detail.direction === 'right') {
+@@ -319,6 +329,32 @@
+     }
+   };
+ 
++  // Dragging, as with pictures.
++  let container = $state<HTMLElement>();
++  let isDragged = $state(false);
++  const isDraggable = $derived(harrborFeatures.isOn('smooth_swipe') && !!beside);
++  $effect(() => {
++    if (!container || !isDraggable) {
++      return;
++    }
++    return dragBetween(container, {
++      isFree: () => !assetViewerManager.isFaceEditMode && $slideshowState === SlideshowState.None,
++      has: (direction) => !!beside?.[direction],
++      onStart: () => (isDragged = true),
++      onLeave: async (direction) => {
++        const { id } = asset;
++        if (direction === 'next') {
++          onNextAsset();
++        } else {
++          onPreviousAsset();
++        }
++        await until(() => asset.id !== id, 4000);
++        await tick();
++      },
++      onEnd: () => (isDragged = false),
++    });
++  });
++
+   let containerWidth = $state(0);
+   let containerHeight = $state(0);
+ 
+@@ -357,10 +393,14 @@
+ {#if showVideo}
+   <div
+     transition:fade={{ duration: assetViewerFadeDuration }}
+-    class="flex h-full place-content-center place-items-center select-none"
++    bind:this={container}
++    class="relative flex h-full place-content-center place-items-center select-none"
+     bind:clientWidth={containerWidth}
+     bind:clientHeight={containerHeight}
+   >
++    {#if isDragged}
++      <DragBeside {...beside} />
++    {/if}
+     {#if castManager.isCasting}
+       <div class="h-full place-content-center place-items-center">
+         <VideoRemoteViewer
+diff --git a/web/src/lib/components/asset-viewer/VideoWrapperViewer.svelte b/web/src/lib/components/asset-viewer/VideoWrapperViewer.svelte
+index b7b49ea..5ecf5d9 100644
+--- a/web/src/lib/components/asset-viewer/VideoWrapperViewer.svelte
++++ b/web/src/lib/components/asset-viewer/VideoWrapperViewer.svelte
+@@ -17,6 +17,7 @@
+     onNextAsset?: () => void;
+     onVideoEnded?: () => void;
+     onVideoStarted?: () => void;
++    beside?: { previous?: AssetResponseDto | null; next?: AssetResponseDto | null };
+   }
+ 
+   let {
+@@ -32,6 +33,7 @@
+     onNextAsset,
+     onVideoEnded,
+     onVideoStarted,
++    beside,
+   }: Props = $props();
+ 
+   const effectiveAssetId = $derived(assetId ?? asset.id);
+@@ -52,5 +54,6 @@
+     {onVideoEnded}
+     {onVideoStarted}
+     {onClose}
++    {beside}
+   />
+ {/if}
 diff --git a/web/src/lib/components/assets/thumbnail/Thumbnail.svelte b/web/src/lib/components/assets/thumbnail/Thumbnail.svelte
 index 5bb1ca3..e083425 100644
 --- a/web/src/lib/components/assets/thumbnail/Thumbnail.svelte

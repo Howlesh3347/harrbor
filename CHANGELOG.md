@@ -3,6 +3,16 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-30
+
+### Added
+- Settings > Apps lists what Harrbor adds to Immich and Wealthfolio, each with a switch.
+- Immich: larger pictures in the grid (pinch, or Ctrl and the mouse wheel), pictures and videos that follow your finger or the mouse from one to the next, without the arrows beside them, small numbers on stacks, stacks in albums, and previews of the newest pictures first.
+- A notification can be pushed away, to either side or up.
+
+### Fixed
+- Immich on the phone: the buttons of a picture's info no longer lie on top of each other, and Back returns to the picture.
+
 ## [0.22.2] - 2026-12-30
 
 ### Fixed
