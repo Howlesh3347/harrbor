@@ -3,6 +3,19 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-30
+
+### Added
+- All pictures that wait go into Gigapixel's own queue, one after another, in the order Foto Scale shows. Harrbor then only brings the results back.
+- When Gigapixel, Harrbor or the PC is closed in the middle, Harrbor says how many pictures were in Gigapixel and how many were still to be queued, and goes on with one press.
+- A picture removed in Foto Scale is cancelled in Gigapixel's cloud queue. If that does not work, its result is thrown away.
+- On the phone: a reminder when pictures are left and nothing moved for the time set in Foto Scale, and a clear message when some failed.
+
+### Fixed
+- Gigapixel no longer comes to the front while Harrbor works it, so nothing flickers and what you type stays where you type it. Its list is cleared when all is done and you are away from the PC, because it asks about every picture.
+- The Scale factor is always taken, also while Gigapixel is minimised. It then says it is in a different place than it is.
+- A picture that does not come back while later ones do is tried again.
+
 ## [0.21.6] - 2026-12-30
 
 ### Fixed

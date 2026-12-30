@@ -68,8 +68,16 @@ class Gigapixel {
   Future<bool> write(GigapixelPart field, String text) async =>
       await _ask<bool>('write', [field.index, text]) ?? false;
 
-  /// Its minimised window, up behind all others or down again.
-  Future<bool> behind(bool up) async => await _ask<bool>('behind', up) ?? false;
+  /// Holds the mouse over a part, for buttons that only show then. Your own
+  /// mouse stays where it is.
+  Future<bool> hover(GigapixelPart part) async =>
+      await _ask<bool>('hover', part.index) ?? false;
+
+  /// A different text for every time it was started, empty while it is closed.
+  Future<String> run() async => await _ask<String>('run') ?? '';
+
+  /// Seconds since you last touched the mouse or keyboard.
+  Future<int> idle() async => await _ask<int>('idle') ?? 0;
 
   /// Adds a picture to the open Gigapixel, or starts it.
   Future<bool> open(File file) async =>
@@ -104,6 +112,15 @@ extension GigapixelLook on List<GigapixelPart> {
       (p) => p.kind == 'button' && p.place.contains(label.place.center),
     ).firstOrNull;
   }
+
+  /// "Are you sure you want to close this image?", a window of its own.
+  GigapixelPart? get closeQuestion =>
+      where((p) => p.kind == 'text' && p.name.startsWith('Are you sure you want to close')).firstOrNull;
+
+  /// The button below a question, not the one in its title bar.
+  GigapixelPart? answer(GigapixelPart question, String name) => where(
+        (p) => p.kind == 'button' && p.name == name && p.place.top > question.place.bottom,
+      ).firstOrNull;
 
   /// How many pictures are on their way through the cloud: the number beside
   /// "Cloud queue", which is only there when there are any.
@@ -152,6 +169,42 @@ extension GigapixelLook on List<GigapixelPart> {
   }
 }
 
+/// What Harrbor asks before it goes on with pictures for Gigapixel.
+class UpscaleQuestion {
+  const UpscaleQuestion({required this.waiting, this.lost = 0, this.interrupted = false});
+
+  /// Still to be queued.
+  final int waiting;
+
+  /// Were in Gigapixel's queue when it, or the PC, was closed.
+  final int lost;
+
+  /// The queueing itself was cut off.
+  final bool interrupted;
+
+  static String _pictures(int n) => n == 1 ? '1 picture' : '$n pictures';
+
+  String get title => switch ((lost, waiting)) {
+        (> 0, 0) => '${_pictures(lost)} in Gigapixel did not finish',
+        (> 0, _) => '${_pictures(lost + waiting)} for Gigapixel did not finish',
+        _ when interrupted => '${_pictures(waiting)} still to be queued',
+        _ => '${_pictures(waiting)} ${waiting == 1 ? 'waits' : 'wait'} for Gigapixel',
+      };
+
+  String get message => switch ((lost, waiting)) {
+        (> 0, 0) => "Gigapixel closed while ${lost == 1 ? 'it was' : 'they were'} in its queue.",
+        (> 0, _) => "Gigapixel closed with $lost in its queue and $waiting still to be queued.",
+        _ when interrupted => 'Harrbor closed while they were being queued.',
+        _ => 'Gigapixel upscales them in the background.',
+      };
+
+  String get action => lost > 0
+      ? 'Open Gigapixel'
+      : interrupted
+          ? 'Resume'
+          : 'Upscale';
+}
+
 /// When pictures go to Gigapixel.
 enum UpscaleWhen {
   ask('Ask first'),
@@ -167,20 +220,23 @@ enum UpscaleWhen {
 
 /// Lets Gigapixel upscale what waits in Foto Scale, in the background.
 ///
-/// With [UpscaleWhen.ask] it says once that pictures wait, and starts when you
-/// call [process]. That counts until the queue is empty.
+/// With [UpscaleWhen.ask] it asks once, see [UpscaleQuestion], and starts when
+/// you call [process]. That counts until the queue is empty.
 ///
-/// Each picture gets a folder of its own. Gigapixel puts the result beside it,
-/// empty at first and whole once it has come from Topaz's computers. Gigapixel
-/// itself decides how many are worked on at once. The folder is deleted when
+/// All of them go into Gigapixel's own queue one after another, in the order of
+/// Foto Scale. Each picture gets a folder of its own. Gigapixel puts the result
+/// beside it once it has come from Topaz's computers. The folder is deleted when
 /// Foto Scale says that the result is in Immich, not before.
+///
+/// When Gigapixel closes, what it had not finished is lost. Those pictures wait
+/// for your word again, and are then sent once more.
 class UpscaleWorker extends ChangeNotifier {
   UpscaleWorker({
     required this.client,
     required this.folder,
     this.gigapixel = const Gigapixel(),
     this.when = _always,
-    this.onWaiting,
+    this.onAsk,
     this.onDone,
     this.every = const Duration(seconds: 20),
     this.whileBusy = const Duration(seconds: 4),
@@ -196,7 +252,7 @@ class UpscaleWorker extends ChangeNotifier {
   final UpscaleWhen Function() when;
 
   /// Pictures wait for your word. Called again only when there are more.
-  final void Function(int count)? onWaiting;
+  final void Function(UpscaleQuestion question)? onAsk;
 
   /// All of them are in Immich.
   final void Function(int count)? onDone;
@@ -207,16 +263,31 @@ class UpscaleWorker extends ChangeNotifier {
   final Duration pause;
   final DateTime Function() now;
 
-  /// More wait in Foto Scale, so a break in the middle loses little, and the
-  /// connection stays usable: each is some 50 MB up and 100 MB down.
-  static const int most = 4;
-  static const Duration _patience = Duration(hours: 3);
+  /// Sent in one turn. In between, results are brought back.
+  static const int most = 5;
+
+  /// Without any result.
+  static const Duration _patience = Duration(hours: 2);
+
+  /// Gigapixel works on two at once, in order. One that this many later ones
+  /// have passed does not come any more.
+  static const int _passed = 6;
 
   /// What one look counts for. The same as [pause], except in tests.
   static const Duration _look = Duration(milliseconds: 500);
 
   /// Sent to Gigapixel, by job, and since when.
   final Map<int, DateTime> _rendering = {};
+
+  /// How many that were sent later are back already.
+  final Map<int, int> _passedBy = {};
+  DateTime? _lastResult;
+
+  /// Sent to a Gigapixel that has been closed since.
+  final Set<int> _lost = {};
+
+  /// Removed in Foto Scale while Gigapixel has them.
+  final Set<int> _unwanted = {};
 
   /// Pictures still in Gigapixel's list that can go.
   final Set<String> _toRemove = {};
@@ -229,12 +300,24 @@ class UpscaleWorker extends ChangeNotifier {
   int _toldAbout = 0;
   int _finished = 0;
 
+  /// What to ask you now. Null when there is nothing to ask.
+  UpscaleQuestion? get question {
+    if (_lost.isEmpty && (_waiting == 0 || isApproved)) return null;
+    return UpscaleQuestion(waiting: _waiting, lost: _lost.length, interrupted: _interrupted);
+  }
+
+  /// Exists while a queue is being worked on, also when Harrbor closes.
+  File get _going => File('${folder.path}${_slash}going');
+  bool _interrupted = false;
+
   bool get isApproved => when() == UpscaleWhen.always || _approved;
   bool _approved = false;
+  bool _resume = false;
 
   /// Your word to start with what waits.
   Future<void> process() async {
     _approved = true;
+    _resume = true;
     _restUntil = null;
     notifyListeners();
     while (_busy && !_ended) {
@@ -294,12 +377,15 @@ class UpscaleWorker extends ChangeNotifier {
       if (_problem.isEmpty && '${state['problem'] ?? ''}'.isNotEmpty) {
         await api.upscale('POST', '', body: {'problem': ''});
       }
-      await _clear(api, {for (final j in taken) (j['id'] as num).toInt()});
+      final run = await gigapixel.run();
+      await _clear(api, {for (final j in taken) (j['id'] as num).toInt()}, run);
       if (_waiting == 0 && taken.isEmpty) {
         _rendering.clear();
+        _lost.clear();
         _toldAbout = 0;
         if (!_handing) {
-          _approved = false;
+          _approved = _interrupted = false;
+          if (await _going.exists()) await _going.delete();
           if (_finished > 0) onDone?.call(_finished);
           _finished = 0;
         }
@@ -310,21 +396,32 @@ class UpscaleWorker extends ChangeNotifier {
         return await _say(api, _missing);
       }
       if (_problem == _missing) await _say(api, '');
+      final resume = _resume;
+      _resume = false;
+      _lost.clear();
       for (final job in taken) {
-        await _follow(api, job);
+        await _follow(api, job, run, again: resume || when() == UpscaleWhen.always);
       }
       _rendering.removeWhere((id, _) => !taken.any((j) => j['id'] == id));
       await _tidyList();
-      if (!isApproved) {
-        if (_waiting > _toldAbout) onWaiting?.call(_waiting);
-        _toldAbout = _waiting;
+      // Closed in the middle: not opened again without your word.
+      if (_lost.isNotEmpty) _approved = false;
+      if (!isApproved || _lost.isNotEmpty) {
+        _interrupted = _interrupted || await _going.exists();
+        final count = _waiting + _lost.length;
+        if (count > _toldAbout) onAsk?.call(question!);
+        _toldAbout = count;
         return;
       }
+      _interrupted = false;
+      _toldAbout = 0;
+      if (!await _going.exists()) await _going.create(recursive: true);
       if (isResting) return;
       // Opening one would change the picture you are looking at.
-      while (!_ended && _rendering.length < most && !await gigapixel.inFront()) {
+      for (var i = 0; i < most && !_ended && !await gigapixel.inFront(); i++) {
         final next = (await api.upscale('POST', '/next'))['job'];
         if (next is! Map) break;
+        _waiting = _waiting > 0 ? _waiting - 1 : 0;
         await _begin(api, Map<String, dynamic>.from(next));
         if (_problem.isNotEmpty) break;
       }
@@ -345,22 +442,28 @@ class UpscaleWorker extends ChangeNotifier {
     await api.upscale('POST', '', body: {'problem': problem});
   }
 
-  /// One that was sent before: brings the result back when it is there.
-  Future<void> _follow(HarrborApiClient api, Map<String, dynamic> job) async {
+  /// One that was sent before: brings the result back when it is there. One that
+  /// went down with an earlier [run] is sent [again], or waits for your word.
+  Future<void> _follow(HarrborApiClient api, Map<String, dynamic> job, String run, {required bool again}) async {
     final id = (job['id'] as num).toInt();
     final place = _place(id);
     final result = await _result(place);
     if (result == null) {
-      // Harrbor was closed before it was sent, or it never came.
       // Harrbor may have been started again since. Without the note it was never
-      // sent, with it it must not be sent, and paid, again.
+      // sent.
       final note = _note(place);
-      final since = _rendering[id] ?? (await note.exists() ? await note.lastModified() : null);
-      if (since != null) _rendering[id] = since;
-      if (since == null) {
-        await _giveUp(api, id, 'back', true);
-      } else if (now().difference(since) > _patience) {
-        await _giveUp(api, id, 'failed', 'Cloud render did not finish.');
+      if (!await note.exists()) return _giveUp(api, id, 'back', true);
+      if (await note.readAsString() != run) {
+        if (again) return _giveUp(api, id, 'back', true);
+        _rendering.remove(id);
+        _lost.add(id);
+        return;
+      }
+      final since = _rendering[id] ??= await note.lastModified();
+      final last = _lastResult;
+      final still = now().difference(last != null && last.isAfter(since) ? last : since);
+      if (still > _patience || (_passedBy[id] ?? 0) >= _passed) {
+        await _giveUp(api, id, 'failed', 'Gigapixel did not bring this picture back.');
       }
       return;
     }
@@ -368,7 +471,7 @@ class UpscaleWorker extends ChangeNotifier {
     if (size == 0) {
       _rendering.putIfAbsent(id, now);
       if (now().difference(_rendering[id]!) > _patience) {
-        await _giveUp(api, id, 'failed', 'Cloud render did not finish.');
+        await _giveUp(api, id, 'failed', 'Gigapixel did not bring this picture back.');
       }
       return;
     }
@@ -382,12 +485,19 @@ class UpscaleWorker extends ChangeNotifier {
       return _giveUp(api, id, 'failed', 'The result was not the expected picture.');
     }
     // Its folder stays until it is in Immich, see [_clear].
-    _rendering.remove(id);
+    final sent = _rendering.remove(id);
+    _passedBy.remove(id);
+    _lastResult = now();
+    if (sent != null) {
+      for (final MapEntry(:key, :value) in _rendering.entries) {
+        if (value.isBefore(sent)) _passedBy[key] = (_passedBy[key] ?? 0) + 1;
+      }
+    }
     _handing = true;
     _toRemove.addAll(await _originals(_place(id)));
   }
 
-  /// Written once Gigapixel has taken the picture.
+  /// Written once Gigapixel has taken the picture, with the run it was.
   File _note(Directory place) => File('${place.path}${_slash}sent');
 
   /// Whether a PNG or JPEG has its end.
@@ -406,7 +516,7 @@ class UpscaleWorker extends ChangeNotifier {
 
   /// Deletes the folders of pictures that are in Immich, and anything left over
   /// from before.
-  Future<void> _clear(HarrborApiClient api, Set<int> taken) async {
+  Future<void> _clear(HarrborApiClient api, Set<int> taken, String run) async {
     _handing = false;
     if (!await folder.exists()) return;
     final here = <int>{};
@@ -420,15 +530,96 @@ class UpscaleWorker extends ChangeNotifier {
       switch (states[id]) {
         case 'finished':
           if (await _forget(id)) _finished++;
-        // Given back, or removed there.
-        case 'waiting' || 'gone':
+        case 'waiting':
           await _forget(id);
+        // Removed there.
+        case 'gone':
+          await _drop(id, run);
         case 'failed':
           break; // Kept: you can try again in Foto Scale.
         default:
           _handing = true;
       }
     }
+  }
+
+  /// Not wanted any more. As long as Gigapixel may still write its result, the
+  /// folder stays, or that render would never end.
+  Future<void> _drop(int id, String run) async {
+    final note = _note(_place(id));
+    final result = await _result(_place(id));
+    final comes = await note.exists() &&
+        run.isNotEmpty &&
+        await note.readAsString() == run &&
+        (result == null || !await _isWhole(result, await result.length())) &&
+        now().difference(await note.lastModified()) < const Duration(days: 1);
+    if (!comes) {
+      _unwanted.remove(id);
+      await _forget(id);
+      return;
+    }
+    _handing = true;
+    if (_unwanted.add(id) && !await gigapixel.inFront() && await _cancel(id)) {
+      _unwanted.remove(id);
+      await _forget(id);
+    }
+  }
+
+  /// Takes a picture out of Gigapixel's cloud queue. False when that did not
+  /// work: then its result is thrown away once it is there.
+  Future<bool> _cancel(int id) async {
+    GigapixelPart? entry(List<GigapixelPart> all) => all
+        .where((p) => p.kind == 'text' && p.name.startsWith('harrbor-$id-cloud') && !p.place.isEmpty)
+        .firstOrNull;
+    final open = (await gigapixel.look()).text(_queue);
+    if (open == null || !await gigapixel.press(open)) return false;
+    try {
+      final there = await _until(const Duration(seconds: 3), entry);
+      if (there == null || !await gigapixel.hover(there)) return false;
+      final all = await gigapixel.look();
+      final line = entry(all);
+      if (line == null) return false;
+      // Only one that is not finished has a cross, and only under the mouse. It
+      // is left of the button with the dots.
+      final buttons = all
+          .where((p) =>
+              p.kind == 'button' &&
+              p.name.isEmpty &&
+              p.place.left > line.place.right &&
+              (p.place.center.dy - line.place.center.dy).abs() < 40)
+          .toList()
+        ..sort((a, b) => a.place.left.compareTo(b.place.left));
+      final works = all.any((p) =>
+          p.kind == 'text' && p.name.endsWith('%') && (p.place.center.dy - line.place.center.dy).abs() < 40);
+      if (buttons.length != 2 || !works || !await gigapixel.press(buttons.first)) return false;
+      return await _until(const Duration(seconds: 5), (all) => entry(all) == null ? true : null) ?? false;
+    } finally {
+      await _makeWay();
+    }
+  }
+
+  static const _queue = 'Cloud queue';
+
+  /// Closes what lies over Gigapixel's window: the cloud queue, and a question
+  /// about closing a picture.
+  Future<void> _makeWay() async {
+    final all = await gigapixel.look();
+    if (all.closeQuestion case final box?) {
+      if (all.answer(box, 'Cancel') case final no?) await gigapixel.press(no);
+    }
+    final title = all
+        .where((p) => p.kind == 'text' && p.name.startsWith('Cloud render queue') && !p.place.isEmpty)
+        .firstOrNull
+        ?.place;
+    if (title == null) return;
+    final cross = all
+        .where((p) =>
+            p.kind == 'button' &&
+            p.place.left > title.right &&
+            (p.place.center.dy - title.center.dy).abs() < title.height)
+        .toList()
+      ..sort((a, b) => a.place.left.compareTo(b.place.left));
+    if (cross.isNotEmpty) await gigapixel.press(cross.last);
   }
 
   Future<List<String>> _originals(Directory place) async => [
@@ -460,6 +651,7 @@ class UpscaleWorker extends ChangeNotifier {
   /// next turn tries again.
   Future<bool> _forget(int id) async {
     _rendering.remove(id);
+    _passedBy.remove(id);
     final place = _place(id);
     try {
       _toRemove.addAll(await _originals(place));
@@ -481,7 +673,9 @@ class UpscaleWorker extends ChangeNotifier {
       final scale = (job['factor'] as num).toDouble();
       await _render(file, factor: scale, model: '${job['model']}');
       _rendering[id] = now();
-      await _note(place).writeAsString(scale.toStringAsFixed(2));
+      final note = _note(place);
+      await note.writeAsString(await gigapixel.run());
+      await note.setLastModified(now());
       await _say(api, '');
       await api.upscale('POST', '/$id', body: {'note': 'Cloud render, ${scale.toStringAsFixed(2)}x'});
     } on GigapixelProblem catch (err) {
@@ -492,12 +686,9 @@ class UpscaleWorker extends ChangeNotifier {
       } else {
         await _giveUp(api, id, 'failed', err.message);
       }
-      await _tidyList();
     } on Exception {
       await _giveUp(api, id, 'back', true);
       rethrow;
-    } finally {
-      await gigapixel.behind(false);
     }
   }
 
@@ -544,8 +735,6 @@ class UpscaleWorker extends ChangeNotifier {
           await has(factor, const Duration(seconds: 5));
     }
 
-    if (await write()) return true;
-    await gigapixel.behind(true);
     for (var i = 0; i < 4; i++) {
       if (await write()) return true;
     }
@@ -554,6 +743,7 @@ class UpscaleWorker extends ChangeNotifier {
 
   Future<void> _render(File file, {required double factor, required String model}) async {
     final name = file.path.split(_slash).last;
+    await _makeWay();
     if (!await gigapixel.open(file)) {
       throw const GigapixelProblem('Gigapixel did not start.', forAll: true);
     }
@@ -626,13 +816,28 @@ class UpscaleWorker extends ChangeNotifier {
   }
 
   /// Takes finished pictures out of Gigapixel's list, only Harrbor's own.
+  /// Gigapixel asks about each in a window of its own, so this waits until all is
+  /// done and you are not at the PC.
   Future<void> _tidyList() async {
-    if (_toRemove.isEmpty || await gigapixel.inFront()) return;
-    for (final name in _toRemove.toList()) {
-      final bin = (await gigapixel.look()).row(name).where((p) => p.kind == 'button').lastOrNull;
-      // Not in the list any more, or scrolled out of it.
-      if (bin == null || await gigapixel.press(bin)) _toRemove.remove(name);
+    if (_toRemove.isEmpty || _rendering.isNotEmpty || _lost.isNotEmpty) return;
+    if (await gigapixel.inFront() || await gigapixel.idle() < 60) return;
+    // The list only knows the lines in view; others move up as these go.
+    for (var some = true; some && !_ended && _toRemove.isNotEmpty;) {
+      some = false;
+      for (final name in _toRemove.toList()) {
+        if (await gigapixel.idle() < 5) return;
+        final bin = (await gigapixel.look()).row(name).where((p) => p.kind == 'button').lastOrNull;
+        if (bin == null || !await gigapixel.press(bin)) continue;
+        _toRemove.remove(name);
+        some = true;
+        final yes = await _until(const Duration(seconds: 1), (all) {
+          final box = all.closeQuestion;
+          return box == null ? null : all.answer(box, 'Close');
+        });
+        if (yes != null) await gigapixel.press(yes);
+      }
     }
+    _toRemove.clear();
   }
 }
 

@@ -289,26 +289,23 @@ class _HarrborShellState extends State<HarrborShell>
   String? _upscaleQuestion;
   static const String _upscaleNotice = 'harrbor:upscale';
 
-  void _askToUpscale(SystemNotices system, int count) {
+  void _askToUpscale(SystemNotices system, UpscaleQuestion question) {
     if (!mounted) return;
     final notifications = widget.runtime.notifications;
-    final title = count == 1
-        ? '1 picture waits for Gigapixel'
-        : '$count pictures wait for Gigapixel';
     if (_upscaleQuestion case final old?) notifications.dismiss(old);
     _upscaleQuestion = notifications.show(
-      title: title,
-      message: 'Gigapixel upscales them in the background.',
+      title: question.title,
+      message: question.message,
       icon: Icons.auto_awesome_outlined,
-      actionLabel: 'Upscale',
+      actionLabel: question.action,
       onAction: _upscale,
       autoDismiss: Duration.zero,
     );
     unawaited(system.show(ServerNotice(
       id: _upscaleNotice,
       app: _upscaleNotice,
-      title: title,
-      message: 'Click to upscale them in the background.',
+      title: question.title,
+      message: '${question.message} Click to go on.',
       at: '',
     )));
   }
@@ -360,7 +357,7 @@ class _HarrborShellState extends State<HarrborShell>
           device: _device,
           fallback: UpscaleWhen.ask.name,
         )),
-        onWaiting: (count) => _askToUpscale(system, count),
+        onAsk: (question) => _askToUpscale(system, question),
         onDone: (count) {
           final many = count == 1 ? '1 picture is' : '$count pictures are';
           _tell(system, title: '$many upscaled', message: 'In Immich now.', app: 'immich');

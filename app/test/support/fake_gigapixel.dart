@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/painting.dart';
 import 'package:harrbor_app/services/gigapixel.dart';
 
-/// Gigapixel 1.5.2 as it describes itself to Windows (seen 27 Dec 2026).
+/// Gigapixel 1.5.2 as it describes itself to Windows (seen 27 and 30 Dec 2026).
 class FakeGigapixel extends Gigapixel {
   FakeGigapixel();
 
@@ -34,6 +34,39 @@ class FakeGigapixel extends Gigapixel {
 
   final Map<String, File> sent = {};
 
+  /// How often each was sent.
+  final List<String> order = [];
+
+  /// Closed and, once a picture is opened, started again: its queue is gone.
+  int _run = 1;
+  bool closed = false;
+  void close() {
+    closed = true;
+    cloud = 0;
+    list.clear();
+    sent.clear();
+  }
+
+  @override
+  Future<String> run() async => closed ? '' : '$_run';
+
+  /// You are away from the PC.
+  int away = 600;
+
+  @override
+  Future<int> idle() async => away;
+
+  File? _closing;
+  bool _queueOpen = false;
+  String? _under;
+  final List<String> cancelled = [];
+
+  @override
+  Future<bool> hover(GigapixelPart part) async {
+    _under = part.name;
+    return true;
+  }
+
   /// How many are in the cloud, as it says beside "Cloud queue".
   int cloud = 0;
 
@@ -48,6 +81,12 @@ class FakeGigapixel extends Gigapixel {
 
   @override
   Future<bool> open(File file) async {
+    if (closed) {
+      closed = false;
+      _run++;
+    }
+    // The question about the last one stays in the way.
+    if (_closing != null) return true;
     if (!unknown.contains(file.path.split('.').last)) {
       // It starts with the scale used last.
       list.add((file: file, scale: ['4.00x']));
@@ -75,8 +114,8 @@ class FakeGigapixel extends Gigapixel {
       add('text', label, at.deflate(10), on: on);
     }
 
-    if (list.isEmpty) return parts;
-    add('window', nameOf(list.last.file), const Rect.fromLTWH(0, 0, 2560, 1528));
+    if (list.isEmpty && cloud == 0) return parts;
+    add('window', list.isEmpty ? '' : nameOf(list.last.file), const Rect.fromLTWH(0, 0, 2560, 1528));
     add('other', '', const Rect.fromLTWH(0, 0, 2560, 1528));
     for (final (i, f) in const [2, 4, 6].indexed) {
       button('${f}x', Rect.fromLTWH(2205.0 + 67 * i, 415, 64, 42), does: () {
@@ -84,7 +123,7 @@ class FakeGigapixel extends Gigapixel {
         _calculating = 2;
       });
     }
-    add('text', 'Cloud queue', const Rect.fromLTWH(133, 1288, 109, 22));
+    add('text', 'Cloud queue', const Rect.fromLTWH(133, 1288, 109, 22), does: () => _queueOpen = true);
     if (cloud > 0) add('text', '$cloud', const Rect.fromLTWH(262, 1288, 9, 22));
     add('text', 'Scale factor', const Rect.fromLTWH(2148, 487, 90, 19));
     add('field', '', const Rect.fromLTWH(2244, 472, 268, 48));
@@ -102,7 +141,34 @@ class FakeGigapixel extends Gigapixel {
       add('text', item.scale.first, Rect.fromLTWH(1111, top + 18, 48, 22));
       add('text', model, Rect.fromLTWH(1431, top + 18, 93, 22));
       button('bin ${nameOf(item.file)}', Rect.fromLTWH(2020, top + 9, 48, 42),
-          named: false, does: () => list.remove(item));
+          named: false, does: () => _closing = item.file);
+    }
+    if (_closing case final file?) {
+      add('text', 'Are you sure you want to close this image? Any unsaved changes will be lost.',
+          const Rect.fromLTWH(48, 61, 601, 21));
+      button('Close', const Rect.fromLTWH(615, 1, 52, 44), does: () => _closing = null);
+      button('Close', const Rect.fromLTWH(397, 114, 121, 36), does: () {
+        list.removeWhere((i) => i.file == file);
+        _closing = null;
+      });
+      button('Cancel', const Rect.fromLTWH(528, 114, 121, 36), does: () => _closing = null);
+    }
+    if (_queueOpen) {
+      add('text', 'Cloud render queue', const Rect.fromLTWH(655, 396, 171, 22));
+      button('shut', const Rect.fromLTWH(1871, 376, 60, 62), named: false, does: () => _queueOpen = false);
+      for (final (i, MapEntry(:key, :value)) in sent.entries.toList().reversed.indexed) {
+        final top = 633.0 + 84 * i;
+        add('text', nameOf(value), Rect.fromLTWH(804, top, 352, 13));
+        if (value.existsSync()) continue;
+        add('text', '36%', Rect.fromLTWH(1480, top, 40, 20));
+        if (_under != nameOf(value)) continue;
+        button('cancel $key', Rect.fromLTWH(1790, top - 15, 60, 60), named: false, does: () {
+          cancelled.add(key);
+          sent.remove(key);
+          cloud--;
+        });
+        button('dots', Rect.fromLTWH(1858, top - 15, 60, 60), named: false);
+      }
     }
     if (_asking) {
       button('Continue', const Rect.fromLTWH(1200, 700, 160, 50), does: () {
@@ -120,30 +186,19 @@ class FakeGigapixel extends Gigapixel {
     final name = nameOf(f);
     final result = File('${f.path.substring(0, f.path.lastIndexOf('.'))}-cloud-wonder 4-6x.png');
     sent[name] = result;
+    order.add(name);
   }
-
-  /// Only takes text after its window was up once.
-  bool shy = false;
-
-  bool raised = false;
 
   /// Took itself for a plug-in of the program that opened the picture.
   bool plugIn = false;
 
   @override
-  Future<bool> behind(bool up) async {
-    if (up) shy = false;
-    raised = up;
-    return true;
-  }
-
-  @override
   Future<bool> write(GigapixelPart field, String text) async {
-    if (field.place.top == 472 && writable && !shy) {
+    if (field.place.top == 472 && writable) {
       list.last.scale[0] = '${text}x';
       _calculating = 2;
     }
-    return true;
+    return writable;
   }
 
   @override

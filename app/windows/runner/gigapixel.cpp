@@ -391,65 +391,102 @@ EncodableValue Look(Eyes& eyes) {
   return EncodableValue(parts);
 }
 
-// Presses a part of the last look.
-EncodableValue Press(Eyes& eyes, int index) {
-  if (index < 0 || index >= static_cast<int>(eyes.seen.size())) {
-    return EncodableValue(false);
-  }
-  ComPtr<IUIAutomationInvokePattern> button;
-  if (FAILED(eyes.seen[index]->GetCurrentPatternAs(UIA_InvokePatternId,
-                                                   IID_PPV_ARGS(&button))) ||
-      !button) {
-    return EncodableValue(false);
-  }
-  StayHere here;
-  const bool ok = SUCCEEDED(button->Invoke());
-  here.Keep(700);
-  return EncodableValue(ok);
-}
-
-// Writes into a field of the last look and presses Enter. Its fields take
-// nothing through accessibility, so its own window gets the messages of a click
-// and of keys. Your mouse, keyboard and window in front are not involved.
-EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
-  if (index < 0 || index >= static_cast<int>(eyes.seen.size())) {
-    return EncodableValue(false);
-  }
+// Where the middle of a part (or another place |across| it) is in its window.
+bool SpotOf(Eyes& eyes, int index, double across, POINT* spot) {
   const HWND window = eyes.inside[index];
   RECT at{};
   if (!IsWindow(window) ||
       FAILED(eyes.seen[index]->get_CachedBoundingRectangle(&at)) ||
       at.right <= at.left || at.bottom <= at.top) {
-    return EncodableValue(false);
+    return false;
   }
-  POINT spot{at.left + (at.right - at.left) * 3 / 4, (at.top + at.bottom) / 2};
-  if (IsIconic(window) || at.left < -20000) {
-    // Minimised, it lies far outside the screen, and so do its parts. They were
-    // looked at a moment ago: it can be up again by now. The window among them
-    // starts where its contents do.
-    RECT all{};
-    bool found = false;
-    for (size_t i = 0; i < eyes.seen.size() && !found; i++) {
-      CONTROLTYPEID type = 0;
-      found = eyes.inside[i] == window &&
-              SUCCEEDED(eyes.seen[i]->get_CachedControlType(&type)) &&
-              type == UIA_WindowControlTypeId &&
-              SUCCEEDED(eyes.seen[i]->get_CachedBoundingRectangle(&all));
+  const POINT place{at.left + static_cast<LONG>((at.right - at.left) * across),
+                    (at.top + at.bottom) / 2};
+  const auto fits = [](const POINT& p) {
+    return p.x >= 0 && p.y >= 0 && p.x < 16000 && p.y < 16000;
+  };
+  *spot = place;
+  if (ScreenToClient(window, spot) && fits(*spot)) return true;
+  // The window went up or down since the look. Its parts moved along with the
+  // frame that holds them all: the widest one.
+  RECT frame{};
+  for (size_t i = 0; i < eyes.seen.size(); i++) {
+    CONTROLTYPEID type = 0;
+    RECT r{};
+    if (eyes.inside[i] != window ||
+        FAILED(eyes.seen[i]->get_CachedControlType(&type)) ||
+        type == UIA_WindowControlTypeId ||
+        FAILED(eyes.seen[i]->get_CachedBoundingRectangle(&r))) {
+      continue;
     }
-    if (!found) return EncodableValue(false);
-    spot.x -= all.left;
-    spot.y -= all.top;
-  } else if (!ScreenToClient(window, &spot)) {
+    if (r.right - r.left > frame.right - frame.left) frame = r;
+  }
+  *spot = {place.x - frame.left, place.y - frame.top};
+  return fits(*spot);
+}
+
+// Clicks with messages to the window itself. Your mouse is not involved, and the
+// window does not come to the front for it.
+bool Click(HWND window, POINT spot) {
+  const LPARAM place = MAKELPARAM(spot.x, spot.y);
+  const bool ok = PostMessageW(window, WM_MOUSEMOVE, 0, place) &&
+                  PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, place);
+  Sleep(60);
+  return PostMessageW(window, WM_LBUTTONUP, 0, place) && ok;
+}
+
+// Presses a part of the last look.
+EncodableValue Press(Eyes& eyes, int index) {
+  if (index < 0 || index >= static_cast<int>(eyes.seen.size())) {
     return EncodableValue(false);
   }
-  const LPARAM place = MAKELPARAM(spot.x, spot.y);
+  StayHere here;
+  POINT spot{};
+  bool ok = SpotOf(eyes, index, .5, &spot) && Click(eyes.inside[index], spot);
+  if (!ok) {
+    // Not in view. This way it can come to the front for a moment.
+    ComPtr<IUIAutomationInvokePattern> button;
+    ok = SUCCEEDED(eyes.seen[index]->GetCurrentPatternAs(
+             UIA_InvokePatternId, IID_PPV_ARGS(&button))) &&
+         button && SUCCEEDED(button->Invoke());
+  }
+  here.Keep(ok ? 250 : 0);
+  return EncodableValue(ok);
+}
+
+// Holds the mouse over a part, for buttons that only show then.
+EncodableValue Hover(Eyes& eyes, int index) {
+  POINT spot{};
+  if (index < 0 || index >= static_cast<int>(eyes.seen.size()) ||
+      !SpotOf(eyes, index, .5, &spot)) {
+    return EncodableValue(false);
+  }
+  const HWND window = eyes.inside[index];
+  bool ok = PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(spot.x, spot.y));
+  Sleep(150);
+  ok = PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(spot.x + 3, spot.y)) && ok;
+  Sleep(400);
+  return EncodableValue(ok);
+}
+
+// Writes into a field of the last look and presses Enter. False when the field
+// did not get the cursor: the keys would be shortcuts then.
+EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
+  POINT spot{};
+  if (index < 0 || index >= static_cast<int>(eyes.seen.size()) ||
+      !SpotOf(eyes, index, .75, &spot)) {
+    return EncodableValue(false);
+  }
+  const HWND window = eyes.inside[index];
   StayHere here;
   // It ignores keys while it does not think it has the keyboard. It is only
   // told so: the keyboard stays with your window.
-  bool ok = PostMessageW(window, WM_SETFOCUS, 0, 0) &&
-            PostMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, place) &&
-            PostMessageW(window, WM_LBUTTONUP, 0, place);
-  here.Keep(200);
+  bool ok = PostMessageW(window, WM_SETFOCUS, 0, 0) && Click(window, spot);
+  BOOL cursor = FALSE;
+  for (int i = 0; ok && !cursor && i < 20; i++) {
+    here.Keep(50);
+    eyes.seen[index]->get_CurrentHasKeyboardFocus(&cursor);
+  }
   const auto key = [&](WORD code, bool extended) {
     const UINT scan = MapVirtualKeyW(code, MAPVK_VK_TO_VSC);
     const LPARAM down = 1 | (scan << 16) | (extended ? 1 << 24 : 0);
@@ -457,17 +494,19 @@ EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
     ok = ok && PostMessageW(window, WM_KEYDOWN, code, down) &&
          PostMessageW(window, WM_KEYUP, code, up);
   };
-  key(VK_END, true);
-  for (int i = 0; i < 12; i++) key(VK_BACK, false);
-  here.Keep(100);
-  for (const wchar_t c : text) {
-    ok = ok && PostMessageW(window, WM_CHAR, c, 1);
+  if (cursor) {
+    key(VK_END, true);
+    for (int i = 0; i < 12; i++) key(VK_BACK, false);
+    here.Keep(100);
+    for (const wchar_t c : text) {
+      ok = ok && PostMessageW(window, WM_CHAR, c, 1);
+    }
+    here.Keep(100);
+    key(VK_RETURN, false);
+    here.Keep(300);
   }
-  here.Keep(100);
-  key(VK_RETURN, false);
-  here.Keep(300);
   if (GetForegroundWindow() != window) PostMessageW(window, WM_KILLFOCUS, 0, 0);
-  return EncodableValue(ok);
+  return EncodableValue(ok && cursor);
 }
 
 // Lets the desktop start it, as when you open a picture with it yourself.
@@ -516,40 +555,29 @@ bool StartFromDesktop(const std::wstring& program, const std::wstring& with) {
   return SUCCEEDED(done);
 }
 
-// Brings its minimised window up behind all others, or down again. Some of it
-// is only laid out once it was on screen.
-EncodableValue Behind(bool up) {
-  static std::set<HWND> raised;
-  StayHere here;
-  if (!up) {
-    for (const HWND window : raised) {
-      if (IsWindow(window) && GetForegroundWindow() != window) {
-        ShowWindowAsync(window, SW_SHOWMINNOACTIVE);
-      }
+// Tells one run of Gigapixel from the next, empty while it is closed. What it
+// had not finished is lost with it.
+std::string Run() {
+  for (const DWORD process : Running()) {
+    const HANDLE handle =
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!handle) continue;
+    FILETIME made{}, ended{}, kernel{}, user{};
+    const BOOL ok = GetProcessTimes(handle, &made, &ended, &kernel, &user);
+    CloseHandle(handle);
+    if (ok) {
+      return std::to_string((static_cast<ULONGLONG>(made.dwHighDateTime) << 32) |
+                            made.dwLowDateTime);
     }
-    raised.clear();
-    return EncodableValue(true);
   }
-  std::set<HWND> down;
-  EnumWindows(
-      [](HWND window, LPARAM into) -> BOOL {
-        DWORD process = 0;
-        GetWindowThreadProcessId(window, &process);
-        if (IsWindowVisible(window) && IsIconic(window) &&
-            Running().count(process)) {
-          reinterpret_cast<std::set<HWND>*>(into)->insert(window);
-        }
-        return TRUE;
-      },
-      reinterpret_cast<LPARAM>(&down));
-  for (const HWND window : down) {
-    ShowWindowAsync(window, SW_SHOWNOACTIVATE);
-    SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-    raised.insert(window);
-  }
-  here.Keep(1000);
-  return EncodableValue(!down.empty());
+  return "";
+}
+
+// Seconds since you last touched the mouse or keyboard.
+int Idle() {
+  LASTINPUTINFO last{sizeof(last)};
+  if (!GetLastInputInfo(&last)) return 0;
+  return static_cast<int>((GetTickCount() - last.dwTime) / 1000);
 }
 
 EncodableValue Open(const std::wstring& file) {
@@ -596,10 +624,14 @@ Gigapixel::Gigapixel(HWND window, flutter::BinaryMessenger* messenger)
       }
       Later([eyes, at, text] { return Write(*eyes, at, text); },
             std::move(result));
-    } else if (name == "behind") {
-      const auto* up = std::get_if<bool>(call.arguments());
-      const bool raise = up && *up;
-      Later([raise] { return Behind(raise); }, std::move(result));
+    } else if (name == "hover") {
+      const auto* index = std::get_if<int32_t>(call.arguments());
+      const int at = index ? *index : -1;
+      Later([eyes, at] { return Hover(*eyes, at); }, std::move(result));
+    } else if (name == "run") {
+      Later([] { return Value(Run()); }, std::move(result));
+    } else if (name == "idle") {
+      Later([] { return Value(Idle()); }, std::move(result));
     } else if (name == "open") {
       const auto* path = std::get_if<std::string>(call.arguments());
       const std::wstring file = path ? Widen(*path) : L"";

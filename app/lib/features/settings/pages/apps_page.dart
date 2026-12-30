@@ -261,20 +261,20 @@ class _AppsPageState extends State<AppsPage> {
                 if (runtime.upscaling case final upscaling?)
                   ListenableBuilder(
                     listenable: upscaling,
-                    builder: (context, _) => upscaling.waiting == 0 || (upscaling.isApproved && !upscaling.isResting)
-                        ? const SizedBox.shrink()
-                        : HarrborSettingsRow(
-                            key: const ValueKey('upscale_waiting'),
-                            title: upscaling.waiting == 1
-                                ? '1 picture waits'
-                                : '${upscaling.waiting} pictures wait',
-                            subtitle: upscaling.isResting ? upscaling.problem : null,
-                            trailing: HarrborButton(
-                              label: upscaling.isResting ? 'Try again' : 'Upscale now',
-                              compact: true,
-                              onPressed: () => upscaling.process(),
-                            ),
-                          ),
+                    builder: (context, _) {
+                      final question = upscaling.question;
+                      if (question == null && !upscaling.isResting) return const SizedBox.shrink();
+                      return HarrborSettingsRow(
+                        key: const ValueKey('upscale_waiting'),
+                        title: question?.title ?? 'Upscaling stopped',
+                        subtitle: question?.message ?? upscaling.problem,
+                        trailing: HarrborButton(
+                          label: question?.action ?? 'Try again',
+                          compact: true,
+                          onPressed: () => upscaling.process(),
+                        ),
+                      );
+                    },
                   ),
               ],
             ),

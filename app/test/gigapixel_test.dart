@@ -86,7 +86,7 @@ void main() {
         folder: folder,
         gigapixel: gigapixel,
         when: () => when,
-        onWaiting: (n) => told.add('$n wait'),
+        onAsk: (q) => told.add('${q.title} [${q.action}]'),
         onDone: (n) => told.add('$n done'),
         pause: const Duration(milliseconds: 1),
         now: () => time,
@@ -120,7 +120,7 @@ void main() {
     await gigapixel.finish('harrbor-2.jpg');
     await w.check();
     expect(queue.results, {2: 'largeIEND'});
-    expect(gigapixel.list.map((i) => gigapixel.nameOf(i.file)), ['harrbor-1.jpg', 'harrbor-3.jpg']);
+    expect(gigapixel.list, hasLength(3), reason: 'it asks about each, so only when all is done');
     await gigapixel.finish('harrbor-1.jpg');
     await gigapixel.finish('harrbor-3.jpg');
     await w.check();
@@ -139,10 +139,10 @@ void main() {
     final w = worker();
     await w.check();
     await w.check();
-    expect(told, ['2 wait']);
+    expect(told, ['2 pictures wait for Gigapixel [Upscale]']);
     queue.waiting.add(3);
     await w.check();
-    expect(told, ['2 wait', '3 wait']);
+    expect(told.skip(1), ['3 pictures wait for Gigapixel [Upscale]']);
     expect(gigapixel.list, isEmpty, reason: 'nothing starts before you say so');
     expect(queue.taken, isEmpty);
     unawaited(w.process());
@@ -161,7 +161,7 @@ void main() {
     // The next ones are asked about again.
     queue.waiting.add(5);
     await w.check();
-    expect(told.last, '1 wait');
+    expect(told.last, '1 picture waits for Gigapixel [Upscale]');
     expect(gigapixel.sent, hasLength(4));
     w.dispose();
   });
@@ -230,8 +230,13 @@ void main() {
     expect(queue.results, {1: 'largeIEND'}, reason: 'the result does not wait');
     expect(gigapixel.list, hasLength(1));
     gigapixel.front = false;
+    gigapixel.away = 3;
+    await w.check();
+    expect(gigapixel.list, hasLength(1), reason: 'you are at the PC');
+    gigapixel.away = 600;
     await w.check();
     expect(gigapixel.list, isEmpty);
+    expect(gigapixel.pressed.last, 'Close');
     w.dispose();
   });
 
@@ -252,7 +257,6 @@ void main() {
     await w.check();
     expect(queue.said.last, contains('Choose Wonder 4'));
     expect(queue.waiting.toSet(), {1, 2});
-    expect(gigapixel.list, isEmpty, reason: 'nothing stays in its list');
     gigapixel.model = 'Wonder v4';
     await w.check();
     expect(gigapixel.sent, isEmpty, reason: 'not again right away');
@@ -272,13 +276,11 @@ void main() {
     expect(gigapixel.list.single.scale.single, '4.94x');
     expect(gigapixel.sent, hasLength(1));
     expect(queue.said.last, contains('4.94x'), reason: 'the scale is said in Foto Scale');
-    gigapixel.shy = true;
     queue
       ..waiting.add(3)
       ..factor = 3.62;
     await w.check();
     expect(gigapixel.list.last.scale.single, '3.62x');
-    expect(gigapixel.raised, isFalse, reason: 'down again');
     gigapixel.writable = false;
     queue
       ..waiting.add(2)
@@ -331,6 +333,111 @@ void main() {
     again.dispose();
   });
 
+  test('the whole queue goes to Gigapixel, in order', () async {
+    queue.waiting.addAll([for (var i = 1; i <= 23; i++) i]);
+    final w = worker();
+    for (var i = 0; i < 5; i++) {
+      await w.check();
+    }
+    expect(gigapixel.order, [for (var i = 1; i <= 23; i++) 'harrbor-$i.jpg']);
+    expect(gigapixel.cloud, 23);
+    // One gets lost on the way: later ones pass it.
+    for (final i in [1, 2, 4, 5, 6, 7, 8]) {
+      await gigapixel.finish('harrbor-$i.jpg');
+    }
+    await w.check();
+    expect(queue.said.where((s) => s.contains('failed')), isEmpty);
+    await gigapixel.finish('harrbor-9.jpg');
+    await w.check();
+    await w.check();
+    expect(queue.said.last, '/3 {failed: Gigapixel did not bring this picture back.}');
+    w.dispose();
+  });
+
+  test('asks to go on when Harrbor was closed while queueing', () async {
+    when = UpscaleWhen.ask;
+    queue.waiting.addAll([for (var i = 1; i <= 8; i++) i]);
+    final w = worker();
+    await w.check();
+    await w.process();
+    await w.check();
+    expect(gigapixel.cloud, 5);
+    w.dispose();
+    final after = worker();
+    await after.check();
+    expect(told.last, '3 pictures still to be queued [Resume]');
+    expect(after.question!.message, contains('Harrbor closed'));
+    expect(gigapixel.cloud, 5, reason: 'not without your word');
+    await after.process();
+    await after.check();
+    expect(gigapixel.order, [for (var i = 1; i <= 8; i++) 'harrbor-$i.jpg'], reason: 'none twice');
+    expect(after.question, isNull);
+    after.dispose();
+  });
+
+  test('nothing is lost when Gigapixel or the PC is closed', () async {
+    when = UpscaleWhen.ask;
+    queue.waiting.addAll([1, 2, 3, 4, 5, 6, 7]);
+    final w = worker();
+    await w.check();
+    await w.process();
+    await w.check();
+    await gigapixel.finish('harrbor-1.jpg');
+    gigapixel.close();
+    await w.check();
+    await w.check();
+    expect(queue.results.keys, [1], reason: 'what was back already counts');
+    expect(told.last, '6 pictures for Gigapixel did not finish [Open Gigapixel]');
+    expect(w.question!.message, 'Gigapixel closed with 4 in its queue and 2 still to be queued.');
+    expect(gigapixel.closed, isTrue, reason: 'not opened without your word');
+    // The same after the PC was off.
+    w.dispose();
+    final after = worker();
+    await after.check();
+    expect(told.where((t) => t.startsWith('6 pictures')), hasLength(2));
+    gigapixel.order.clear();
+    await after.process();
+    for (var i = 0; i < 4; i++) {
+      await after.check();
+    }
+    expect(gigapixel.order.toSet(), {for (var i = 2; i <= 7; i++) 'harrbor-$i.jpg'});
+    expect(gigapixel.order, hasLength(6));
+    expect(after.question, isNull);
+    after.dispose();
+  });
+
+  test('a removed picture is cancelled in Gigapixel', () async {
+    queue.waiting.addAll([1, 2, 3]);
+    final w = worker();
+    await w.check();
+    queue.taken.remove(2);
+    await w.check();
+    expect(gigapixel.cancelled, ['harrbor-2.jpg']);
+    expect(gigapixel.cloud, 2);
+    expect(folder.listSync(), hasLength(3), reason: 'two pictures, and the note that it goes on');
+    // The queue does not stay in the way.
+    queue.waiting.add(4);
+    await w.check();
+    expect(gigapixel.sent.keys, contains('harrbor-4.jpg'));
+    w.dispose();
+  });
+
+  test('one that cannot be cancelled is thrown away when it comes', () async {
+    queue.waiting.addAll([1, 2]);
+    final w = worker();
+    await w.check();
+    gigapixel.front = true;
+    queue.taken.remove(1);
+    await w.check();
+    expect(gigapixel.cancelled, isEmpty);
+    expect(Directory('${folder.path}/1').existsSync(), isTrue, reason: 'Gigapixel still writes there');
+    await gigapixel.finish('harrbor-1.jpg');
+    await w.check();
+    expect(Directory('${folder.path}/1').existsSync(), isFalse);
+    expect(queue.results, isEmpty);
+    w.dispose();
+  });
+
   test('says when Gigapixel did not take one', () async {
     queue.waiting.add(1);
     gigapixel.broke = true;
@@ -380,7 +487,8 @@ void main() {
     await w.check();
     time = time.add(const Duration(hours: 4));
     await w.check();
-    expect(queue.said.last, contains('did not finish'));
+    expect(queue.said.last, contains('did not bring this picture back'));
+    await w.check();
     expect(folder.listSync(), isEmpty);
     w.dispose();
   });
