@@ -406,30 +406,12 @@ void main() {
     after.dispose();
   });
 
-  test('a removed picture is cancelled in Gigapixel', () async {
-    queue.waiting.addAll([1, 2, 3]);
-    final w = worker();
-    await w.check();
-    queue.taken.remove(2);
-    await w.check();
-    expect(gigapixel.cancelled, ['harrbor-2.jpg']);
-    expect(gigapixel.cloud, 2);
-    expect(folder.listSync(), hasLength(3), reason: 'two pictures, and the note that it goes on');
-    // The queue does not stay in the way.
-    queue.waiting.add(4);
-    await w.check();
-    expect(gigapixel.sent.keys, contains('harrbor-4.jpg'));
-    w.dispose();
-  });
-
-  test('one that cannot be cancelled is thrown away when it comes', () async {
+  test('a removed picture is thrown away when it comes', () async {
     queue.waiting.addAll([1, 2]);
     final w = worker();
     await w.check();
-    gigapixel.front = true;
     queue.taken.remove(1);
     await w.check();
-    expect(gigapixel.cancelled, isEmpty);
     expect(Directory('${folder.path}/1').existsSync(), isTrue, reason: 'Gigapixel still writes there');
     await gigapixel.finish('harrbor-1.jpg');
     await w.check();
@@ -457,6 +439,35 @@ void main() {
     queue.waiting.add(3);
     await w.check();
     expect(gigapixel.arranges, times, reason: 'only when it is needed');
+    w.dispose();
+  });
+
+  test('the first number beside Cloud queue counts too', () async {
+    queue.waiting.add(1);
+    gigapixel.minimised = true;
+    final w = worker();
+    await w.check();
+    expect(queue.said.where((s) => s.contains('failed')), isEmpty);
+    expect(gigapixel.order, ['harrbor-1.jpg'], reason: 'sent once');
+    expect(gigapixel.arranges, 1);
+    w.dispose();
+  });
+
+  test('a picture is never opened twice under the same name', () async {
+    queue.waiting.add(1);
+    gigapixel.broke = true;
+    final w = worker();
+    await w.check();
+    gigapixel
+      ..broke = false
+      ..missing = true;
+    queue.waiting.add(1);
+    await w.check();
+    expect(gigapixel.missing, isFalse, reason: 'the message is closed first');
+    expect(gigapixel.order, ['harrbor-1-again2.jpg']);
+    await gigapixel.finish('harrbor-1-again2.jpg');
+    await w.check();
+    expect(queue.results, {1: 'largeIEND'});
     w.dispose();
   });
 

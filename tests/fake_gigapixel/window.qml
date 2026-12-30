@@ -7,7 +7,10 @@ ApplicationWindow {
     // Gigapixel 1.5.2 does (seen 30 Dec 2026).
     visibility: Window.Minimized
     property bool arranged: false
-    onFrameSwapped: if (visibility !== Window.Minimized) arranged = true
+    // The same goes for the number of pictures in the cloud when it shows up.
+    property bool counted: false
+    onInCloudChanged: if (visibility === Window.Minimized && inCloud === 1) counted = false
+    onFrameSwapped: if (visibility !== Window.Minimized) { arranged = true; counted = true }
     width: 1100; height: 640
     title: "Topaz Gigapixel"
     property int current: -1
@@ -24,7 +27,7 @@ ApplicationWindow {
     ListModel { id: list }
 
     Label { x: 40; y: 370; text: "Cloud queue" }
-    Label { x: 140; y: 370; visible: window.inCloud > 0; text: window.inCloud }
+    Label { x: 140; y: window.counted ? 370 : 0; visible: window.inCloud > 0; text: window.inCloud }
 
     Connections {
         target: backend

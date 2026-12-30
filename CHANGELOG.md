@@ -3,6 +3,17 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-30
+
+### Fixed
+- Pictures that Gigapixel had taken were marked as failed: "did not send this picture to Cloud render", or "could not be pressed". While it is minimised, the number beside Cloud queue has no place the first time it shows up, and Harrbor did not find it.
+- A picture that is tried again gets a new name in Gigapixel. Under its old name Gigapixel sent the result to the picture before it.
+- "Cannot open file" in Gigapixel no longer holds up the queue.
+- Immich keeps running while it reads several very large pictures at once. It had half of the memory it needs for that.
+
+### Removed
+- Cancelling in Gigapixel's cloud queue. The cross there does not stop a picture; it is rendered anyway. The result of a picture you removed is thrown away.
+
 ## [0.22.0] - 2026-12-30
 
 ### Added

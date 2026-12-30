@@ -530,21 +530,6 @@ EncodableValue Press(Eyes& eyes, int index) {
   return EncodableValue(ok);
 }
 
-// Holds the mouse over a part, for buttons that only show then.
-EncodableValue Hover(Eyes& eyes, int index) {
-  POINT spot{};
-  if (index < 0 || index >= static_cast<int>(eyes.seen.size()) ||
-      !SpotOf(eyes, index, .5, &spot)) {
-    return EncodableValue(false);
-  }
-  const HWND window = eyes.inside[index];
-  bool ok = PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(spot.x, spot.y));
-  Sleep(150);
-  ok = PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(spot.x + 3, spot.y)) && ok;
-  Sleep(400);
-  return EncodableValue(ok);
-}
-
 // Writes into a field of the last look and presses Enter. False when the field
 // did not get the cursor: the keys would be shortcuts then.
 EncodableValue Write(Eyes& eyes, int index, const std::wstring& text) {
@@ -700,10 +685,6 @@ Gigapixel::Gigapixel(HWND window, flutter::BinaryMessenger* messenger)
       }
       Later([eyes, at, text] { return Write(*eyes, at, text); },
             std::move(result));
-    } else if (name == "hover") {
-      const auto* index = std::get_if<int32_t>(call.arguments());
-      const int at = index ? *index : -1;
-      Later([eyes, at] { return Hover(*eyes, at); }, std::move(result));
     } else if (name == "run") {
       Later([] { return Value(Run()); }, std::move(result));
     } else if (name == "arrange") {

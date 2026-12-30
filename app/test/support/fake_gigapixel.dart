@@ -63,22 +63,22 @@ class FakeGigapixel extends Gigapixel {
   bool canArrange = true;
   int arranges = 0;
 
+  /// Minimised: a number that shows up beside Cloud queue has no place yet.
+  bool minimised = false;
+  bool _counted = false;
+
+  /// "Cannot open file", over everything.
+  bool missing = false;
+
   @override
   Future<bool> arrange() async {
     arranges++;
+    if (canArrange) _counted = cloud > 0;
     return arranged = canArrange;
   }
 
   File? _closing;
   bool _queueOpen = false;
-  String? _under;
-  final List<String> cancelled = [];
-
-  @override
-  Future<bool> hover(GigapixelPart part) async {
-    _under = part.name;
-    return true;
-  }
 
   /// How many are in the cloud, as it says beside "Cloud queue".
   int cloud = 0;
@@ -99,7 +99,7 @@ class FakeGigapixel extends Gigapixel {
       _run++;
     }
     // The question about the last one stays in the way.
-    if (_closing != null) return true;
+    if (_closing != null || missing) return true;
     if (!unknown.contains(file.path.split('.').last)) {
       // It starts with the scale used last.
       list.add((file: file, scale: ['4.00x']));
@@ -137,7 +137,8 @@ class FakeGigapixel extends Gigapixel {
       });
     }
     add('text', 'Cloud queue', const Rect.fromLTWH(133, 1288, 109, 22), does: () => _queueOpen = true);
-    if (cloud > 0) add('text', '$cloud', const Rect.fromLTWH(262, 1288, 9, 22));
+    if (cloud == 0) _counted = !minimised;
+    if (cloud > 0) add('text', '$cloud', _counted ? const Rect.fromLTWH(262, 1288, 9, 22) : const Rect.fromLTWH(0, 1200, 9, 22));
     add('text', 'Scale factor', const Rect.fromLTWH(2148, 487, 90, 19));
     add('field', '', const Rect.fromLTWH(2244, 472, 268, 48));
     add('field', '', const Rect.fromLTWH(2169, 573, 108, 48));
@@ -166,21 +167,18 @@ class FakeGigapixel extends Gigapixel {
       });
       button('Cancel', const Rect.fromLTWH(528, 114, 121, 36), does: () => _closing = null);
     }
+    if (missing) {
+      add('text', 'Cannot open file: C:/harrbor-1.jpg', const Rect.fromLTWH(48, 61, 601, 21));
+      button('Close', const Rect.fromLTWH(397, 114, 121, 36), does: () => missing = false);
+    }
     if (_queueOpen) {
       add('text', 'Cloud render queue', const Rect.fromLTWH(655, 396, 171, 22));
       button('shut', const Rect.fromLTWH(1871, 376, 60, 62), named: false, does: () => _queueOpen = false);
-      for (final (i, MapEntry(:key, :value)) in sent.entries.toList().reversed.indexed) {
+      for (final (i, MapEntry(:value)) in sent.entries.toList().reversed.indexed) {
         final top = 633.0 + 84 * i;
         add('text', nameOf(value), Rect.fromLTWH(804, top, 352, 13));
         if (value.existsSync()) continue;
         add('text', '36%', Rect.fromLTWH(1480, top, 40, 20));
-        if (_under != nameOf(value)) continue;
-        button('cancel $key', Rect.fromLTWH(1790, top - 15, 60, 60), named: false, does: () {
-          cancelled.add(key);
-          sent.remove(key);
-          cloud--;
-        });
-        button('dots', Rect.fromLTWH(1858, top - 15, 60, 60), named: false);
       }
     }
     if (_asking) {

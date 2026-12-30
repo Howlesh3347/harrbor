@@ -21,6 +21,7 @@ assert "ports:" not in compose
 for service in ("immich", "immich-redis", "immich-db"):
     block = re.search(rf"^  {service}:\n((?:    .*\n|\n)+)", compose, re.M).group(1)
     assert "mem_limit:" in block, f"{service} needs a limit"
+assert "mem_limit: 4g" in compose, "with 2 GB it was killed in the middle of 100 megapixel pictures"
 
 assert "gdrive-crypt:Personal-Harrbor/Immich /mnt/immich" in unit, "Drive files stay encrypted"
 assert "--vfs-cache-mode=full" in unit and "docker restart" in unit

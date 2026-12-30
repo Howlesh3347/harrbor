@@ -15,7 +15,8 @@ services:
       - /opt/harrbor/immich/thumbs:/usr/src/app/upload/thumbs
       - /opt/harrbor/immich/encoded-video:/usr/src/app/upload/encoded-video
       - /opt/harrbor/immich/profile:/usr/src/app/upload/profile
-    mem_limit: 2g
+    # Two pictures of 100 megapixels at once take about 2.5 GB.
+    mem_limit: 4g
     cpus: 1.5
   # Face grouping and smart search. Off, to keep the server free for other work.
   immich-machine-learning:
