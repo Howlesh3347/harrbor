@@ -10,8 +10,12 @@ services:
     command: ["sh /harrbor/add.sh; exec start.sh"]
     volumes:
       - /opt/harrbor/immich/web:/harrbor:ro
-      # Originals and database copies: Google Drive, in the folder "Immich".
-      - /mnt/immich:/usr/src/app/upload
+      # Originals and database copies: Google Drive, in the folder "Immich". Immich's
+      # folder has links to there. Nothing may be mounted inside the Drive folder:
+      # when Drive reads it again, Linux drops such a mount without a word (it did,
+      # 25 to 29 Dec 2026, and the thumbnails went to Drive).
+      - /mnt/immich:/drive
+      - /opt/harrbor/immich/root:/usr/src/app/upload
       # New uploads land on this server, so nobody waits for Google Drive. Immich
       # moves them to the folder above within seconds (its storage template).
       - /opt/harrbor/immich/upload:/usr/src/app/upload/upload

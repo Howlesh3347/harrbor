@@ -12,7 +12,12 @@ backup = (ROOT / "server/backups/nightly-backup.sh").read_text()
 
 location = re.search(r"IMMICH_MEDIA_LOCATION: (\S+)", compose).group(1)
 volumes = dict(line.split(":")[::-1] for line in re.findall(r"^      - (/\S+:/\S+)(?<!:ro)$", compose, re.M))
-assert volumes.pop(location) == "/mnt/immich", "originals belong on Google Drive"
+assert volumes.pop("/drive") == "/mnt/immich", "originals belong on Google Drive"
+assert volumes.pop(location) == "/opt/harrbor/immich/root"
+assert not any(inside.startswith("/drive/") for inside in volumes), "a mount inside the Drive folder gets lost"
+setup = (ROOT / "server/immich/setup.sh").read_text()
+for name in ("library", "backups"):
+    assert f"ln -sfn /drive/{name} /opt/harrbor/immich/root/{name}\n" in setup
 assert "- /opt/harrbor/immich/web:/harrbor:ro\n" in compose
 assert set(volumes) == {f"{location}/{d}" for d in ("upload", "thumbs", "encoded-video", "profile")}, (
     "originals (library) and database copies (backups) must not stay on the server"

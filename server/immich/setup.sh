@@ -7,6 +7,10 @@ RUNTIPI=/opt/harrbor/runtipi
 
 sudo install -d /opt/harrbor/immich/{upload,thumbs,encoded-video,profile}
 sudo install -d -o ubuntu -g ubuntu /var/cache/rclone-immich
+# Immich's folder: links to Drive, and places for the folders on this server.
+sudo install -d /opt/harrbor/immich/root/{upload,thumbs,encoded-video,profile}
+sudo ln -sfn /drive/library /opt/harrbor/immich/root/library
+sudo ln -sfn /drive/backups /opt/harrbor/immich/root/backups
 # The Compare button in Immich's viewer.
 sudo install -d /opt/harrbor/immich/web
 sudo install -m 644 "$HERE"/web/* /opt/harrbor/immich/web/
