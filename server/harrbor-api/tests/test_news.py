@@ -1,5 +1,6 @@
 """Notifications on the phone: pictures and updates."""
 
+import time
 import unittest
 
 import httpx
@@ -23,6 +24,7 @@ def release(tag, **more):
 
 class NewsTests(unittest.TestCase):
     def setUp(self):
+        self.state = {}
         self.jobs, self.releases, self.down, self.asked, self.now = [], [], False, 0, 0.0
         self.apps = {"apps": [{"urn": "a:s", "name": "A", "update": "2.0"}, {"urn": "b:s", "name": "B", "update": ""}]}
 
@@ -39,7 +41,7 @@ class NewsTests(unittest.TestCase):
                 return httpx.Response(200, content=b"jpg")
             if request.url.path.endswith("/thumb"):
                 return httpx.Response(404)
-            return httpx.Response(200, json={"jobs": self.jobs})
+            return httpx.Response(200, json={"jobs": self.jobs, **self.state})
 
         def apps():
             if isinstance(self.apps, Exception):
@@ -60,6 +62,14 @@ class NewsTests(unittest.TestCase):
         self.assertEqual(ask(ids="5"), {5: "finished"})
         self.down = True
         self.assertEqual(self.api.get("/api/v1/news/pictures").status_code, 503)
+
+    def test_what_is_left(self):
+        left = lambda: self.api.get("/api/v1/news/pictures").json()["left"]  # noqa: E731
+        self.assertEqual(left(), {"waiting": 0, "gigapixel": 0, "still": 0, "hours": 0, "paused": False}, "an older Foto Scale")
+        self.state = {"counts": {"waiting": 99, "upscaling": 4}, "progress": time.time() - 7200, "remind_hours": 3, "paused": True}
+        got = left()
+        self.assertAlmostEqual(got.pop("still"), 7200, delta=5)
+        self.assertEqual(got, {"waiting": 99, "gigapixel": 4, "hours": 3, "paused": True})
 
     def test_preview(self):
         self.assertEqual(self.api.get("/api/v1/news/pictures/1/preview").content, b"jpg")

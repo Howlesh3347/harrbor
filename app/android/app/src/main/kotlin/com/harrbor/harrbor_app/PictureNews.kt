@@ -15,6 +15,7 @@ object PictureNews {
     private val ENDED = setOf("finished", "failed", "gone")
     private const val MOST = 4
     private const val SUMMARY = 0x50495800
+    private const val LEFT = 0x50495801
 
     private fun kept(context: Context) = context.getSharedPreferences("pictures", Context.MODE_PRIVATE)
 
@@ -51,26 +52,63 @@ object PictureNews {
             if (p.getString("state") in ENDED) edit.remove(key)
             else if (p.getInt("id") in followed) edit.putString(key, p.getString("state"))
         }
+        val left = answer.optJSONObject("left")
+        val remind = left != null && isDue(left, kept.getLong("reminded", 0))
+        if (remind) edit.putLong("reminded", System.currentTimeMillis())
         // Remembered first: better missed once than said again and again.
         edit.commit()
+        if (left != null) remind(context, left, remind)
         val news = changed.filter { it.getString("state") != "gone" }
         if (news.size > MOST) {
             // One line for a whole lot instead of a wall of them.
             news.forEach { Notifications.cancel(context, idOf(it.getInt("id"))) }
             val done = news.count { it.getString("state") == "finished" }
+            val failed = news.count { it.getString("state") == "failed" }
             Notifications.show(
                 context,
                 Notifications.Kind.PICTURES,
                 SUMMARY,
                 if (done == news.size) "$done pictures are in Immich" else "${news.size} pictures sent",
-                if (done == news.size) "Tap to see them." else "$done of ${news.size} are in Immich.",
-                Notifications.opens(context, "immich"),
+                when {
+                    failed > 0 -> "$done of ${news.size} are in Immich, $failed failed. Foto Scale shows them under Failed."
+                    done == news.size -> "Tap to see them."
+                    else -> "$done of ${news.size} are in Immich."
+                },
+                Notifications.opens(context, if (failed > 0) "foto-scale" else "immich"),
                 preview(server, news.first()),
             )
         } else {
             news.forEach { show(context, server, it) }
         }
         return all.any { it.getInt("id") in followed && it.getString("state") !in ENDED + "waiting" }
+    }
+
+    /** Pictures are left, nothing moved for the time set in Foto Scale, and it was not said that long either. */
+    private fun isDue(left: JSONObject, reminded: Long): Boolean {
+        val every = left.optLong("hours") * 3_600_000
+        return every > 0 && left.optInt("waiting") + left.optInt("gigapixel") > 0 &&
+            left.optLong("still") * 1000 >= every && System.currentTimeMillis() - reminded >= every
+    }
+
+    private fun remind(context: Context, left: JSONObject, now: Boolean) {
+        val waiting = left.optInt("waiting")
+        val inside = left.optInt("gigapixel")
+        val moving = left.optLong("still") < left.optLong("hours") * 3_600
+        if (waiting + inside == 0 || moving) return Notifications.cancel(context, LEFT)
+        if (!now) return
+        val parts = listOfNotNull(
+            "$inside in Gigapixel's queue".takeIf { inside > 0 },
+            "$waiting still to be queued".takeIf { waiting > 0 },
+        ).joinToString(", ")
+        Notifications.show(
+            context,
+            Notifications.Kind.PICTURES,
+            LEFT,
+            if (waiting + inside == 1) "1 picture is not upscaled yet" else "${waiting + inside} pictures are not upscaled yet",
+            "$parts. " + if (left.optBoolean("paused")) "Foto Scale is paused." else "Open Harrbor on your PC to go on.",
+            Notifications.opens(context, "foto-scale"),
+            again = true,
+        )
     }
 
     private fun preview(server: HarrborServer, picture: JSONObject): Bitmap? = try {
@@ -91,7 +129,7 @@ object PictureNews {
             "finished" ->
                 (if (upscaled) "Upscaled" else if (picture.optString("mode") == "reduce") "Size reduced" else "Saved in Immich") to
                     "In $album."
-            else -> "Something went wrong" to picture.optString("problem").ifEmpty { "Open Foto Scale to see why." }
+            else -> (if (upscaled) "Not upscaled" else "Something went wrong") to picture.optString("problem").ifEmpty { "Open Foto Scale to see why." }
         }
         val state = picture.getString("state")
         Notifications.show(

@@ -108,6 +108,8 @@ told() {
   trouble "No notification: $1"
 }
 told "Saved in Immich"
+# Pictures are left and nothing moved for hours.
+told "103 pictures are not upscaled yet"
 adb shell dumpsys notification --noredact | grep -q 'android.picture=Bitmap\|android.picture=.*Icon' || trouble "The notification has no preview"
 front=""
 for _ in $(seq 15); do sleep 2; front=$(focus); [[ "$front" == *ettings* ]] && break; done

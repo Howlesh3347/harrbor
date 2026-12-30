@@ -41,7 +41,8 @@ def create_news_router(config: NewsConfig) -> APIRouter:
         try:
             reply = http.get(f"{config.foto_scale_url}/api/status", params={"limit": 200})
             reply.raise_for_status()
-            jobs = reply.json()["jobs"]
+            state = reply.json()
+            jobs = state["jobs"]
         except (httpx.HTTPError, ValueError, KeyError):
             raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
         found = []
@@ -58,7 +59,16 @@ def create_news_router(config: NewsConfig) -> APIRouter:
                 })
         # Finished long ago, or removed.
         gone = wanted - {p["id"] for p in found}
-        return {"now": time.time(), "pictures": found + [{"id": i, "state": "gone"} for i in sorted(gone)]}
+        counts = state.get("counts") or {}
+        left = {
+            "waiting": counts.get("waiting") or 0,
+            "gigapixel": counts.get("upscaling") or 0,
+            # Seconds without progress, and after how many hours of that the phone reminds.
+            "still": max(0, int(time.time() - (state.get("progress") or time.time()))),
+            "hours": state.get("remind_hours") or 0,
+            "paused": bool(state.get("paused")),
+        }
+        return {"now": time.time(), "left": left, "pictures": found + [{"id": i, "state": "gone"} for i in sorted(gone)]}
 
     @router.get("/pictures/{job}/preview")
     def preview(job: int) -> Response:

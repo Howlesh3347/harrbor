@@ -43,7 +43,8 @@ class Server(BaseHTTPRequestHandler):
         if path == "/api/v1/news/pictures":
             followed = "ids=1&" in self.path + "&"
             Server.pictures += followed
-            return self.answer(200, {"now": 1000.5, "pictures": [
+            left = {"waiting": 99, "gigapixel": 4, "still": 20000, "hours": 3, "paused": False}
+            return self.answer(200, {"now": 1000.5, "left": left, "pictures": [
                 {"id": 1, "state": "queued" if Server.pictures < 3 else "finished", "mode": "save", "name": "a.png", "album": "Trips"},
             ] if followed else []})
         if path == "/api/v1/news/pictures/1/preview":

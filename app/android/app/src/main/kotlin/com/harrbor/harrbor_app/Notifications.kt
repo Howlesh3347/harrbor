@@ -54,6 +54,7 @@ object Notifications {
         picture: Bitmap? = null,
         working: Boolean = false,
         actions: List<Pair<String, PendingIntent>> = emptyList(),
+        again: Boolean = false,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager(context).createNotificationChannel(
@@ -67,7 +68,7 @@ object Notifications {
             .setContentIntent(opens)
             .setAutoCancel(!working)
             // The same picture gets on: no second sound.
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!again)
             .setGroup(if (kind == Kind.PICTURES) kind.id else null)
         if (picture != null) {
             notification.setLargeIcon(picture).setStyle(
