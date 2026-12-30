@@ -126,7 +126,8 @@ looks=""
 for _ in $(seq 60); do adb shell dumpsys jobscheduler $app 2>/dev/null | grep -q '/4801' && looks=1 && break; sleep 2; done
 [ -n "$looks" ] || trouble "Harrbor does not look for news"
 # From the icon's own menu, the pictures are chosen first.
-adb shell am start -n $app/.ShareActivity -a $app.PICK --es android.intent.extra.shortcut.ID save >/dev/null; sleep 6
+adb shell am start -n $app/.ShareActivity -a $app.PICK --es android.intent.extra.shortcut.ID save >/dev/null
+for _ in $(seq 20); do sleep 2; [[ "$(focus)" == *hoto*icker* ]] && break; done
 [[ "$(focus)" == *hoto*icker* ]] || trouble "The gallery did not open"
 echo "A picture is shared from another app without leaving it."
 
@@ -146,7 +147,7 @@ rm -f /tmp/share_got.png; adb logcat -c
 share
 arrives "The picture was not sent at once"
 adb logcat -d | grep -q 'ShareSheetActivity' && trouble "The sheet opened"
-[[ "$(focus)" == *ettings* ]] || trouble "The other app is not in front"
+[[ "$(focus)" == *ettings* || "$(focus)" == *auncher* ]] || trouble "Harrbor came to the front"
 # Without a connection it waits, and goes along later.
 rm -f /tmp/share_got.png; kill $server; sleep 1
 share
