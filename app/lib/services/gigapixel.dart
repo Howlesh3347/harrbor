@@ -490,7 +490,7 @@ class UpscaleWorker extends ChangeNotifier {
     _lastResult = now();
     if (sent != null) {
       for (final MapEntry(:key, :value) in _rendering.entries) {
-        if (value.isBefore(sent)) _passedBy[key] = (_passedBy[key] ?? 0) + 1;
+        if (value.isBefore(sent) || (value == sent && key < id)) _passedBy[key] = (_passedBy[key] ?? 0) + 1;
       }
     }
     _handing = true;

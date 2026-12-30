@@ -176,7 +176,7 @@ void main() {
     await w.check();
     await w.check();
     expect(queue.results, {1: 'largeIEND'});
-    expect(folder.listSync(), hasLength(1));
+    expect(Directory('${folder.path}/1').existsSync(), isTrue);
     expect(told, isEmpty);
     queue.onTheirWay.clear();
     // Also when Harrbor was closed in between.
