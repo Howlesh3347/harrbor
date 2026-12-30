@@ -113,8 +113,11 @@ void main() {
       testWidgets('settings apps, with the shared sign-in', (tester) async {
         final server = FakeServerApps();
         server.signIns['immich']!.addAll({'connected': true, 'mode': 'both'});
+        server.features = {'one': true, 'two': false, 'three': true};
         await _openHub(tester, size, connection: server.connection);
         await _openSettingsPage(tester, 'apps');
+        await tester.tap(find.byKey(const ValueKey('features_immich')));
+        await tester.pumpAndSettle();
         await _expectGolden('settings_apps', size);
       });
 
