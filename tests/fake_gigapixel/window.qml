@@ -3,7 +3,11 @@ import QtQuick.Controls.Basic
 
 ApplicationWindow {
     id: window
-    visible: true
+    // Starts minimised, and gives its parts their places only once it is up, as
+    // Gigapixel 1.5.2 does (seen 30 Dec 2026).
+    visibility: Window.Minimized
+    property bool arranged: false
+    onFrameSwapped: if (visibility !== Window.Minimized) arranged = true
     width: 1100; height: 640
     title: "Topaz Gigapixel"
     property int current: -1
@@ -30,7 +34,8 @@ ApplicationWindow {
             window.current = list.count - 1
             window.title = name
             window.rescale(4)
-            window.show(); window.raise(); window.requestActivate()
+            // The first one leaves it minimised, the next ones bring it up.
+            if (list.count > 1) { window.show(); window.raise(); window.requestActivate() }
         }
     }
 
@@ -60,7 +65,7 @@ ApplicationWindow {
     TextField { x: 800; y: 150; width: 120; height: 32; onAccepted: backend.note("fake-gigapixel-wrong", "width " + text) }
 
     Button {
-        x: 800; y: 520; width: 270; height: 40
+        x: 800; y: window.arranged ? 520 : 565; width: 270; height: 40
         visible: plugIn === ""
         enabled: window.current >= 0 && !window.calculating
         contentItem: Label { text: window.calculating ? "Calculating..." : "Cloud render" }
@@ -76,8 +81,8 @@ ApplicationWindow {
                 width: 780; height: 32
                 // Without a box of its own: in Gigapixel the last line has one without a size.
                 Label { x: 40; y: 8; width: 250; text: model.name }
-                Label { x: 350; y: 8; text: model.scale.toFixed(2) + "x" }
-                Label { x: 480; y: 8; text: "Wonder v4" }
+                Label { x: window.arranged ? 350 : 40; y: 8; text: model.scale.toFixed(2) + "x" }
+                Label { x: window.arranged ? 480 : 40; y: 8; text: "Wonder v4" }
                 Button {
                     x: 730; y: 4; width: 30; height: 24
                     onClicked: {

@@ -73,6 +73,10 @@ class Gigapixel {
   Future<bool> hover(GigapixelPart part) async =>
       await _ask<bool>('hover', part.index) ?? false;
 
+  /// Lets a minimised window give everything its place, unseen. False when it was
+  /// not minimised, and so has done that already.
+  Future<bool> arrange() async => await _ask<bool>('arrange') ?? false;
+
   /// A different text for every time it was started, empty while it is closed.
   Future<String> run() async => await _ask<String>('run') ?? '';
 
@@ -111,6 +115,14 @@ extension GigapixelLook on List<GigapixelPart> {
     return where(
       (p) => p.kind == 'button' && p.place.contains(label.place.center),
     ).firstOrNull;
+  }
+
+  /// Whether its buttons have their places. A picture that is opened while the
+  /// window is minimised can leave Cloud render on the same spot as Export.
+  bool get isArranged {
+    final export = where((p) => p.kind == 'button' && p.name.startsWith('Export ')).firstOrNull;
+    return export == null ||
+        !any((p) => p.kind == 'button' && p.index != export.index && p.place.topLeft == export.place.topLeft);
   }
 
   /// "Are you sure you want to close this image?", a window of its own.
@@ -574,6 +586,7 @@ class UpscaleWorker extends ChangeNotifier {
     final open = (await gigapixel.look()).text(_queue);
     if (open == null || !await gigapixel.press(open)) return false;
     try {
+      await gigapixel.arrange();
       final there = await _until(const Duration(seconds: 3), entry);
       if (there == null || !await gigapixel.hover(there)) return false;
       final all = await gigapixel.look();
@@ -736,6 +749,7 @@ class UpscaleWorker extends ChangeNotifier {
     }
 
     for (var i = 0; i < 4; i++) {
+      if (i == 2) await gigapixel.arrange();
       if (await write()) return true;
     }
     return false;
@@ -755,6 +769,15 @@ class UpscaleWorker extends ChangeNotifier {
     final wanted = model.replaceFirst('Wonder ', 'Wonder v');
     bool? isRight(List<GigapixelPart> all) =>
         all.row(name).any((p) => p.name == wanted) ? true : null;
+    bool isPlaced(List<GigapixelPart> all) => all.isArranged && all.row(name).isNotEmpty;
+    for (var i = 0; i < 3; i++) {
+      if (await _until(const Duration(seconds: 3), (all) => isPlaced(all) ? true : null) != null) break;
+      await gigapixel.arrange();
+    }
+    // Anything pressed now could be the button below it.
+    if (!isPlaced(await gigapixel.look())) {
+      throw const GigapixelProblem('Gigapixel did not arrange its window. Open it once, then try again.', forAll: true);
+    }
     final right = await _until(const Duration(seconds: 15), isRight);
     if (right == null) {
       throw GigapixelProblem(
@@ -792,7 +815,7 @@ class UpscaleWorker extends ChangeNotifier {
     // Looked again, so the button is pressed as it is now.
     final last = await gigapixel.look();
     var inCloud = last.inCloud;
-    final button = last.button(_cloud);
+    final button = last.isArranged ? last.button(_cloud) : null;
     if (button == null || !await gigapixel.press(button)) {
       throw const GigapixelProblem('Cloud render could not be pressed.', forAll: true);
     }

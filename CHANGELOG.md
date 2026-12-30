@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ### Fixed
 - Gigapixel no longer comes to the front while Harrbor works it, so nothing flickers and what you type stays where you type it. Its list is cleared when all is done and you are away from the PC, because it asks about every picture.
+- Gigapixel may start minimised. It then has "Cloud render" and "Export" on the same spot until its window has been up, so the wrong one was pressed and nothing was sent. Harrbor notices, and lets the window arrange itself unseen.
 - The Scale factor is always taken, also while Gigapixel is minimised. It then says it is in a different place than it is.
 - A picture that does not come back while later ones do is tried again.
 

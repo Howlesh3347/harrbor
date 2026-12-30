@@ -320,6 +320,81 @@ int Round(double value) {
                                                         : -1000000;
 }
 
+// Its main window when it is minimised, null otherwise.
+HWND Minimised() {
+  struct Search {
+    std::set<DWORD> processes;
+    HWND found;
+  } search{Running(), nullptr};
+  EnumWindows(
+      [](HWND window, LPARAM data) -> BOOL {
+        auto* s = reinterpret_cast<Search*>(data);
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (!s->processes.count(process) || !IsWindowVisible(window) ||
+            !IsIconic(window) || GetWindow(window, GW_OWNER)) {
+          return TRUE;
+        }
+        s->found = window;
+        return FALSE;
+      },
+      reinterpret_cast<LPARAM>(&search));
+  return search.found;
+}
+
+constexpr LONG_PTR kUnseen = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+
+// Harrbor was closed in the middle of |Arrange|: makes the window seen again.
+void Mend(HWND window) {
+  const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+  BYTE alpha = 255;
+  DWORD kind = 0;
+  if ((style & kUnseen) != kUnseen || GetWindow(window, GW_OWNER) ||
+      !GetLayeredWindowAttributes(window, nullptr, &alpha, &kind) ||
+      !(kind & LWA_ALPHA) || alpha != 0) {
+    return;
+  }
+  SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
+  SetWindowLongPtrW(window, GWL_EXSTYLE, style & ~kUnseen);
+}
+
+// While it is minimised, Gigapixel does not give new things their places: two
+// buttons can be on the same spot. Brings its window up for a moment, unseen and
+// below all others, and puts it back. False when it was not minimised.
+EncodableValue Arrange() {
+  const HWND window = Minimised();
+  if (!window || IsHungAppWindow(window)) return EncodableValue(false);
+  WINDOWPLACEMENT was{sizeof(was)};
+  if (!GetWindowPlacement(window, &was)) return EncodableValue(false);
+  StayHere here;
+  const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+  SetWindowLongPtrW(window, GWL_EXSTYLE, style | kUnseen);
+  const bool unseen = SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA);
+  if (unseen) {
+    WINDOWPLACEMENT up = was;
+    up.showCmd = SW_SHOWNOACTIVATE;
+    MONITORINFO screen{sizeof(screen)};
+    if ((was.flags & WPF_RESTORETOMAXIMIZED) &&
+        GetMonitorInfoW(MonitorFromRect(&was.rcNormalPosition,
+                                        MONITOR_DEFAULTTONEAREST),
+                        &screen)) {
+      up.rcNormalPosition = {0, 0, screen.rcWork.right - screen.rcWork.left,
+                             screen.rcWork.bottom - screen.rcWork.top};
+    }
+    SetWindowPlacement(window, &up);
+    SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    here.Keep(1500);
+    was.showCmd = SW_SHOWMINNOACTIVE;
+    SetWindowPlacement(window, &was);
+    // It shrinks towards the taskbar, which would be seen.
+    here.Keep(400);
+    SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
+  }
+  SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+  return EncodableValue(unseen);
+}
+
 EncodableValue Look(Eyes& eyes) {
   eyes.seen.clear();
   eyes.inside.clear();
@@ -365,6 +440,7 @@ EncodableValue Look(Eyes& eyes) {
     eyes.inside.push_back(window);
   };
   for (HWND window : search.found) {
+    Mend(window);
     ComPtr<IUIAutomationElement> root;
     if (FAILED(eyes.windows->ElementFromHandleBuildCache(
             window, eyes.wanted.Get(), &root)) ||
@@ -630,6 +706,8 @@ Gigapixel::Gigapixel(HWND window, flutter::BinaryMessenger* messenger)
       Later([eyes, at] { return Hover(*eyes, at); }, std::move(result));
     } else if (name == "run") {
       Later([] { return Value(Run()); }, std::move(result));
+    } else if (name == "arrange") {
+      Later([] { return Arrange(); }, std::move(result));
     } else if (name == "idle") {
       Later([] { return Value(Idle()); }, std::move(result));
     } else if (name == "open") {

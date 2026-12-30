@@ -438,6 +438,28 @@ void main() {
     w.dispose();
   });
 
+  test('nothing is pressed while the buttons lie on each other', () async {
+    queue.waiting.addAll([1, 2]);
+    gigapixel
+      ..arranged = false
+      ..canArrange = false;
+    final w = worker();
+    await w.check();
+    expect(w.problem, contains('did not arrange its window'));
+    expect(gigapixel.pressed, isEmpty);
+    expect(queue.waiting.toSet(), {1, 2});
+    gigapixel.canArrange = true;
+    await w.process();
+    await w.check();
+    expect(gigapixel.order, ['harrbor-1.jpg', 'harrbor-2.jpg']);
+    expect(gigapixel.pressed.where((p) => p.startsWith('Export')), isEmpty);
+    final times = gigapixel.arranges;
+    queue.waiting.add(3);
+    await w.check();
+    expect(gigapixel.arranges, times, reason: 'only when it is needed');
+    w.dispose();
+  });
+
   test('says when Gigapixel did not take one', () async {
     queue.waiting.add(1);
     gigapixel.broke = true;

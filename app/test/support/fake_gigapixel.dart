@@ -56,6 +56,19 @@ class FakeGigapixel extends Gigapixel {
   @override
   Future<int> idle() async => away;
 
+  /// Opened a picture while it was minimised: its parts lie on each other.
+  bool arranged = true;
+
+  /// Whether that helps.
+  bool canArrange = true;
+  int arranges = 0;
+
+  @override
+  Future<bool> arrange() async {
+    arranges++;
+    return arranged = canArrange;
+  }
+
   File? _closing;
   bool _queueOpen = false;
   String? _under;
@@ -130,7 +143,7 @@ class FakeGigapixel extends Gigapixel {
     add('field', '', const Rect.fromLTWH(2169, 573, 108, 48));
     final busy = _calculating-- > 0;
     // Beside the list and as high as its first line: never to be mistaken.
-    button(busy ? 'Calculating...' : 'Cloud render', const Rect.fromLTWH(2112, 1384, 448, 72),
+    button(busy ? 'Calculating...' : 'Cloud render', Rect.fromLTWH(2112, arranged ? 1384 : 1456, 448, 72),
         named: false, on: !busy && signedIn && !plugIn, does: asks ? () => _asking = true : _send);
     button(plugIn ? 'Export to Harrbor' : 'Export 1 image', const Rect.fromLTWH(2112, 1456, 448, 72));
     for (final (i, item) in list.indexed) {
@@ -138,8 +151,8 @@ class FakeGigapixel extends Gigapixel {
       // The last one tells no place for its box.
       add('other', '', i == list.length - 1 ? Rect.zero : Rect.fromLTWH(12, top, 2098, 60));
       add('text', nameOf(item.file), Rect.fromLTWH(135, top + 18, 745, 22));
-      add('text', item.scale.first, Rect.fromLTWH(1111, top + 18, 48, 22));
-      add('text', model, Rect.fromLTWH(1431, top + 18, 93, 22));
+      add('text', item.scale.first, Rect.fromLTWH(arranged ? 1111 : 135, top + 18, 48, 22));
+      add('text', model, Rect.fromLTWH(arranged ? 1431 : 135, top + 18, 93, 22));
       button('bin ${nameOf(item.file)}', Rect.fromLTWH(2020, top + 9, 48, 42),
           named: false, does: () => _closing = item.file);
     }
