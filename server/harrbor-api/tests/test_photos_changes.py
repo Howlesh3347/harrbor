@@ -1,0 +1,288 @@
+"""Deleting, stacks, albums and Foto Scale, on an Immich that keeps what it is told.
+
+The same steps run against a real one with IMMICH_URL and IMMICH_TOKEN.
+"""
+
+import io
+import json
+import os
+import random
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import photos
+
+REAL = os.environ.get("IMMICH_URL")
+
+
+class FakeImmich:
+    def __init__(self):
+        self.assets, self.stacks, self.albums, self.tags = {}, {}, {}, {}
+
+    def add(self, width):
+        i = str(uuid.uuid4())
+        self.assets[i] = {"width": width, "trashed": False, "favourite": False, "stack": None, "tags": []}
+        return i
+
+    def told(self, i):
+        a = self.assets[i]
+        s = a["stack"]
+        return {
+            "id": i, "type": "IMAGE", "originalFileName": f"{i}.png", "width": a["width"], "height": a["width"], "thumbhash": "x",
+            "isFavorite": a["favourite"], "localDateTime": "2026-12-31T01:00:00.000Z", "exifInfo": {},
+            "tags": [{"value": t} for t in a["tags"]],
+            "stack": {"id": s, "primaryAssetId": self.stacks[s], "assetCount": len(self.members(s))} if s else None}
+
+    def members(self, stack):
+        return [i for i, a in self.assets.items() if a["stack"] == stack and not a["trashed"]]
+
+    def __call__(self, request):
+        path = request.url.path.removeprefix("/api").strip("/").split("/")
+        asked = dict(request.url.params)
+        body = json.loads(request.content) if request.content else {}
+        method = request.method
+        ok = lambda answer=None: httpx.Response(200, json=answer)  # noqa: E731
+        if path[:2] == ["timeline", "buckets"]:
+            return ok([{"timeBucket": "2026-12-01"}])
+        if path[:2] == ["timeline", "bucket"]:
+            rows = []
+            for i, a in self.assets.items():
+                if a["trashed"] != (asked.get("isTrashed") == "true"):
+                    continue
+                if asked.get("isFavorite") == "true" and not a["favourite"]:
+                    continue
+                if "albumId" in asked and i not in self.albums[asked["albumId"]]["assets"]:
+                    continue
+                if asked.get("withStacked") and a["stack"] and self.stacks[a["stack"]] != i:
+                    continue
+                rows.append(i)
+            n = len(rows)
+            return ok({"id": rows, "ratio": [1] * n, "fileCreatedAt": ["2026-12-30T20:00:00.000Z"] * n, "localOffsetHours": [5] * n,
+                       "isImage": [True] * n, "isFavorite": [self.assets[i]["favourite"] for i in rows], "thumbhash": ["x"] * n,
+                       "stack": [[self.assets[i]["stack"], str(len(self.members(self.assets[i]["stack"])))] if self.assets[i]["stack"] else None
+                                 for i in rows]})
+        if path[0] == "assets" and method == "GET":
+            return ok(self.told(path[1])) if path[1] in self.assets else httpx.Response(400)
+        if path == ["assets"] and method == "DELETE":
+            for i in body["ids"]:
+                if body["force"]:
+                    del self.assets[i]
+                else:
+                    self.assets[i]["trashed"] = True
+            return httpx.Response(204)
+        if path == ["assets"]:
+            for i in body["ids"]:
+                self.assets[i]["favourite"] = body["isFavorite"]
+            return httpx.Response(204)
+        if path[0] == "trash":
+            for i in body["ids"]:
+                self.assets[i]["trashed"] = False
+            return ok({"count": len(body["ids"])})
+        if path == ["stacks"]:
+            ids = set(body["assetIds"])
+            for i in body["assetIds"]:
+                old = self.assets[i]["stack"]
+                if old and self.stacks[old] == i:
+                    ids |= set(self.members(old))
+            new = str(uuid.uuid4())
+            self.stacks[new] = body["assetIds"][0]
+            for i in ids:
+                self.assets[i]["stack"] = new
+            return httpx.Response(201, json={"id": new})
+        if path[0] == "stacks":
+            stack = path[1]
+            if len(path) == 4:
+                if self.stacks[stack] == path[3]:
+                    return httpx.Response(400)
+                self.assets[path[3]]["stack"] = None
+            elif method == "GET":
+                return ok({"id": stack, "primaryAssetId": self.stacks[stack], "assets": [self.told(i) for i in self.members(stack)]})
+            elif method == "PUT":
+                if body["primaryAssetId"] not in self.members(stack):
+                    return httpx.Response(400)
+                self.stacks[stack] = body["primaryAssetId"]
+            else:
+                for a in self.assets.values():
+                    a["stack"] = None if a["stack"] == stack else a["stack"]
+            return ok({})
+        if path[0] == "albums":
+            if len(path) == 1 and method == "GET":
+                return ok([{"id": i, "albumName": a["name"], "assetCount": len(a["assets"]), "albumThumbnailAssetId": None}
+                           for i, a in self.albums.items() if asked.get("assetId", "") in ["", *a["assets"]]])
+            if len(path) == 1:
+                new = str(uuid.uuid4())
+                self.albums[new] = {"name": body["albumName"], "assets": set(body["assetIds"])}
+                return httpx.Response(201, json={"id": new})
+            if method == "PATCH":
+                self.albums[path[1]]["name"] = body["albumName"]
+            elif len(path) == 2:
+                del self.albums[path[1]]
+            elif method == "PUT":
+                self.albums[path[1]]["assets"] |= set(body["ids"])
+            else:
+                self.albums[path[1]]["assets"] -= set(body["ids"])
+            return ok([])
+        if path == ["tags"]:
+            self.tags[body["tags"][0]] = self.tags.get(body["tags"][0]) or str(uuid.uuid4())
+            return ok([{"id": self.tags[body["tags"][0]]}])
+        if path[0] == "tags":
+            name = next(n for n, i in self.tags.items() if i == path[1])
+            for i in body["ids"]:
+                self.assets[i]["tags"].append(name)
+            return ok([])
+        return httpx.Response(500)
+
+
+class Changes(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.fake = None if REAL else FakeImmich()
+        self.library = photos.ImmichLibrary(
+            url=REAL or "http://immich", sign_in=lambda: os.environ.get("IMMICH_TOKEN", "t"), session_file=Path(folder.name) / "s",
+            transport=None if REAL else httpx.MockTransport(self.fake))
+        app = FastAPI()
+        app.include_router(photos.create_photos_router(photos.PhotosConfig(
+            require_auth=lambda: None, cache_dir=Path(folder.name) / "made", library=self.library,
+            foto_scale=lambda path: {"settings": {"tag_root": "Foto Scale", "from_immich": True}})))
+        self.http = TestClient(app)
+        # 40 pixels the original, 80 the enlarged one.
+        self.a, self.b, self.c, self.d = (self.add(w) for w in (40, 80, 60, 50))
+        self.addCleanup(self.clear)
+
+    def add(self, width):
+        if not REAL:
+            return self.fake.add(width)
+        out = io.BytesIO()
+        Image.frombytes("RGB", (width, width), random.randbytes(width * width * 3)).save(out, "PNG")
+        made = self.library._send("POST", "/assets", files={"assetData": (f"{width}.png", out.getvalue(), "image/png")}, data={
+            "fileCreatedAt": "2026-12-30T20:00:00.000Z", "fileModifiedAt": "2026-12-30T20:00:00.000Z",
+            "deviceAssetId": str(uuid.uuid4()), "deviceId": "test"}).json()["id"]
+        import time
+        for _ in range(60):
+            if self.library._send("GET", f"/assets/{made}").json().get("width"):
+                break
+            time.sleep(0.5)
+        return made
+
+    def clear(self):
+        if REAL:
+            left = [x for x in (self.a, self.b, self.c, self.d) if self.exists(x)]
+            self.library._send("DELETE", "/assets", json={"ids": left, "force": True})
+            import time
+            time.sleep(1)
+
+    def exists(self, picture):
+        try:
+            self.library._send("GET", f"/assets/{picture}")
+            return True
+        except Exception:
+            return False
+
+    def do(self, path, expect=200, **body):
+        answer = self.http.post(f"/api/v1/library/{path}", json=body)
+        self.assertEqual(answer.status_code, expect, answer.text)
+        return answer.json()
+
+    def shown(self, album=""):
+        """What the grid shows: the picture, and how many it stands for."""
+        rows = self.http.get("/api/v1/library/pictures", params={"album": album}).json()["pictures"]
+        return {r[0]: r[4] for r in rows}
+
+    def versions(self, picture):
+        return [v["id"] for v in self.http.get(f"/api/v1/library/pictures/{picture}").json()["stack"]]
+
+    def test_a_stack_goes_and_comes_back_whole(self):
+        self.assertEqual(self.do("stacks", pictures=[self.a, self.b, self.c])["top"], self.b, "the largest on top")
+        self.assertEqual(self.shown(), {self.b: 3, self.d: 1})
+        undo = self.do("trash", pictures=[self.b])
+        self.assertEqual(self.shown(), {self.d: 1})
+        self.assertEqual(set(self.shown("trash")), {self.a, self.b, self.c})
+        self.do("restore", **undo)
+        self.assertEqual(self.shown(), {self.b: 3, self.d: 1})
+
+    def test_only_the_one_on_top_goes(self):
+        self.do("stacks", pictures=[self.a, self.b, self.c])
+        undo = self.do("trash", pictures=[self.b], whole=False)
+        shown = self.shown()
+        self.assertEqual(sum(shown.values()), 3, "the other two are still there")
+        self.assertEqual(len(shown), 2)
+        self.do("restore", **undo)
+        self.assertEqual(self.shown(), {self.b: 3, self.d: 1})
+        self.assertEqual(self.versions(self.b)[0], self.b)
+
+    def test_of_two_only_one_goes(self):
+        self.do("stacks", pictures=[self.a, self.b])
+        undo = self.do("trash", pictures=[self.b], whole=False)
+        self.assertEqual(self.shown(), {self.a: 1, self.c: 1, self.d: 1})
+        self.do("restore", **undo)
+        self.assertEqual(self.shown(), {self.b: 2, self.c: 1, self.d: 1})
+
+    def test_one_version_taken_out_of_the_trash_is_shown(self):
+        self.do("stacks", pictures=[self.a, self.b, self.c])
+        self.do("trash", pictures=[self.b])
+        self.do("restore", pictures=[self.a])
+        self.assertEqual(self.shown(), {self.a: 1, self.d: 1})
+
+    def test_for_good_only_from_the_trash(self):
+        self.do("trash", pictures=[self.a])
+        self.assertEqual(self.do("delete", pictures=[self.a, self.d])["deleted"], 1)
+        self.assertIn(self.d, self.shown())
+        if not REAL:  # a moment later there
+            self.assertNotIn(self.a, self.shown("trash"))
+
+    def test_stacks_change(self):
+        self.do("stacks", pictures=[self.a, self.b])
+        self.do("stacks", pictures=[self.b, self.c])
+        self.assertEqual(self.shown(), {self.b: 3, self.d: 1}, "joined")
+        self.do(f"pictures/{self.a}/top")
+        self.assertEqual(self.versions(self.a)[0], self.a)
+        self.do(f"pictures/{self.a}/unstack", whole=False)
+        self.assertEqual(sorted(self.shown().values()), [1, 1, 2])
+        self.do(f"pictures/{self.b}/unstack")
+        self.assertEqual(sorted(self.shown().values()), [1, 1, 1, 1])
+        self.do("stacks", expect=400, pictures=[self.a])
+
+    def test_albums(self):
+        self.do("stacks", pictures=[self.a, self.b])
+        album = self.do("albums", name=" Scenes ", pictures=[self.b])["id"]
+        self.assertEqual(self.shown(album), {self.b: 2}, "with all versions")
+        self.do(f"albums/{album}/pictures", pictures=[self.c])
+        self.do(f"albums/{album}/pictures", pictures=[self.b], on=False)
+        self.assertEqual(self.shown(album), {self.c: 1})
+        self.assertEqual(self.http.put(f"/api/v1/library/albums/{album}", json={"name": "Other"}).status_code, 200)
+        names = lambda: [a["name"] for a in self.http.get("/api/v1/library/albums").json()["albums"]]  # noqa: E731
+        self.assertIn("Other", names())
+        self.http.delete(f"/api/v1/library/albums/{album}")
+        self.assertNotIn("Other", names())
+        self.assertIn(self.c, self.shown(), "the pictures stay")
+        self.do("albums", expect=400, name=" ")
+
+    def test_favourites(self):
+        self.do("favourite", pictures=[self.c])
+        self.assertEqual(self.shown("favourites"), {self.c: 1})
+        self.assertTrue(self.http.get(f"/api/v1/library/pictures/{self.c}").json()["favourite"])
+        self.do("favourite", pictures=[self.c], on=False)
+        self.assertEqual(self.shown("favourites"), {})
+
+    def test_foto_scale_gets_the_right_version(self):
+        self.do("stacks", pictures=[self.a, self.b])
+        self.do("foto-scale", pictures=[self.b], mode="upscale_reduce", name="A/B")
+        self.do("foto-scale", pictures=[self.b], mode="reduce")
+        self.do("foto-scale", pictures=[self.b], mode="upscale", whole=False)
+        tags = lambda p: sorted(self.http.get(f"/api/v1/library/pictures/{p}").json()["tags"])  # noqa: E731
+        self.assertEqual(tags(self.a), ["Foto Scale/Upscale and reduce size/A-B"], "the original is enlarged")
+        self.assertEqual(tags(self.b), ["Foto Scale/Reduce size", "Foto Scale/Upscale"])
+        self.do("foto-scale", expect=400, pictures=[self.b], mode="save")
+        self.do("trash", expect=400)
+
+
+if __name__ == "__main__":
+    unittest.main()

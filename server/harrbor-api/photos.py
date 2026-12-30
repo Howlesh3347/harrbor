@@ -14,6 +14,7 @@ import json
 import os
 import threading
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -26,13 +27,14 @@ import pyvips
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image, ImageOps
+from pydantic import BaseModel, Field
 
 Image.MAX_IMAGE_PIXELS = None  # his own pictures, of 100 megapixels
 
 ID = r"^[0-9a-f-]{36}$"
 KEEP = {"Cache-Control": "private, max-age=31536000, immutable"}
 # The longest edge of what is made here. The rest comes from the library.
-TILE, LARGE = 640, 4096
+TILE, LARGE, PART = 640, 4096, 1024
 
 
 class Library(Protocol):
@@ -52,6 +54,43 @@ class Library(Protocol):
     def screen(self, picture: str) -> tuple[bytes, str]: ...
 
     def original(self, picture: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]: ...
+
+    # Changes. With `whole`, a picture stands for all of its versions.
+
+    def trash(self, pictures: list[str], whole: bool) -> dict[str, Any]:
+        """Can be taken back: what it answers is for `restore`."""
+
+    def restore(self, pictures: list[str], stacks: list[list[str]]) -> None: ...
+
+    def delete(self, pictures: list[str]) -> int:
+        """For good, and only what is in the trash. How many."""
+
+    def favourite(self, pictures: list[str], on: bool) -> None: ...
+
+    def add_album(self, name: str, pictures: list[str]) -> str: ...
+
+    def rename_album(self, album: str, name: str) -> None: ...
+
+    def delete_album(self, album: str) -> None: ...
+
+    def put_in_album(self, album: str, pictures: list[str], inside: bool) -> None: ...
+
+    def stack(self, pictures: list[str]) -> str:
+        """Makes one of them, the largest on top. The one on top."""
+
+    def unstack(self, picture: str, only: bool) -> None:
+        """All of its stack, or only this one."""
+
+    def put_on_top(self, picture: str) -> None: ...
+
+    def tag(self, pictures: list[str], name: str, largest: bool | None) -> None:
+        """For Foto Scale. Of a stack the largest or the smallest; None: exactly these."""
+
+
+# Instead of an album.
+FAVOURITES, TRASH = "favourites", "trash"
+# Foto Scale's choices and the names of their tags, see ORDERS in its config.py.
+FOTO_SCALE = {"upscale_reduce": "Upscale and reduce size", "upscale": "Upscale", "reduce": "Reduce size"}
 
 
 def _seconds(moment: str, hours: float) -> int:
@@ -107,8 +146,13 @@ class ImmichLibrary:
         return answer
 
     def pictures(self, album: str | None) -> list[list[Any]]:
-        which = {"albumId": album} if album else {"visibility": "timeline"}
-        which |= {"withStacked": "true", "order": "desc"}
+        if album == TRASH:
+            which = {"isTrashed": "true", "order": "desc"}
+        elif album == FAVOURITES:
+            which = {"isFavorite": "true", "withStacked": "true", "order": "desc"}
+        else:
+            which = {"albumId": album} if album else {"visibility": "timeline"}
+            which |= {"withStacked": "true", "order": "desc"}
         months = [b["timeBucket"] for b in self._send("GET", "/timeline/buckets", params=which).json()]
 
         def month(start: str) -> list[list[Any]]:
@@ -155,6 +199,7 @@ class ImmichLibrary:
         camera = " ".join(x for x in (exif.get("make"), exif.get("model")) if x)
         return {
             **self._described(a), "when": _seconds(a["localDateTime"], 0), "camera": camera, "about": exif.get("description") or "",
+            "favourite": bool(a.get("isFavorite")), "tags": [t["value"] for t in a.get("tags") or []],
             "place": ", ".join(x for x in (exif.get("city"), exif.get("country")) if x), "albums": inside, "stack": stack,
         }
 
@@ -180,6 +225,116 @@ class ImmichLibrary:
         told = {n: answer.headers[n] for n in ("content-type", "content-length", "content-range", "accept-ranges") if n in answer.headers}
         return answer.status_code, told, body()
 
+    # Changes.
+
+    def _each(self, work: Callable[[str], Any], pictures: list[str]) -> list[Any]:
+        with ThreadPoolExecutor(6) as together:
+            return list(together.map(work, pictures))
+
+    def _versions(self, picture: str) -> tuple[str, list[dict[str, Any]]]:
+        """Its stack, or "", and all versions with the one on top first."""
+        a = self._send("GET", f"/assets/{picture}").json()
+        if not a.get("stack"):
+            return "", [self._described(a)]
+        whole = self._send("GET", f"/stacks/{a['stack']['id']}").json()
+        versions = [self._described(x) for x in whole["assets"]]
+        versions.sort(key=lambda x: x["id"] != whole["primaryAssetId"])
+        return whole["id"], versions or [self._described(a)]
+
+    def _whole(self, pictures: list[str]) -> list[str]:
+        found = [v["id"] for _, versions in self._each(self._versions, pictures) for v in versions]
+        return list(dict.fromkeys(pictures + found))
+
+    def trash(self, pictures: list[str], whole: bool) -> dict[str, Any]:
+        stacks: dict[str, list[str]] = {}
+        going = list(dict.fromkeys(pictures))
+        for stack, versions in self._each(self._versions, going):
+            if stack:
+                stacks[stack] = [v["id"] for v in versions]
+        if whole:
+            going = list(dict.fromkeys(going + [v for versions in stacks.values() for v in versions]))
+        changed = []
+        for stack, versions in stacks.items():
+            left = [v for v in versions if v not in going]
+            if not left:
+                continue  # all of it goes, and comes back as it is
+            changed.append(versions)
+            # What stays must not hang on something in the trash: it would not be shown.
+            if len(left) == 1:
+                self._send("DELETE", f"/stacks/{stack}")
+            elif versions[0] in going:
+                self._send("PUT", f"/stacks/{stack}", json={"primaryAssetId": left[0]})
+        self._send("DELETE", "/assets", json={"ids": going, "force": False})
+        return {"pictures": going, "stacks": changed}
+
+    def restore(self, pictures: list[str], stacks: list[list[str]]) -> None:
+        self._send("POST", "/trash/restore/assets", json={"ids": pictures})
+        for versions in stacks:
+            self._send("POST", "/stacks", json={"assetIds": versions})
+        # One version of a stack whose first is still in the trash.
+        for picture in pictures:
+            a = self._send("GET", f"/assets/{picture}").json()
+            if a.get("stack"):
+                here = [x["id"] for x in self._send("GET", f"/stacks/{a['stack']['id']}").json()["assets"]]
+                if a["stack"]["primaryAssetId"] not in here:
+                    self._send("PUT", f"/stacks/{a['stack']['id']}", json={"primaryAssetId": picture})
+
+    def delete(self, pictures: list[str]) -> int:
+        trashed = {p[0] for p in self.pictures(TRASH)}
+        going = [p for p in pictures if p in trashed]
+        if going:
+            self._send("DELETE", "/assets", json={"ids": going, "force": True})
+        return len(going)
+
+    def favourite(self, pictures: list[str], on: bool) -> None:
+        self._send("PUT", "/assets", json={"ids": pictures, "isFavorite": on})
+
+    def add_album(self, name: str, pictures: list[str]) -> str:
+        return self._send("POST", "/albums", json={"albumName": name, "assetIds": self._whole(pictures)}).json()["id"]
+
+    def rename_album(self, album: str, name: str) -> None:
+        self._send("PATCH", f"/albums/{album}", json={"albumName": name})
+
+    def delete_album(self, album: str) -> None:
+        self._send("DELETE", f"/albums/{album}")
+
+    def put_in_album(self, album: str, pictures: list[str], inside: bool) -> None:
+        self._send("PUT" if inside else "DELETE", f"/albums/{album}/assets", json={"ids": self._whole(pictures)})
+
+    def stack(self, pictures: list[str]) -> str:
+        found = {v["id"]: v for _, versions in self._each(self._versions, pictures) for v in versions}
+        order = sorted(found.values(), key=lambda v: -(v["width"] * v["height"]))
+        if len(order) < 2:
+            raise HTTPException(status_code=400, detail="A stack needs two pictures.")
+        self._send("POST", "/stacks", json={"assetIds": [v["id"] for v in order]})
+        return order[0]["id"]
+
+    def unstack(self, picture: str, only: bool) -> None:
+        stack, versions = self._versions(picture)
+        if not stack:
+            return
+        if not only or len(versions) <= 2:
+            self._send("DELETE", f"/stacks/{stack}")
+            return
+        if versions[0]["id"] == picture:
+            self._send("PUT", f"/stacks/{stack}", json={"primaryAssetId": versions[1]["id"]})
+        self._send("DELETE", f"/stacks/{stack}/assets/{picture}")
+
+    def put_on_top(self, picture: str) -> None:
+        stack, _ = self._versions(picture)
+        if stack:
+            self._send("PUT", f"/stacks/{stack}", json={"primaryAssetId": picture})
+
+    def tag(self, pictures: list[str], name: str, largest: bool | None) -> None:
+        if largest is not None:
+            pick = max if largest else min
+            pictures = [
+                pick(versions, key=lambda v: v["width"] * v["height"] or (0 if largest else 1 << 60))["id"]
+                for _, versions in self._each(self._versions, pictures)
+            ]
+        tag = self._send("PUT", "/tags", json={"tags": [name]}).json()[0]["id"]
+        self._send("PUT", f"/tags/{tag}/assets", json={"ids": pictures})
+
 
 @dataclass(frozen=True)
 class PhotosConfig:
@@ -187,15 +342,20 @@ class PhotosConfig:
     library: Library
     cache_dir: Path
     cache_bytes: int = 3 * 1024**3
+    foto_scale: Callable[[str], dict[str, Any]] | None = None
+    """Asks Foto Scale something, such as "/api/choices"."""
     ahead_every: float = 0
     """Seconds between looks for new pictures, to have their tiles ready."""
 
 
-def shrink(source: io.BytesIO, edge: int, quality: int) -> bytes:
+def shrink(source: io.BytesIO, edge: int, quality: int, kind: str = "WEBP") -> bytes:
     """libvips reads a picture of 100 megapixels already smaller, or line by
     line, where Pillow needs 2 GB for it. Pillow is for what libvips lacks."""
     try:
-        return pyvips.Image.thumbnail_buffer(source.getvalue(), edge, height=edge, size="down").webpsave_buffer(Q=quality, effort=2, keep="icc")
+        small = pyvips.Image.thumbnail_buffer(source.getvalue(), edge, height=edge, size="down")
+        if kind == "JPEG":
+            return small.jpegsave_buffer(Q=quality, keep="icc")
+        return small.webpsave_buffer(Q=quality, effort=2, keep="icc")
     except pyvips.Error:
         source.seek(0)
     with Image.open(source) as image:
@@ -207,37 +367,54 @@ def shrink(source: io.BytesIO, edge: int, quality: int) -> bytes:
             image = image.convert("RGBA" if "transparency" in image.info or image.mode in ("LA", "PA") else "RGB")
         image.thumbnail((edge, edge), Image.Resampling.LANCZOS, reducing_gap=2.0)
         out = io.BytesIO()
-        image.save(out, "WEBP", quality=quality, method=2, icc_profile=icc)
+        if kind == "JPEG":
+            image.convert("RGB").save(out, "JPEG", quality=quality, icc_profile=icc)
+        else:
+            image.save(out, "WEBP", quality=quality, method=2, icc_profile=icc)
         return out.getvalue()
 
 
+def cut(source: io.BytesIO, path: Path) -> None:
+    """All of a picture in squares of [PART] pixels, in one file."""
+    image = pyvips.Image.new_from_buffer(source.getvalue(), "", access="sequential").autorot()
+    if image.hasalpha():
+        image = image.flatten()
+    image.dzsave(str(path), basename="part", container="zip", depth="one", tile_size=PART, overlap=0, suffix=".jpg[Q=90]")
+
+
 class Made:
-    """Sizes made here, kept until there are too many."""
+    """What is made here, kept until there is too much."""
 
     def __init__(self, folder: Path, limit: int) -> None:
         self.folder, self.limit = folder, limit
-        self._one = {TILE: threading.Semaphore(3), LARGE: threading.Semaphore(1)}
+        self._one = {kind: threading.Semaphore(3 if kind == TILE else 1) for kind in (TILE, LARGE, "jpeg", "parts")}
         self._writes = 0
 
-    def get(self, name: str, edge: int, make: Callable[[], bytes]) -> Path:
-        path = self.folder / str(edge) / f"{name}.webp"
+    def path(self, name: str, kind: int | str) -> Path:
+        end = {"jpeg": "jpg", "parts": "zip"}.get(str(kind), "webp")
+        return self.folder / str(kind) / f"{name}.{end}"
+
+    def get(self, name: str, kind: int | str, make: Callable[[Path], None]) -> Path:
+        path = self.path(name, kind)
         if self._used(path):
             return path
-        with self._one[edge]:
+        with self._one[kind]:
             if self._used(path):
                 return path
-            data = make()
             path.parent.mkdir(parents=True, exist_ok=True)
-            temp = path.with_suffix(f".{threading.get_ident()}")
-            temp.write_bytes(data)
-            os.replace(temp, path)
+            temp = path.with_name(f"{threading.get_ident()}-{path.name}")
+            try:
+                make(temp)
+                os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
             self._writes += 1
             if self._writes % 50 == 0:
                 self.trim()
             return path
 
-    def has(self, name: str, edge: int) -> bool:
-        return (self.folder / str(edge) / f"{name}.webp").exists()
+    def has(self, name: str, kind: int | str) -> bool:
+        return self.path(name, kind).exists()
 
     @staticmethod
     def _used(path: Path) -> bool:
@@ -248,13 +425,22 @@ class Made:
             return False
 
     def trim(self) -> None:
-        files = sorted(((f, f.stat()) for f in self.folder.rglob("*.webp")), key=lambda x: x[1].st_mtime)
+        files = sorted(((f, f.stat()) for f in self.folder.rglob("*.*")), key=lambda x: x[1].st_mtime)
         total = sum(s.st_size for _, s in files)
         for file, stat in files:
             if total <= self.limit:
                 break
             file.unlink(missing_ok=True)
             total -= stat.st_size
+
+
+class Pictures(BaseModel):
+    pictures: list[str] = Field(default_factory=list, max_length=5000)
+    whole: bool = True
+    on: bool = True
+    stacks: list[list[str]] = Field(default_factory=list)
+    name: str = Field(default="", max_length=200)
+    mode: str = ""
 
 
 def create_photos_router(config: PhotosConfig) -> APIRouter:
@@ -278,16 +464,19 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
             "ETag": found[1], "Content-Encoding": "gzip", "Cache-Control": "private, no-cache, no-transform"})
 
     def tile(picture: str, version: str) -> Path:
-        return made.get(f"{picture}-{version}", TILE, lambda: shrink(io.BytesIO(library.screen(picture)[0]), TILE, 80))
+        return made.get(f"{picture}-{version}", TILE, lambda to: to.write_bytes(
+            shrink(io.BytesIO(library.screen(picture)[0]), TILE, 80)) and None)
 
-    def large(picture: str, version: str) -> Path:
-        def make() -> bytes:
-            whole = io.BytesIO()
-            for part in library.original(picture, None)[2]:
-                whole.write(part)
-            return shrink(whole, LARGE, 88)
+    def whole(picture: str) -> io.BytesIO:
+        all_of_it = io.BytesIO()
+        for part in library.original(picture, None)[2]:
+            all_of_it.write(part)
+        return all_of_it
 
-        return made.get(f"{picture}-{version}", LARGE, make)
+    def large(picture: str, version: str, kind: str = "WEBP") -> Path:
+        where = LARGE if kind == "WEBP" else "jpeg"
+        return made.get(f"{picture}-{version}", where, lambda to: to.write_bytes(
+            shrink(whole(picture), LARGE, 88 if kind == "WEBP" else 92, kind)) and None)
 
     def ahead() -> None:
         time.sleep(20)
@@ -319,7 +508,7 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
 
     @router.get("/pictures")
     def pictures(album: str = "", if_none_match: str | None = Header(default=None)) -> Response:
-        which = checked(album) if album else None
+        which = album if album in (FAVOURITES, TRASH) else checked(album) if album else None
         return packed(f"pictures {album}", lambda: {"pictures": library.pictures(which)}, if_none_match)
 
     @router.get("/albums")
@@ -351,9 +540,117 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
             raise HTTPException(status_code=404, detail="There is no such size.")
         return FileResponse(path, media_type="image/webp", headers=KEEP)
 
+    @router.get("/pictures/{picture}/part/{column}/{row}")
+    def part(picture: str, column: int, row: int, v: str = "") -> Response:
+        """One square of the whole picture, for looking at every pixel."""
+        version = "".join(c for c in v if c.isalnum())[:16]
+        try:
+            path = made.get(f"{checked(picture)}-{version}", "parts", lambda to: cut(whole(picture), to))
+            with zipfile.ZipFile(path) as parts:
+                name = next(n for n in parts.namelist() if n.endswith(f"/0/{column}_{row}.jpg"))
+                return Response(parts.read(name), media_type="image/jpeg", headers=KEEP)
+        except (pyvips.Error, StopIteration):
+            raise HTTPException(status_code=404, detail="There is no such part.")
+
+    @router.get("/pictures/{picture}/file/jpeg")
+    def jpeg(picture: str, v: str = "") -> FileResponse:
+        try:
+            path = large(checked(picture), "".join(c for c in v if c.isalnum())[:16], "JPEG")
+        except (OSError, ValueError):
+            raise HTTPException(status_code=422, detail="This kind of picture cannot be made into a JPEG.")
+        return FileResponse(path, media_type="image/jpeg")
+
     @router.get("/pictures/{picture}/file/original")
     def original(picture: str, range: str | None = Header(default=None)) -> StreamingResponse:
         status, told, body = library.original(checked(picture), range)
         return StreamingResponse(body, status_code=status, headers={**told, "Cache-Control": "private, no-transform"})
+
+        # Changes. Every list is asked for again afterwards.
+
+    def these(asked: Pictures) -> list[str]:
+        if not asked.pictures:
+            raise HTTPException(status_code=400, detail="No pictures were chosen.")
+        return [checked(p) for p in asked.pictures]
+
+    def named(asked: Pictures) -> str:
+        if not asked.name.strip():
+            raise HTTPException(status_code=400, detail="Give the album a name.")
+        return asked.name.strip()
+
+    def after(answer: Any = None) -> dict[str, Any]:
+        known.clear()
+        return answer if isinstance(answer, dict) else {"done": True}
+
+    @router.post("/trash")
+    def trash(asked: Pictures) -> dict[str, Any]:
+        return after(library.trash(these(asked), asked.whole))
+
+    @router.post("/restore")
+    def restore(asked: Pictures) -> dict[str, Any]:
+        return after(library.restore(these(asked), [[checked(p) for p in s] for s in asked.stacks]))
+
+    @router.post("/delete")
+    def delete(asked: Pictures) -> dict[str, Any]:
+        return after({"deleted": library.delete(these(asked))})
+
+    @router.post("/favourite")
+    def favourite(asked: Pictures) -> dict[str, Any]:
+        return after(library.favourite(these(asked), asked.on))
+
+    @router.post("/albums")
+    def add_album(asked: Pictures) -> dict[str, Any]:
+        return after({"id": library.add_album(named(asked), [checked(p) for p in asked.pictures])})
+
+    @router.put("/albums/{album}")
+    def rename_album(album: str, asked: Pictures) -> dict[str, Any]:
+        return after(library.rename_album(checked(album), named(asked)))
+
+    @router.delete("/albums/{album}")
+    def delete_album(album: str) -> dict[str, Any]:
+        return after(library.delete_album(checked(album)))
+
+    @router.post("/albums/{album}/pictures")
+    def put_in_album(album: str, asked: Pictures) -> dict[str, Any]:
+        return after(library.put_in_album(checked(album), these(asked), asked.on))
+
+    @router.post("/stacks")
+    def stack(asked: Pictures) -> dict[str, Any]:
+        return after({"top": library.stack(these(asked))})
+
+    @router.post("/pictures/{picture}/unstack")
+    def unstack(picture: str, asked: Pictures) -> dict[str, Any]:
+        return after(library.unstack(checked(picture), not asked.whole))
+
+    @router.post("/pictures/{picture}/top")
+    def top(picture: str) -> dict[str, Any]:
+        return after(library.put_on_top(checked(picture)))
+
+    # Foto Scale takes up what gets one of its tags. "save" is for pictures from outside.
+
+    def orders() -> dict[str, Any]:
+        if config.foto_scale is None:
+            raise HTTPException(status_code=404, detail="Foto Scale is not installed.")
+        settings = config.foto_scale("/api/settings")["settings"]
+        if not settings.get("from_immich", True):
+            raise HTTPException(status_code=409, detail="Switch on work from tags in Foto Scale's settings first.")
+        return {
+            "root": settings["tag_root"],
+            "choices": [{"id": i, "label": label} for i, label in FOTO_SCALE.items()],
+        }
+
+    @router.get("/foto-scale")
+    def foto_scale() -> dict[str, Any]:
+        return orders()
+
+    @router.post("/foto-scale")
+    def send(asked: Pictures) -> dict[str, Any]:
+        if asked.mode not in FOTO_SCALE:
+            raise HTTPException(status_code=400, detail="Foto Scale does not know this choice.")
+        tag = f"{orders()['root']}/{FOTO_SCALE[asked.mode]}"
+        if asked.name.strip():
+            tag += "/" + asked.name.replace("/", "-").strip()
+        # Of a stack: enlarging starts with the original, making smaller with the large one.
+        library.tag(these(asked), tag, (asked.mode == "reduce") if asked.whole else None)
+        return after()
 
     return router

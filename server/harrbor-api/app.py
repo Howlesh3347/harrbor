@@ -2035,6 +2035,17 @@ app.include_router(
 
 # --- Photos ---
 
+
+def ask_foto_scale(path: str) -> dict[str, Any]:
+    import httpx
+
+    url = os.environ.get("HARRBOR_FOTO_SCALE_URL", "http://foto-scale_harrbor-foto-scale-1:8765")
+    try:
+        return httpx.get(url + path, timeout=10.0).raise_for_status().json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+
+
 from photos import ImmichLibrary, PhotosConfig, create_photos_router  # noqa: E402
 
 app.include_router(
@@ -2047,6 +2058,7 @@ app.include_router(
                 session_file=sign_in.config.data_dir / "immich_session",
             ),
             cache_dir=sign_in.config.data_dir / "photos",
+            foto_scale=ask_foto_scale,
             ahead_every=float(os.environ.get("HARRBOR_PHOTOS_AHEAD", "0")),
         )
     )

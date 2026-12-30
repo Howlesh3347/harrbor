@@ -126,10 +126,24 @@ class PhotosTests(unittest.TestCase):
         self.raw = True
         self.assertEqual(Image.open(io.BytesIO(self.api.get(f"/api/v1/library/pictures/{A}/large").content)).size, (960, 1440))
 
+    def test_every_pixel_in_parts(self):
+        sizes = []
+        for column, row in ((0, 0), (4, 5)):
+            answer = self.api.get(f"/api/v1/library/pictures/{A}/part/{column}/{row}?v=1")
+            sizes.append(Image.open(io.BytesIO(answer.content)).size)
+        self.assertEqual(sizes, [(1024, 1024), (4500 - 4096, 6000 - 5120)])
+        self.assertEqual(self.api.get(f"/api/v1/library/pictures/{A}/part/9/9?v=1").status_code, 404)
+        self.assertEqual(len([p for p, _ in self.asked if p.endswith("/original")]), 1, "cut once")
+
+    def test_a_jpeg_for_sharing(self):
+        answer = self.api.get(f"/api/v1/library/pictures/{A}/file/jpeg?v=1")
+        image = Image.open(io.BytesIO(answer.content))
+        self.assertEqual((image.format, max(image.size)), ("JPEG", photos.LARGE))
+
     def test_the_made_ones_do_not_pile_up(self):
         store = photos.Made(self.dir / "m", 25)
         for n in range(4):
-            store.get(f"p{n}", photos.TILE, lambda: b"x" * 10)
+            store.get(f"p{n}", photos.TILE, lambda to: to.write_bytes(b"x" * 10))
         store.trim()
         self.assertEqual(len(list((self.dir / "m").rglob("*.webp"))), 2)
 
