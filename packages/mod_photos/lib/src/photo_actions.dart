@@ -239,13 +239,15 @@ class PhotoActions {
   /// Shares pictures, or keeps them on this device. [jpeg]: smaller, for apps
   /// that do not know every kind of picture.
   Future<bool> send(List<PictureRef> pictures, {bool jpeg = false, bool keep = false}) async {
-    if (pictures.length > 1 || !jpeg) {
-      _say(
-        keep ? 'Saving' : 'Getting ready',
+    // Only when it takes a while.
+    final slow = Timer(
+      const Duration(milliseconds: 1200),
+      () => _say(
+        keep || !canShare ? 'Saving' : 'Getting ready',
         message: many(pictures.length),
         icon: Icons.downloading_rounded,
-      );
-    }
+      ),
+    );
     try {
       final folder = await outlet.folder();
       final files = <File>[];
@@ -273,6 +275,8 @@ class PhotoActions {
       _say(keep ? 'Not saved' : 'Not shared', message: error.message, icon: Icons.error_outline_rounded);
     } catch (_) {
       _say(keep ? 'Not saved' : 'Not shared', icon: Icons.error_outline_rounded);
+    } finally {
+      slow.cancel();
     }
     return false;
   }

@@ -78,7 +78,7 @@ class FakeLibrary implements PhotoLibrary {
 
   @override
   Future<PictureDetails> details(String id) async {
-    final picture = [...all, ...trashed].firstWhere((p) => p.id == id);
+    final picture = [...all, ...trashed].firstWhere((p) => p.id == id.split('.').first);
     return PictureDetails.fromJson({
       ..._file(id, picture.ratio, big: picture.stack > 1),
       'when': picture.when.millisecondsSinceEpoch ~/ 1000,

@@ -453,8 +453,8 @@ void main() {
       await tester.tap(find.text(label));
       await settle(tester);
       expect(library.done.last, did);
+      await forget(tester);
     }
-    await forget(tester);
   });
 
   testWidgets('sharing on the phone, saving on the PC', (tester) async {
@@ -465,18 +465,18 @@ void main() {
     await settle(tester);
     await tester.tap(button('photo_send'));
     await settle(tester);
-    expect(outlet.sent, ['share [p3.png]'], reason: 'the version on screen');
+    expect(outlet.sent, ['share [p3.1.png]'], reason: 'the version on screen');
     expect(library.done, ['download p3.1']);
     await tester.tap(button('photo_more'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Share as a smaller JPEG'));
     await settle(tester);
-    expect(outlet.sent.last, 'share [p3.jpg]');
+    expect(outlet.sent.last, 'share [p3.1.jpg]');
     await tester.tap(button('photo_more'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save to this phone'));
     await settle(tester);
-    expect(outlet.sent.last, 'save [p3.png]');
+    expect(outlet.sent.last, 'save [p3.1.png]');
     await forget(tester);
   });
 
@@ -517,6 +517,7 @@ void main() {
     await tester.tap(find.text('Create'));
     await settle(tester);
     expect(library.done, ['into a2 [p0]', 'into a2 [p0]', 'album Lights [p0]']);
+    await forget(tester);
     await tester.tap(button('photo_back'));
     await settle(tester);
 
@@ -549,6 +550,7 @@ void main() {
     expect(find.byIcon(Icons.favorite_rounded).hitTestable(), findsWidgets);
     await tester.tap(button('photo_delete'));
     await settle(tester);
+    await forget(tester);
     await tester.tap(button('photo_back'));
     await settle(tester);
     await tester.tap(find.text('Albums'));
