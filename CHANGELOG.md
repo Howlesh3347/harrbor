@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-31
+
+### Added
+- Photos: your pictures in Harrbor itself instead of a web page. A grid in their own shapes with sizes by two fingers (Ctrl and the mouse wheel on a PC), a handle to go far at once, albums, zooming and swiping as in Aves, pulling down to close, the versions of a picture below it, comparing two of them, and info. What you have seen stays on the device, so it opens at once.
+- It uses the same library as Immich. Changing things (deleting, sharing, making albums, sending to Foto Scale) still happens in Immich for now.
+
 ## [0.23.0] - 2026-12-30
 
 ### Added

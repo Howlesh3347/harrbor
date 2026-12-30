@@ -277,7 +277,7 @@ void main() {
     expect(shown('p3').width, greaterThan(before.width * 1.8));
     expect(shown('p3.2'), shown('p3'), reason: 'both move as one');
 
-    await tester.tap(find.text('Side by side'));
+    await tester.tap(find.text('Both'));
     await settle(tester);
     expect(find.byKey(const ValueKey('compared_p3')), findsOneWidget);
     await tester.tap(find.text('One'));

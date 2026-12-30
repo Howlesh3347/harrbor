@@ -11,7 +11,7 @@ import 'photo_viewer.dart';
 
 enum CompareMode {
   slider('Slider'),
-  beside('Side by side'),
+  beside('Both'),
   one('One');
 
   const CompareMode(this.label);

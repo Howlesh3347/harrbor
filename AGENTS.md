@@ -49,6 +49,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Meter | `HarrborMetricGaugeCard` | `HarrborMeterVisual` bar, ring or trend; `.dense` |
 | Log | `HarrborLogConsole` / `HarrborLogPanel` | height, title |
 | Search box | `HarrborSearchField` | width, hint |
+| Picture, grid of pictures | `LayeredPicture`, `PhotoGrid`, `PhotoViewer`, `CompareView` in `mod_photos`; zooming by `aves_magnifier` (from Aves, kept like the original) | `PhotoLibrary` is all the app knows of where pictures are kept, `Library` in `photos.py` the same on the server. Nothing else may name Immich |
 | Message in Harrbor | `HarrborToastHost`, shown with `showHarrborToast` | icon, one action; can always be pushed away |
 | Dialog, message, controls | `showHarrborDialog`, `showHarrborToast`, `controls.dart` | their variants |
 

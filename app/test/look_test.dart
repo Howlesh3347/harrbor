@@ -422,7 +422,7 @@ void main() {
         );
     expect(items().map((i) => i.id), ['mod_system', 'mod_files', 'mod_photos', '_settings', '_store']);
     editor.moveItem([for (final i in items()) i.id], '_settings', -1);
-    expect(items().map((i) => i.id), ['mod_system', '_settings', 'mod_files', 'mod_photos', '_store']);
+    expect(items().map((i) => i.id), ['mod_system', 'mod_files', '_settings', 'mod_photos', '_store']);
     editor.setItemStyle('mod_files', const ItemStyle(icon: 'star', color: '2F6FDE'));
     final files = items().firstWhere((i) => i.id == 'mod_files');
     expect(files.icon, iconForAppKey('star'));

@@ -80,7 +80,7 @@ class GridLayout {
         }
         final full = heightFor(sum, next - n);
         // The last row of a day is not stretched.
-        final height = next == end ? math.min(full, rowHeight * 1.15) : full;
+        final height = next == end ? math.min(full, rowHeight) : full;
         final lefts = <double>[], widths = <double>[];
         var left = 0.0;
         for (var k = n; k < next; k++) {
