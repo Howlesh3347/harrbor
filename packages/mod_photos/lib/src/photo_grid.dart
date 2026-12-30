@@ -87,9 +87,9 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
   double _from = 1;
 
   @override
-  void didUpdateWidget(PhotoGrid old) {
-    super.didUpdateWidget(old);
-    if (!identical(old.pictures, widget.pictures)) _layout = null;
+  void didUpdateWidget(PhotoGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.pictures, widget.pictures)) _layout = null;
   }
 
   @override

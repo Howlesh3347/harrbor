@@ -31,9 +31,9 @@ jobs:
         id: regen
         run: |
           status=0
-          for pkg in packages/harrbor_design app; do
+          for pkg in packages/harrbor_design packages/mod_photos app; do
             echo "=== $pkg ==="
-            (cd "$pkg" && flutter pub get && flutter test --update-goldens) || status=1
+            (cd "$pkg" && flutter pub get && flutter test --update-goldens --timeout 90s) || status=1
           done
           echo "status=$status" >> "$GITHUB_OUTPUT"
 

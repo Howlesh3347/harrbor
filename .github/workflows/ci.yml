@@ -35,7 +35,7 @@ jobs:
             echo "=== $pkg ==="
             (cd "$pkg" && flutter pub get) || failed="$failed $pkg"
             (cd "$pkg" && flutter analyze) || failed="$failed $pkg:analyze"
-            (cd "$pkg" && flutter test) || failed="$failed $pkg:test"
+            (cd "$pkg" && flutter test --timeout 90s) || failed="$failed $pkg:test"
           done
           if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
 

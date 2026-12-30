@@ -241,22 +241,27 @@ class _CompareViewState extends State<CompareView> {
                     label: 'Back',
                     onPressed: () => unawaited(Navigator.of(context).maybePop()),
                   ),
-                  const Spacer(),
-                  HarrborSegmented<CompareMode>(
-                    options: [
-                      for (final m in CompareMode.values) HarrborOption(value: m, label: m.label),
-                    ],
-                    value: _mode,
-                    onChanged: (mode) => setState(() => _mode = mode),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: HarrborSegmented<CompareMode>(
+                        options: [
+                          for (final m in CompareMode.values)
+                            HarrborOption(value: m, label: m.label),
+                        ],
+                        value: _mode,
+                        onChanged: (mode) => setState(() => _mode = mode),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
             Expanded(
               child: ClipRect(
-                // Moves by itself: there is no next picture to swipe to.
                 child: MagnifierGestureDetectorScope(
-                  axis: const [],
+                  axis: const [Axis.horizontal, Axis.vertical],
                   child: switch (_mode) {
                     CompareMode.slider => _slider(),
                     CompareMode.beside => _beside(),

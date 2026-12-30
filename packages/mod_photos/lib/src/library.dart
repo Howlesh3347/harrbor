@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' hide BytesBuilder;
 import 'package:flutter/painting.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 
