@@ -14,6 +14,10 @@ String monthOf(DateTime when) => '${_months[when.month - 1]} ${when.year}';
 String dayOf(DateTime when) =>
     '${_days[when.weekday - 1]}, ${when.day} ${_months[when.month - 1]} ${when.year}';
 
+/// Short enough to stand between buttons on a phone.
+String shortDayOf(DateTime when) =>
+    '${when.day} ${_months[when.month - 1].substring(0, 3)} ${when.year}';
+
 String timeOf(DateTime when) =>
     '${'${when.hour}'.padLeft(2, '0')}:${'${when.minute}'.padLeft(2, '0')}';
 

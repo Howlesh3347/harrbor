@@ -528,7 +528,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '${dayOf(_picture.when)}, ${timeOf(_picture.when)}',
+              '${shortDayOf(_picture.when)}, ${timeOf(_picture.when)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
