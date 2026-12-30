@@ -1,0 +1,318 @@
+"""Pictures for Harrbor's Photos.
+
+The app only knows pictures, albums and stacks. Where they are kept is up to one
+class with the methods of `Library`; today that is Immich. Whatever takes its
+place later only needs those methods, and the app stays as it is.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import io
+import json
+import os
+import threading
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Protocol
+
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi.responses import FileResponse, StreamingResponse
+from PIL import Image, ImageOps
+
+Image.MAX_IMAGE_PIXELS = None  # his own pictures, of 100 megapixels
+
+ID = r"^[0-9a-f-]{36}$"
+KEEP = {"Cache-Control": "private, max-age=31536000, immutable"}
+# The longest edge of what is made here. The rest comes from the library.
+TILE, LARGE = 640, 4096
+
+
+class Library(Protocol):
+    def pictures(self, album: str | None) -> list[list[Any]]:
+        """Newest first: id, width / height, when (local time as seconds), kind
+        (0 picture, 1 video), how many in its stack, favourite, version."""
+
+    def albums(self) -> list[dict[str, Any]]:
+        """id, name, count, cover, cover_version."""
+
+    def picture(self, picture: str) -> dict[str, Any]:
+        """name, width, height, bytes, when, camera, albums, video, and `stack`:
+        its pictures, the one on top first, each id, name, width, height, bytes."""
+
+    def small(self, picture: str) -> tuple[bytes, str]: ...
+
+    def screen(self, picture: str) -> tuple[bytes, str]: ...
+
+    def original(self, picture: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]: ...
+
+
+def _seconds(moment: str, hours: float) -> int:
+    at = datetime.fromisoformat(moment.replace("Z", "+00:00")) + timedelta(hours=hours)
+    return int(at.timestamp())
+
+
+class ImmichLibrary:
+    def __init__(
+        self, *, url: str, sign_in: Callable[[], str], session_file: Path, transport: httpx.BaseTransport | None = None
+    ) -> None:
+        self._http = httpx.Client(
+            base_url=url, transport=transport, timeout=httpx.Timeout(60.0, connect=4.0),
+            limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
+        )
+        self._sign_in = sign_in
+        self._file = session_file
+        self._guard = threading.Lock()
+        self._token: str | None = None
+
+    def _session(self, refused: str | None = None) -> str:
+        with self._guard:
+            if self._token is None:
+                try:
+                    self._token = self._file.read_text(encoding="utf-8").strip()
+                except OSError:
+                    self._token = ""
+            if not self._token or self._token == refused:
+                self._token = self._sign_in()
+                fd = os.open(self._file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(self._token)
+            return self._token
+
+    def _send(self, method: str, path: str, *, stream: bool = False, headers: dict[str, str] | None = None, **more: Any) -> httpx.Response:
+        token = self._session()
+        for last in (False, True):
+            request = self._http.build_request(
+                method, f"/api{path}", headers={"Authorization": f"Bearer {token}", **(headers or {})}, **more)
+            try:
+                answer = self._http.send(request, stream=stream)
+            except httpx.HTTPError:
+                raise HTTPException(status_code=503, detail="Your pictures are not reachable right now. Try again in a minute.")
+            if answer.status_code == 401 and not last:
+                answer.close()
+                token = self._session(refused=token)
+                continue
+            break
+        if answer.status_code >= 400:
+            answer.close()
+            missing = answer.status_code in (400, 404)
+            raise HTTPException(status_code=404 if missing else 502, detail="This picture is not there any more." if missing else "The library answered with an error.")
+        return answer
+
+    def pictures(self, album: str | None) -> list[list[Any]]:
+        which = {"albumId": album} if album else {"visibility": "timeline"}
+        which |= {"withStacked": "true", "order": "desc"}
+        months = [b["timeBucket"] for b in self._send("GET", "/timeline/buckets", params=which).json()]
+
+        def month(start: str) -> list[list[Any]]:
+            b = self._send("GET", "/timeline/bucket", params={**which, "timeBucket": start}).json()
+            stacks = b.get("stack") or [None] * len(b["id"])
+            return [
+                [
+                    b["id"][n], round(b["ratio"][n] or 1, 4), _seconds(b["fileCreatedAt"][n], b["localOffsetHours"][n] or 0),
+                    0 if b["isImage"][n] else 1, int(stacks[n][1]) if stacks[n] else 1, bool(b["isFavorite"][n]),
+                    hashlib.sha1((b["thumbhash"][n] or "").encode()).hexdigest()[:8],
+                ]
+                for n in range(len(b["id"]))
+            ]
+
+        with ThreadPoolExecutor(6) as together:
+            return [picture for part in together.map(month, months) for picture in part]
+
+    def albums(self) -> list[dict[str, Any]]:
+        return [
+            {"id": a["id"], "name": a["albumName"], "count": a["assetCount"], "cover": a.get("albumThumbnailAssetId") or ""}
+            for a in self._send("GET", "/albums").json()
+        ]
+
+    @staticmethod
+    def _described(a: dict[str, Any]) -> dict[str, Any]:
+        exif = a.get("exifInfo") or {}
+        return {
+            "id": a["id"], "name": a["originalFileName"], "video": a["type"] == "VIDEO",
+            "width": a.get("width") or exif.get("exifImageWidth") or 0,
+            "height": a.get("height") or exif.get("exifImageHeight") or 0,
+            "bytes": exif.get("fileSizeInByte") or 0,
+            "version": hashlib.sha1((a.get("thumbhash") or "").encode()).hexdigest()[:8],
+        }
+
+    def picture(self, picture: str) -> dict[str, Any]:
+        a = self._send("GET", f"/assets/{picture}").json()
+        exif = a.get("exifInfo") or {}
+        inside = [x["albumName"] for x in self._send("GET", "/albums", params={"assetId": picture}).json()]
+        stack = []
+        if a.get("stack"):
+            whole = self._send("GET", f"/stacks/{a['stack']['id']}").json()
+            stack = [self._described(x) for x in whole["assets"]]
+            stack.sort(key=lambda x: x["id"] != whole["primaryAssetId"])
+        camera = " ".join(x for x in (exif.get("make"), exif.get("model")) if x)
+        return {
+            **self._described(a), "when": _seconds(a["localDateTime"], 0), "camera": camera, "about": exif.get("description") or "",
+            "place": ", ".join(x for x in (exif.get("city"), exif.get("country")) if x), "albums": inside, "stack": stack,
+        }
+
+    def _image(self, picture: str, size: str) -> tuple[bytes, str]:
+        answer = self._send("GET", f"/assets/{picture}/thumbnail", params={"size": size})
+        return answer.content, answer.headers.get("content-type", "image/jpeg")
+
+    def small(self, picture: str) -> tuple[bytes, str]:
+        return self._image(picture, "thumbnail")
+
+    def screen(self, picture: str) -> tuple[bytes, str]:
+        return self._image(picture, "preview")
+
+    def original(self, picture: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]:
+        answer = self._send("GET", f"/assets/{picture}/original", stream=True, headers={"Accept-Encoding": "identity", **({"Range": part} if part else {})})
+
+        def body() -> Iterator[bytes]:
+            try:
+                yield from answer.iter_bytes(256 * 1024)
+            finally:
+                answer.close()
+
+        told = {n: answer.headers[n] for n in ("content-type", "content-length", "content-range", "accept-ranges") if n in answer.headers}
+        return answer.status_code, told, body()
+
+
+@dataclass(frozen=True)
+class PhotosConfig:
+    require_auth: Callable[..., Any]
+    library: Library
+    cache_dir: Path
+    cache_bytes: int = 3 * 1024**3
+
+
+def shrink(source: Any, edge: int, quality: int) -> bytes:
+    with Image.open(source) as image:
+        # JPEG and WebP: reads only as much as is needed.
+        image.draft("RGB", (edge, edge))
+        icc = image.info.get("icc_profile")
+        image = ImageOps.exif_transpose(image)
+        if image.mode not in ("RGB", "RGBA"):
+            image = image.convert("RGBA" if "transparency" in image.info or image.mode in ("LA", "PA") else "RGB")
+        image.thumbnail((edge, edge), Image.Resampling.LANCZOS, reducing_gap=2.0)
+        out = io.BytesIO()
+        image.save(out, "WEBP", quality=quality, method=2, icc_profile=icc)
+        return out.getvalue()
+
+
+class Made:
+    """Sizes made here, kept until there are too many."""
+
+    def __init__(self, folder: Path, limit: int) -> None:
+        self.folder, self.limit = folder, limit
+        self._one = {TILE: threading.Semaphore(3), LARGE: threading.Semaphore(1)}  # 100 megapixels need 500 MB
+        self._writes = 0
+
+    def get(self, name: str, edge: int, make: Callable[[], bytes]) -> Path:
+        path = self.folder / str(edge) / f"{name}.webp"
+        if self._used(path):
+            return path
+        with self._one[edge]:
+            if self._used(path):
+                return path
+            data = make()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_suffix(f".{threading.get_ident()}")
+            temp.write_bytes(data)
+            os.replace(temp, path)
+            self._writes += 1
+            if self._writes % 50 == 0:
+                self.trim()
+            return path
+
+    @staticmethod
+    def _used(path: Path) -> bool:
+        try:
+            os.utime(path)
+            return True
+        except OSError:
+            return False
+
+    def trim(self) -> None:
+        files = sorted(((f, f.stat()) for f in self.folder.rglob("*.webp")), key=lambda x: x[1].st_mtime)
+        total = sum(s.st_size for _, s in files)
+        for file, stat in files:
+            if total <= self.limit:
+                break
+            file.unlink(missing_ok=True)
+            total -= stat.st_size
+
+
+def create_photos_router(config: PhotosConfig) -> APIRouter:
+    router = APIRouter(prefix="/api/v1/library", dependencies=[Depends(config.require_auth)])
+    library, made = config.library, Made(config.cache_dir, config.cache_bytes)
+    known: dict[str, tuple[float, str, bytes]] = {}
+
+    def packed(name: str, ask: Callable[[], Any], seen: str | None) -> Response:
+        """The whole list each time, but only when it is another one."""
+        found = known.get(name)
+        if not found or time.monotonic() - found[0] > 5:
+            raw = json.dumps(ask(), separators=(",", ":"), ensure_ascii=False).encode()
+            found = (time.monotonic(), f'"{hashlib.sha1(raw).hexdigest()[:16]}"', gzip.compress(raw, 5))
+            if len(known) > 50:
+                known.clear()
+            known[name] = found
+        # Cloudflare marks a tag of something packed as weak.
+        if seen and seen.removeprefix("W/") == found[1]:
+            return Response(status_code=304, headers={"ETag": found[1]})
+        return Response(found[2], media_type="application/json", headers={
+            "ETag": found[1], "Content-Encoding": "gzip", "Cache-Control": "private, no-cache, no-transform"})
+
+    def checked(picture: str) -> str:
+        if len(picture) != 36 or set(picture) - set("0123456789abcdef-"):
+            raise HTTPException(status_code=404, detail="There is no such picture.")
+        return picture
+
+    @router.get("/pictures")
+    def pictures(album: str = "", if_none_match: str | None = Header(default=None)) -> Response:
+        which = checked(album) if album else None
+        return packed(f"pictures {album}", lambda: {"pictures": library.pictures(which)}, if_none_match)
+
+    @router.get("/albums")
+    def albums(if_none_match: str | None = Header(default=None)) -> Response:
+        return packed("albums", lambda: {"albums": library.albums()}, if_none_match)
+
+    @router.get("/pictures/{picture}")
+    def one(picture: str) -> dict[str, Any]:
+        return library.picture(checked(picture))
+
+    @router.get("/pictures/{picture}/{size}")
+    def image(picture: str, size: str, v: str = "") -> Response:
+        """`v` is the version of the picture, so a changed one is another address."""
+        checked(picture)
+        name = f"{picture}-{''.join(c for c in v if c.isalnum())[:16]}"
+        if size in ("small", "screen"):
+            data, kind = getattr(library, size)(picture)
+            return Response(data, media_type=kind, headers=KEEP)
+        if size == "tile":
+            path = made.get(name, TILE, lambda: shrink(io.BytesIO(library.screen(picture)[0]), TILE, 80))
+        elif size == "large":
+            def large() -> bytes:
+                whole = io.BytesIO()
+                for part in library.original(picture, None)[2]:
+                    whole.write(part)
+                whole.seek(0)
+                return shrink(whole, LARGE, 88)
+            try:
+                path = made.get(name, LARGE, large)
+            except (OSError, ValueError):
+                # A kind that cannot be read here, such as RAW: the library's own.
+                data, kind = library.screen(picture)
+                return Response(data, media_type=kind, headers=KEEP)
+        else:
+            raise HTTPException(status_code=404, detail="There is no such size.")
+        return FileResponse(path, media_type="image/webp", headers=KEEP)
+
+    @router.get("/pictures/{picture}/file/original")
+    def original(picture: str, range: str | None = Header(default=None)) -> StreamingResponse:
+        status, told, body = library.original(checked(picture), range)
+        return StreamingResponse(body, status_code=status, headers={**told, "Cache-Control": "private, no-transform"})
+
+    return router

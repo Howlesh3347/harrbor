@@ -2033,6 +2033,24 @@ app.include_router(
     )
 )
 
+# --- Photos ---
+
+from photos import ImmichLibrary, PhotosConfig, create_photos_router  # noqa: E402
+
+app.include_router(
+    create_photos_router(
+        PhotosConfig(
+            require_auth=require_auth,
+            library=ImmichLibrary(
+                url=os.environ.get("HARRBOR_IMMICH_URL", "http://immich_migrated-immich-1:2283"),
+                sign_in=immich_sign_in.own_session,
+                session_file=sign_in.config.data_dir / "immich_session",
+            ),
+            cache_dir=sign_in.config.data_dir / "photos",
+        )
+    )
+)
+
 # --- What Harrbor adds to other apps ---
 
 from features import FeaturesConfig, create_features_router  # noqa: E402

@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import KeySet
@@ -445,6 +446,22 @@ class SignInTests(unittest.TestCase):
                 self.assertEqual(me["sub"], claims["sub"])
                 self.assertEqual(self.swap(got["code"], redirect).status_code, 400, "a code works once")
         self.assertEqual(self.browser.get("/oidc/userinfo").status_code, 401)
+
+    def test_photos_signs_in_to_immich_by_itself(self):
+        with self.assertRaises(HTTPException):
+            self.oidc.own_session()
+        self.connect_immich()
+
+        def callback(request):
+            asked = json.loads(request.content)
+            got = {k: v[0] for k, v in parse_qs(urlsplit(asked["url"]).query).items()}
+            self.assertEqual(got["state"], asked["state"])
+            answer = self.swap(got["code"], verifier=asked["codeVerifier"])
+            self.assertEqual(self.swap(got["code"], verifier=asked["codeVerifier"]).status_code, 400, "a code works once")
+            return httpx.Response(201 if answer.status_code == 200 else 400, json={"accessToken": "session"})
+
+        self.oidc._http = httpx.Client(base_url="http://immich", transport=httpx.MockTransport(callback))
+        self.assertEqual(self.oidc.own_session(), "session")
 
     def test_immich_refuses_everything_that_does_not_match(self):
         self.connect_immich()

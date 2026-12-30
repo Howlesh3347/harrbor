@@ -8,6 +8,8 @@ one client (Immich), the one person (the owner) and Immich's settings.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import secrets
@@ -298,6 +300,32 @@ class ImmichSignIn(AuthorizationServer):
         return out
 
     # Immich's side.
+
+    def own_session(self) -> str:
+        """Signs in to Immich as the owner, for Harrbor's own Photos.
+
+        The same sign-in as in a browser, without the browser: it only works
+        while Harrbor is Immich's sign-in. Shows in Immich as "Harrbor Photos".
+        """
+        person = self.person() if self.saved().get("shared") else None
+        if person is None:
+            raise HTTPException(status_code=409, detail="Let Immich use Harrbor's sign-in first, in Settings > Apps.")
+        back, state, proof = f"{self.saved()['site']}/auth/login", secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(proof.encode()).digest()).rstrip(b"=").decode()
+        code = secrets.token_urlsafe(36)
+        with self._guard:
+            self._codes[self._hash(code)] = Code(person, back, SCOPES, None, challenge, "S256", time.monotonic() + CODE_SECONDS)
+        try:
+            answer = self._http.post(
+                "/api/oauth/callback", headers={"user-agent": "Harrbor Photos"},
+                json={"url": f"{back}?code={code}&state={state}", "state": state, "codeVerifier": proof},
+            )
+            answer.raise_for_status()
+            return str(answer.json()["accessToken"])
+        except httpx.HTTPStatusError:
+            raise HTTPException(status_code=502, detail="Immich did not accept Harrbor's sign-in.")
+        except (httpx.HTTPError, ValueError, KeyError):
+            raise HTTPException(status_code=503, detail="Immich is not answering. It may be restarting.")
 
     def _immich(self, method: str, path: str, body: Any = None, key: str = "") -> dict[str, Any]:
         try:
