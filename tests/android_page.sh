@@ -112,8 +112,10 @@ told "Saved in Immich"
 told "103 pictures are not upscaled yet"
 adb shell dumpsys notification --noredact | grep -q 'android.picture=Bitmap\|android.picture=.*Icon' || trouble "The notification has no preview"
 front=""
-for _ in $(seq 15); do sleep 2; front=$(focus); [[ "$front" == *ettings* ]] && break; done
-[[ "$front" == *ettings* ]] || trouble "The other app is not back"
+# Started from a command, not from an app, Android goes back to that app or to the
+# home screen. Harrbor has to be out of the way in both cases.
+for _ in $(seq 15); do sleep 2; front=$(focus); [[ "$front" == *ettings* || "$front" == *auncher* ]] && break; done
+[[ "$front" == *ettings* || "$front" == *auncher* ]] || trouble "Harrbor is still in the way"
 # Harrbor offers those choices to Android once it has been opened.
 adb shell am start -n $app/.Logo_night >/dev/null
 offered=""
