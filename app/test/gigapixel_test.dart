@@ -442,6 +442,16 @@ void main() {
     w.dispose();
   });
 
+  test('Cloud render that goes away for a moment is waited for', () async {
+    queue.waiting.add(1);
+    gigapixel.restless = true;
+    final w = worker();
+    await w.check();
+    expect(w.problem, isEmpty);
+    expect(gigapixel.order, ['harrbor-1.jpg']);
+    w.dispose();
+  });
+
   test('the first number beside Cloud queue counts too', () async {
     queue.waiting.add(1);
     gigapixel.minimised = true;

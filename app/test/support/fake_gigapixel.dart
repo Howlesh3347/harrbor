@@ -67,6 +67,9 @@ class FakeGigapixel extends Gigapixel {
   bool minimised = false;
   bool _counted = false;
 
+  /// Works out the time once more after it was ready.
+  bool restless = false;
+
   /// "Cannot open file", over everything.
   bool missing = false;
 
@@ -143,6 +146,10 @@ class FakeGigapixel extends Gigapixel {
     add('field', '', const Rect.fromLTWH(2244, 472, 268, 48));
     add('field', '', const Rect.fromLTWH(2169, 573, 108, 48));
     final busy = _calculating-- > 0;
+    if (!busy && restless) {
+      restless = false;
+      _calculating = 4;
+    }
     // Beside the list and as high as its first line: never to be mistaken.
     button(busy ? 'Calculating...' : 'Cloud render', Rect.fromLTWH(2112, arranged ? 1384 : 1456, 448, 72),
         named: false, on: !busy && signedIn && !plugIn, does: asks ? () => _asking = true : _send);

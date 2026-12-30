@@ -3,6 +3,11 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.2] - 2026-12-30
+
+### Fixed
+- "Cloud render could not be pressed" no longer stops the queue. Gigapixel hides the button for a moment when it works out the time again; Harrbor now waits for it. If it still cannot be pressed, the message says why, and the next try is after one minute instead of five.
+
 ## [0.22.1] - 2026-12-30
 
 ### Fixed

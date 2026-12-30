@@ -335,7 +335,7 @@ class UpscaleWorker extends ChangeNotifier {
   }
 
   /// After a problem with Gigapixel itself: not the same again right away.
-  static const Duration _rest = Duration(minutes: 5);
+  static const Duration _rest = Duration(minutes: 1);
   DateTime? _restUntil;
 
   /// It stopped at a problem with Gigapixel and tries again later.
@@ -786,16 +786,30 @@ class UpscaleWorker extends ChangeNotifier {
       for (final p in await gigapixel.look())
         if (p.kind == 'button') p.name,
     };
-    // Looked again, so the button is pressed as it is now.
-    var last = await gigapixel.look();
-    for (var i = 0; i < 2 && !last.isArranged; i++) {
-      await gigapixel.arrange();
-      last = await gigapixel.look();
+    // Looked again, so the button is pressed as it is now. Gigapixel hides it for
+    // a moment whenever it works out the time again.
+    var inCloud = 0;
+    var why = '';
+    for (var turn = 0; turn < 24; turn++) {
+      final all = await gigapixel.look();
+      final button = all.button(_cloud);
+      why = !all.isArranged
+          ? 'it lies under Export'
+          : button == null
+              ? 'it is not shown'
+              : button.on
+                  ? ''
+                  : 'it is greyed out';
+      inCloud = all.inCloud;
+      if (why.isEmpty) {
+        if (await gigapixel.press(button!)) break;
+        why = 'it did not react';
+      }
+      if (turn % 6 == 2) await gigapixel.arrange();
+      await Future<void>.delayed(pause);
     }
-    var inCloud = last.inCloud;
-    final button = last.isArranged ? last.button(_cloud) : null;
-    if (button == null || !await gigapixel.press(button)) {
-      throw const GigapixelProblem('Cloud render could not be pressed.', forAll: true);
+    if (why.isNotEmpty) {
+      throw GigapixelProblem('Cloud render could not be pressed: $why.', forAll: true);
     }
     // Gigapixel counts what it has taken. The file comes minutes later. The first
     // number to show up while it is minimised has no place yet either.
