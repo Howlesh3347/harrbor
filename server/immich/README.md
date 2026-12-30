@@ -22,6 +22,16 @@ Immich up to date; the changes stay.
   `server/direct`.
 - Do not rename or delete files in the `Immich` folder. Immich would lose them.
 
+## Compare
+
+`web/` adds a button to Immich's viewer for pictures in a stack: a slider, side by
+side, or one at a time, with the same zoom on both. With more than two in the
+stack you choose left and right below. `add.sh` puts it in Immich's page each time
+Immich starts, so updates keep it. If a new version of Immich moves its buttons,
+only this one is missing; `compare.js` then needs its new place.
+
+It is for Immich in a browser. Immich's phone app cannot be extended.
+
 ## New server
 
 1. `server/immich/setup.sh`

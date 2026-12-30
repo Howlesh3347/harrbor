@@ -5,7 +5,11 @@ services:
     environment:
       IMMICH_MEDIA_LOCATION: /usr/src/app/upload
       IMMICH_MACHINE_LEARNING_ENABLED: "false"
+    # Adds the Compare button to Immich's page, then starts Immich as always. See
+    # server/immich/web.
+    command: ["sh /harrbor/add.sh; exec start.sh"]
     volumes:
+      - /opt/harrbor/immich/web:/harrbor:ro
       # Originals and database copies: Google Drive, in the folder "Immich".
       - /mnt/immich:/usr/src/app/upload
       # New uploads land on this server, so nobody waits for Google Drive. Immich

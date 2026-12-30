@@ -7,6 +7,9 @@ RUNTIPI=/opt/harrbor/runtipi
 
 sudo install -d /opt/harrbor/immich/{upload,thumbs,encoded-video,profile}
 sudo install -d -o ubuntu -g ubuntu /var/cache/rclone-immich
+# The Compare button in Immich's viewer.
+sudo install -d /opt/harrbor/immich/web
+sudo install -m 644 "$HERE"/web/* /opt/harrbor/immich/web/
 mountpoint -q /mnt/immich || sudo install -d -o ubuntu -g ubuntu /mnt/immich
 rclone --config=/home/ubuntu/.config/rclone/rclone.conf mkdir gdrive-crypt:Personal-Harrbor/Immich
 sudo install -m 644 "$HERE/rclone-immich.service" /etc/systemd/system/
