@@ -55,6 +55,26 @@ class FakeServerApps {
   bool shareFails = false;
   final List<String> pictures = [];
 
+  /// What Harrbor adds to Immich, and whether it is on. Null: an older server.
+  Map<String, bool>? features;
+
+  Map<String, dynamic> answerFeatures(String method, String path, Map<String, Object?>? body) {
+    calls.add('$method app-features$path');
+    if (body != null) lastBody = body;
+    if (features == null) throw const HttpException('HTTP 404');
+    if (method == 'PUT') features![path.split('/').last] = body!['on'] == true;
+    final app = {
+      'app': 'immich',
+      'name': 'Immich',
+      'note': '',
+      'features': [
+        for (final e in features!.entries)
+          {'id': e.key, 'title': 'Feature ${e.key}', 'about': 'What it does.', 'on': e.value, 'ready': true},
+      ],
+    };
+    return method == 'PUT' ? {'app': app} : {'apps': [app]};
+  }
+
   Map<String, dynamic> answerSignIn(String method, String path, Map<String, Object?>? body) {
     calls.add('$method sign-in$path');
     if (body != null) lastBody = body;
@@ -205,6 +225,14 @@ class _Client extends HarrborApiClient {
     Map<String, Object?>? body,
   }) async =>
       fake.answerSignIn(method, path, body);
+
+  @override
+  Future<Map<String, dynamic>> appFeatures(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async =>
+      fake.answerFeatures(method, path, body);
 
   @override
   Future<Map<String, dynamic>> shareTargets() async => fake.shareTargets;

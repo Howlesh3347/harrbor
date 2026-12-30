@@ -8,6 +8,7 @@ import '../../../services/app_launcher.dart';
 import '../../../services/gigapixel.dart';
 import '../../hub/app_icons.dart';
 import '../settings_page.dart';
+import 'app_features_group.dart';
 import 'app_sign_in_group.dart';
 
 /// Built-in modules and the apps you added.
@@ -278,6 +279,7 @@ class _AppsPageState extends State<AppsPage> {
                   ),
               ],
             ),
+            AppFeaturesGroup(runtime: runtime),
             AppSignInGroup(runtime: runtime),
             SettingsGroup(
               title: 'Your apps',

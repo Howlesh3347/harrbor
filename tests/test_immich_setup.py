@@ -1,6 +1,7 @@
 """Immich: originals on Drive, the live database and thumbnails on the server, all backed up."""
 
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -66,4 +67,47 @@ with tempfile.TemporaryDirectory() as folder:
     subprocess.run(["sh", web / "add.sh", www], check=True)
     assert (www / "index.html").read_text() == "<html>new</html>"
     subprocess.run(["sh", web / "add.sh", www / "missing"], check=True)
+
+# The features: the built pages only for their own version, switches of one length.
+assert "printf '%-1024s'" in setup and 'ljust(1024)' in (ROOT / "server/harrbor-api/features.py").read_text()
+with tempfile.TemporaryDirectory() as folder:
+    here, www, dist = (Path(folder) / n for n in ("here", "www", "dist"))
+    www.mkdir()
+    shutil.copytree(web, here)
+    built = here / "www-v9.9.9"
+    built.mkdir()
+    (built / "index.html").write_text(page.replace("x", "built"))
+
+    def start(version):
+        (www / "index.html").write_text(page)
+        subprocess.run(["sh", here / "add.sh", www, dist, version], check=True)
+        return (www / "index.html").read_text()
+
+    assert "built" not in start("v9.9.8") and "built" in start("v9.9.9")
+    link = www / "harrbor-features.json"
+    assert not link.is_symlink(), "a broken link stops Immich's web server"
+    (here / "features.json").write_text('{"off": []}')
+    start("v9.9.9")
+    assert link.read_text() == '{"off": []}'
+
+    # Immich's server: a place that is not there leaves the file as it was.
+    if shutil.which("node"):
+        (dist / "repositories").mkdir(parents=True)
+        job = dist / "repositories/job.repository.js"
+        other = dist / "repositories/asset.repository.js"
+        body = "function f(name) {\n        switch (name) {\n            case JobName.PersonGenerateThumbnail: {\n                return 1;\n            }\n        }\n}\n"
+        job.write_text(body)
+        other.write_text("different();\n")
+        for _ in range(2):
+            start("v9.9.9")
+        assert job.read_text().count("AssetGenerateThumbnails") == 1 and body.split("case")[1] in job.read_text()
+        assert other.read_text() == "different();\n"
+        ask = "import('./harrbor.js').then(m => console.log(m.harrborIsOn('newest_first')))"
+        for off, said in (("[]", "true"), ('["newest_first"]', "false")):
+            (here / "features.json").write_text('{"off": %s}' % off)
+            assert subprocess.run(["node", "-e", ask], cwd=dist, check=True, capture_output=True, text=True).stdout.strip() == said
+
+listed = set(re.findall(r'^    \("(\w+)", ', (ROOT / "server/harrbor-api/features.py").read_text().split("IMMICH_BUILT")[0], re.M))
+used = set(re.findall(r"'(\w+)'", (ROOT / "server/immich/features/files/web/src/lib/harrbor/features.svelte.ts").read_text().split("export type")[-1].split(";")[0]))
+assert used and used <= listed, f"without a switch in Harrbor: {used - listed}"
 print("Immich setup OK")

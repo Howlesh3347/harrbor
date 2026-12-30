@@ -2033,6 +2033,12 @@ app.include_router(
     )
 )
 
+# --- What Harrbor adds to other apps ---
+
+from features import FeaturesConfig, create_features_router  # noqa: E402
+
+app.include_router(create_features_router(FeaturesConfig(require_auth=require_auth, log_event=_log_event)))
+
 # --- Messages from server apps ---
 
 from notices import NoticesConfig, create_notices_router  # noqa: E402

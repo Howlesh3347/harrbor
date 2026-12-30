@@ -265,6 +265,30 @@ void main() {
     expect(controller.toasts, isEmpty);
   });
 
+  testWidgets('a toast is pushed away to the side or up, one at a time', (tester) async {
+    final controller = HarrborNotificationController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: HarrborToastHost(controller: controller, child: const Scaffold()),
+    ));
+    for (final title in ['One', 'Two', 'Three']) {
+      controller.show(title: title, message: 'Text', autoDismiss: Duration.zero);
+    }
+    await tester.pumpAndSettle();
+    // A little is not enough.
+    await tester.drag(find.text('Three'), const Offset(30, 0));
+    await tester.pumpAndSettle();
+    expect(controller.toasts, hasLength(3));
+    await tester.fling(find.text('Three'), const Offset(250, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(controller.toasts.map((t) => t.title), ['Two', 'One']);
+    await tester.fling(find.text('Two'), const Offset(-250, 0), 1200);
+    await tester.pumpAndSettle();
+    await tester.fling(find.text('One'), const Offset(0, -80), 1200);
+    await tester.pumpAndSettle();
+    expect(controller.toasts, isEmpty);
+  });
+
   testWidgets('toasts show above pages opened on top, and taps still reach the page',
       (tester) async {
     final controller = HarrborNotificationController();

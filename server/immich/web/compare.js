@@ -77,7 +77,15 @@
   function picture(id, size) { return '/api/assets/' + id + '/thumbnail?size=' + size; }
 
   // -- the button
-  var known = {}, asked = {}, shown = null;
+  var known = {}, asked = {}, shown = null, off = false;
+  // Switched off in Harrbor, under Settings > Apps.
+  function ask() {
+    fetch('/harrbor-features.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (f) {
+      off = Array.isArray(f.off) && f.off.indexOf('compare') >= 0;
+    }).catch(function () {});
+  }
+  ask();
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') ask(); });
   function stackOf(id) {
     if (id in known || asked[id]) return known[id];
     asked[id] = true;
@@ -95,7 +103,7 @@
     return undefined;
   }
   function look() {
-    var m = ID.exec(location.pathname), bar = m && document.querySelector(BAR), old = document.getElementById('harrbor-compare');
+    var m = !off && ID.exec(location.pathname), bar = m && document.querySelector(BAR), old = document.getElementById('harrbor-compare');
     if (!bar) { if (old) old.remove(); return; }
     var stack = stackOf(m[1]);
     // Not known yet: what is there stays, so nothing jumps.

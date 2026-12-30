@@ -22,15 +22,35 @@ Immich up to date; the changes stay.
   `server/direct`.
 - Do not rename or delete files in the `Immich` folder. Immich would lose them.
 
-## Compare
+## What Harrbor adds
 
-`web/` adds a button to Immich's viewer for pictures in a stack: a slider, side by
-side, or one at a time, with the same zoom on both. With more than two in the
-stack you choose left and right below. `add.sh` puts it in Immich's page each time
-Immich starts, so updates keep it. If a new version of Immich moves its buttons,
-only this one is missing; `compare.js` then needs its new place.
+Each has a switch in Harrbor, under Settings > Apps. Harrbor's server writes what
+is off into `/opt/harrbor/immich/web/features.json`; Immich reads it from there.
 
-It is for Immich in a browser. Immich's phone app cannot be extended.
+| Switch | What it does | Where it is |
+|---|---|---|
+| `compare` | Two pictures of a stack: slider, side by side, one at a time | `web/compare.js` |
+| `grid_zoom` | Larger pictures: pinch, or Ctrl and the mouse wheel | `features/` |
+| `smooth_swipe` | The next picture follows the finger | `features/` |
+| `stack_count` | A small round number on stacks | `features/` |
+| `album_stacks` | A stack in an album shows as one | `features/`, `web/server.mjs` |
+| `phone_viewer` | Info fills a phone's screen, Back goes one step | `features/` |
+| `newest_first` | Previews of the newest pictures are made first | `web/server.mjs` |
+
+`web/add.sh` puts everything in place each time Immich starts. Whatever goes wrong
+there, Immich starts as it comes.
+
+- `features/` holds changes to Immich's own pages. They are built for one version
+  of Immich. After an update, `keep-up.sh` (a timer, every half hour) builds them
+  on this server and starts Immich again. Until then the pages are Immich's own.
+- `web/server.mjs` changes a few lines of Immich's server. A line that looks
+  different in a new version is left alone.
+- When the changes no longer fit, Harrbor says so in Settings > Apps, and the
+  "Immich features" check on GitHub shows where.
+
+Immich is AGPL-3.0: only these changes are public here, not a built version.
+It is for Immich in a browser and in Harrbor. Immich's own phone app cannot be
+changed.
 
 ## New server
 

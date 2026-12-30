@@ -1,0 +1,533 @@
+diff --git a/web/src/lib/components/asset-viewer/AssetViewer.svelte b/web/src/lib/components/asset-viewer/AssetViewer.svelte
+index c326a67..db5a12e 100644
+--- a/web/src/lib/components/asset-viewer/AssetViewer.svelte
++++ b/web/src/lib/components/asset-viewer/AssetViewer.svelte
+@@ -8,6 +8,7 @@
+   import PreviousAssetAction from '#lib/components/asset-viewer/actions/PreviousAssetAction.svelte';
+   import type { Action, OnAction, PreAction } from '#lib/components/asset-viewer/actions/action.ts';
+   import { AssetAction, ProjectionType } from '#lib/constants.ts';
++  import { closesWithBack, viewerBack } from '#lib/harrbor/viewer-back.svelte.ts';
+   import { activityManager } from '#lib/managers/activity-manager.svelte.ts';
+   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
+   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+@@ -16,6 +17,7 @@
+   import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
+   import { getAssetActions } from '#lib/services/asset.service.ts';
+   import { faceManager } from '#lib/stores/face.svelte.ts';
++  import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
+   import { ocrManager } from '#lib/stores/ocr.svelte.ts';
+   import { alwaysLoadOriginalVideo } from '#lib/stores/preferences.store.ts';
+   import { SlideshowNavigation, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
+@@ -412,6 +414,21 @@
+     untrack(() => handlePromiseError(refresh()));
+   });
+ 
++  // Back from the viewer: the grid shows the picture that was open last.
++  $effect(() => {
++    if (viewerBack.isOn) {
++      const at = stack?.primaryAssetId ?? asset.id;
++      untrack(() => (assetViewerManager.gridScrollTarget = { at }));
++    }
++  });
++
++  // On a phone the info panel covers the picture. It does not wait there for the
++  // next one, and Back closes it.
++  const isPanelPage = $derived(viewerBack.isOn && mediaQueryManager.maxMd);
++  if (untrack(() => isPanelPage)) {
++    assetViewerManager.closeDetailPanel();
++  }
++
+   let lastCursor = $state<AssetCursor>();
+ 
+   $effect(() => {
+@@ -470,6 +487,12 @@
+       !assetViewerManager.isShowEditor,
+   );
+ 
++  $effect(() => {
++    if (isPanelPage && showDetailPanel) {
++      return closesWithBack(() => assetViewerManager.closeDetailPanel());
++    }
++  });
++
+   const onSwipe = (event: SwipeCustomEvent) => {
+     if (assetViewerManager.zoom > 1) {
+       return;
+@@ -580,7 +603,7 @@
+     {:else if viewerKind === 'CropArea'}
+       <CropArea {asset} />
+     {:else if viewerKind === 'PhotoViewer'}
+-      <PhotoViewer cursor={{ ...cursor, current: asset }} {sharedLink} {onSwipe} />
++      <PhotoViewer cursor={{ ...cursor, current: asset }} {sharedLink} {onSwipe} onStep={navigateAsset} />
+     {:else if viewerKind === 'VideoViewer'}
+       <VideoViewer
+         {asset}
+@@ -633,6 +656,7 @@
+       class={[
+         'row-span-4 row-start-1 overflow-y-auto bg-light transition-all dark:border-l dark:border-s-immich-dark-gray',
+         showDetailPanel ? 'w-90' : 'w-100',
++        isPanelPage && 'relative z-10 col-span-4 col-start-1 w-full!',
+       ]}
+       translate="yes"
+     >
+diff --git a/web/src/lib/components/asset-viewer/PhotoViewer.svelte b/web/src/lib/components/asset-viewer/PhotoViewer.svelte
+index a73d98d..de8c446 100644
+--- a/web/src/lib/components/asset-viewer/PhotoViewer.svelte
++++ b/web/src/lib/components/asset-viewer/PhotoViewer.svelte
+@@ -6,20 +6,22 @@
+   import Thumbhash from '#lib/components/Thumbhash.svelte';
+   import OcrBoundingBox from '#lib/components/asset-viewer/OcrBoundingBox.svelte';
+   import FaceEditor from '#lib/components/asset-viewer/face-editor/FaceEditor.svelte';
++  import { DRAG_GAP, dragBetween } from '#lib/harrbor/drag-between.ts';
++  import { harrborFeatures } from '#lib/harrbor/features.svelte.ts';
+   import { assetViewerManager, type Faces } from '#lib/managers/asset-viewer-manager.svelte.ts';
+   import { castManager } from '#lib/managers/cast-manager.svelte.ts';
+   import { faceManager } from '#lib/stores/face.svelte.ts';
+   import { ocrManager } from '#lib/stores/ocr.svelte.ts';
+   import { SlideshowLook, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
+-  import { handlePromiseError } from '#lib/utils.ts';
++  import { getAssetUrls, handlePromiseError } from '#lib/utils.ts';
+   import { canCopyImageToClipboard, copyImageToClipboard } from '#lib/utils/asset-utils.ts';
+   import { getNaturalSize, scaleToFit, type Size } from '#lib/utils/container-utils.ts';
+   import { handleError } from '#lib/utils/handle-error.ts';
+   import { getOcrBoundingBoxes } from '#lib/utils/ocr-utils.ts';
+   import { getBoundingBox, type BoundingBox } from '#lib/utils/people-utils.ts';
+-  import { type SharedLinkResponseDto } from '@immich/sdk';
++  import { AssetTypeEnum, type AssetResponseDto, type SharedLinkResponseDto } from '@immich/sdk';
+   import { toastManager } from '@immich/ui';
+-  import { onDestroy, untrack } from 'svelte';
++  import { onDestroy, tick, untrack } from 'svelte';
+   import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
+   import { t } from 'svelte-i18n';
+   import type { AssetCursor } from './AssetViewer.svelte';
+@@ -31,9 +33,10 @@
+     onReady?: () => void;
+     onError?: () => void;
+     onSwipe?: (event: SwipeCustomEvent) => void;
++    onStep?: (direction: 'previous' | 'next') => void;
+   };
+ 
+-  let { cursor, element = $bindable(), sharedLink, onReady, onError, onSwipe }: Props = $props();
++  let { cursor, element = $bindable(), sharedLink, onReady, onError, onSwipe, onStep }: Props = $props();
+ 
+   const { slideshowState, slideshowLook } = slideshowStore;
+   const asset = $derived(cursor.current);
+@@ -54,6 +57,54 @@
+     });
+   });
+ 
++  // Dragging: the pictures beside this one, and the new one until it is loaded.
++  const isDraggable = $derived(harrborFeatures.isOn('smooth_swipe') && !!onStep);
++  let isDragged = $state(false);
++  let cover = $state<AssetResponseDto>();
++  const beside = $derived({ previous: cursor.previousAsset, next: cursor.nextAsset });
++  const previewOf = (asset: AssetResponseDto) =>
++    asset.type === AssetTypeEnum.Video
++      ? getAssetUrls(asset, sharedLink).thumbnail
++      : getAssetUrls(asset, sharedLink).preview;
++
++  const until = async (isTrue: () => boolean, milliseconds: number) => {
++    const end = performance.now() + milliseconds;
++    while (!isTrue() && performance.now() < end) {
++      await new Promise((resolve) => requestAnimationFrame(resolve));
++    }
++  };
++
++  $effect(() => {
++    if (!element || !isDraggable) {
++      return;
++    }
++    return dragBetween(element, {
++      isFree: () =>
++        assetViewerManager.zoom <= 1 &&
++        !ocrManager.showOverlay &&
++        !assetViewerManager.isFaceEditMode &&
++        $slideshowState === SlideshowState.None,
++      has: (direction) => !!beside[direction],
++      onStart: () => (isDragged = true),
++      onLeave: async (direction) => {
++        const { id } = asset;
++        cover = beside[direction];
++        onStep?.(direction);
++        await until(() => asset.id !== id, 4000);
++        if (asset.id === id) {
++          cover = undefined;
++          return;
++        }
++        await tick();
++        void until(() => {
++          const quality = assetViewerManager.imageLoaderStatus?.quality;
++          return quality?.preview === 'success' || quality?.original === 'success';
++        }, 3000).then(() => (cover = undefined));
++      },
++      onEnd: () => (isDragged = false),
++    });
++  });
++
+   onDestroy(() => {
+     assetViewerManager.clearHighlightedFaces();
+     assetViewerManager.hideHiddenPeople();
+@@ -223,7 +274,11 @@
+   role="presentation"
+   ondblclick={onZoom}
+   use:zoomImageAction={{ zoomTarget: adaptiveImage }}
+-  {...useSwipe((event) => onSwipe?.(event))}
++  {...useSwipe((event) => {
++    if (!isDraggable || event.detail.pointerType === 'mouse') {
++      onSwipe?.(event);
++    }
++  })}
+ >
+   <AdaptiveImage
+     {asset}
+@@ -300,6 +355,30 @@
+     {/snippet}
+   </AdaptiveImage>
+ 
++  {#if cover}
++    <img
++      src={previewOf(cover)}
++      alt=""
++      data-testid="drag-cover"
++      class="pointer-events-none absolute inset-0 size-full bg-black object-contain"
++      style:visibility={isDragged ? 'hidden' : undefined}
++    />
++  {/if}
++  {#if isDragged}
++    {#each ['previous', 'next'] as const as side (side)}
++      {@const neighbour = cover ? undefined : beside[side]}
++      {#if neighbour || (cover && side)}
++        <img
++          src={previewOf(neighbour ?? cover!)}
++          alt=""
++          data-testid="drag-{side}"
++          class="pointer-events-none absolute top-0 size-full object-contain"
++          style:left={side === 'next' ? `calc(100% + ${DRAG_GAP}px)` : `calc(-100% - ${DRAG_GAP}px)`}
++        />
++      {/if}
++    {/each}
++  {/if}
++
+   {#if assetViewerManager.isFaceEditMode && assetViewerManager.imgRef}
+     <FaceEditor htmlElement={assetViewerManager.imgRef} {containerWidth} {containerHeight} assetId={asset.id} />
+   {/if}
+diff --git a/web/src/lib/components/assets/thumbnail/Thumbnail.svelte b/web/src/lib/components/assets/thumbnail/Thumbnail.svelte
+index 5bb1ca3..e083425 100644
+--- a/web/src/lib/components/assets/thumbnail/Thumbnail.svelte
++++ b/web/src/lib/components/assets/thumbnail/Thumbnail.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import Thumbhash from '#lib/components/Thumbhash.svelte';
+   import { ProjectionType } from '#lib/constants.ts';
++  import { harrborFeatures } from '#lib/harrbor/features.svelte.ts';
+   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+   import type { TimelineAsset } from '#lib/managers/timeline-manager/types.ts';
+   import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
+@@ -81,6 +82,12 @@
+ 
+   let width = $derived(thumbnailSize || thumbnailWidth || 235);
+   let height = $derived(thumbnailSize || thumbnailHeight || 235);
++  // Shown large, the small file would be blurred.
++  let imageSize = $derived(
++    harrborFeatures.isOn('grid_zoom') && Math.max(width, height) > 420
++      ? AssetMediaSize.Preview
++      : AssetMediaSize.Thumbnail,
++  );
+ 
+   let assetOwner = $derived(albumUsers?.find((user) => user.id === asset.ownerId) ?? null);
+ 
+@@ -147,6 +154,11 @@
+   function longPress(element: HTMLElement, { onLongPress }: { onLongPress: () => void }) {
+     let didPress = false;
+     const start = (evt: PointerEvent) => {
++      // A second finger is a pinch, not a long press.
++      clearLongPressTimer();
++      if (!evt.isPrimary) {
++        return;
++      }
+       startX = evt.clientX;
+       startY = evt.clientY;
+       didPress = false;
+@@ -241,7 +253,7 @@
+       <ImageThumbnail
+         class={['absolute group-focus-visible:rounded-lg', imageClass]}
+         brokenAssetClass={['z-1 absolute group-focus-visible:rounded-lg', brokenAssetClass]}
+-        url={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Thumbnail, cacheKey: asset.thumbhash })}
++        url={getAssetMediaUrl({ id: asset.id, size: imageSize, cacheKey: asset.thumbhash })}
+         altText={$getAltText(asset)}
+         widthStyle="{width}px"
+         heightStyle="{height}px"
+@@ -359,12 +371,25 @@
+         {#if asset.stack && showStackedIcon}
+           <div
+             class={[
+-              'absolute z-2 flex place-items-center gap-1 pe-2 pt-2 text-xs font-medium text-white',
++              'absolute z-2 flex place-items-center gap-1 text-xs font-medium text-white',
++              harrborFeatures.isOn('stack_count') ? (width < 90 ? 'pe-0.5 pt-0.5' : 'pe-1.5 pt-1.5') : 'pe-2 pt-2',
+               asset.isImage && !asset.livePhotoVideoId ? 'inset-e-0 top-0' : 'inset-e-1 top-7',
+             ]}
+           >
+-            <p>{asset.stack.assetCount.toLocaleString($locale)}</p>
+-            <Icon icon={mdiCameraBurst} size="24" />
++            {#if harrborFeatures.isOn('stack_count')}
++              <span
++                data-testid="stack-count"
++                class={[
++                  'flex items-center justify-center rounded-full bg-black/55 px-1 leading-none font-semibold',
++                  width < 90 ? 'h-4 min-w-4 text-[9px]' : 'h-5 min-w-5 text-[11px]',
++                ]}
++              >
++                {asset.stack.assetCount.toLocaleString($locale)}
++              </span>
++            {:else}
++              <p>{asset.stack.assetCount.toLocaleString($locale)}</p>
++              <Icon icon={mdiCameraBurst} size="24" />
++            {/if}
+           </div>
+         {/if}
+       </div>
+diff --git a/web/src/lib/components/layouts/UserPageLayout.svelte b/web/src/lib/components/layouts/UserPageLayout.svelte
+index e6516fb..8f8951b 100644
+--- a/web/src/lib/components/layouts/UserPageLayout.svelte
++++ b/web/src/lib/components/layouts/UserPageLayout.svelte
+@@ -5,6 +5,7 @@
+ <script lang="ts">
+   import NavigationBar from '#lib/components/shared-components/navigation-bar/NavigationBar.svelte';
+   import UserSidebar from '#lib/components/shared-components/side-bar/UserSidebar.svelte';
++  import { gridZoom } from '#lib/harrbor/grid-zoom.svelte.ts';
+   import type { HeaderButtonActionItem } from '#lib/types.ts';
+   import { openFileUploadDialog } from '#lib/utils/file-uploader.ts';
+   import { Button, ContextMenuButton, HStack, isMenuItemType, type MenuItemType } from '@immich/ui';
+@@ -63,7 +64,12 @@
+   {/if}
+ 
+   <main class="relative">
+-    <div class="{scrollbarClass} absolute {hasTitleClass} w-full overflow-y-auto p-2" {...rest}>
++    <div
++      class="{scrollbarClass} absolute {hasTitleClass} w-full overflow-y-auto {!scrollbar && gridZoom.isOn
++        ? 'p-2 max-md:p-0'
++        : 'p-2'}"
++      {...rest}
++    >
+       {@render children?.()}
+     </div>
+ 
+diff --git a/web/src/lib/components/shared-components/gallery-viewer/GalleryViewer.svelte b/web/src/lib/components/shared-components/gallery-viewer/GalleryViewer.svelte
+index bea2904..7b2f89e 100644
+--- a/web/src/lib/components/shared-components/gallery-viewer/GalleryViewer.svelte
++++ b/web/src/lib/components/shared-components/gallery-viewer/GalleryViewer.svelte
+@@ -5,6 +5,7 @@
+   import Thumbnail from '#lib/components/assets/thumbnail/Thumbnail.svelte';
+   import { AssetAction } from '#lib/constants.ts';
+   import Portal from '#lib/elements/Portal.svelte';
++  import { gridZoom } from '#lib/harrbor/grid-zoom.svelte.ts';
+   import type { AssetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
+   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
+   import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
+@@ -69,7 +70,7 @@
+     getJustifiedLayoutFromAssets(assets, {
+       spacing: 2,
+       heightTolerance: 0.5,
+-      rowHeight: Math.floor(viewport.width) < 850 ? 100 : 235,
++      rowHeight: gridZoom.rowHeight(Math.floor(viewport.width) < 850),
+       rowWidth: Math.floor(viewport.width),
+     }),
+   );
+diff --git a/web/src/lib/components/timeline/Month.svelte b/web/src/lib/components/timeline/Month.svelte
+index 64da937..716d12c 100644
+--- a/web/src/lib/components/timeline/Month.svelte
++++ b/web/src/lib/components/timeline/Month.svelte
+@@ -71,7 +71,7 @@
+   >
+     <!-- Day title -->
+     <div
+-      class="flex h-6 place-items-center pt-7 pb-5 text-xs font-medium text-immich-fg max-md:pt-5 max-md:pb-3 md:text-sm dark:text-immich-dark-fg"
++      class="flex h-6 place-items-center pt-7 pb-5 text-xs font-medium text-immich-fg max-md:pt-5 max-md:pb-3 max-md:ps-2 md:text-sm dark:text-immich-dark-fg"
+       style:width={timelineDay.width + 'px'}
+     >
+       {#if !singleSelect}
+diff --git a/web/src/lib/components/timeline/Timeline.svelte b/web/src/lib/components/timeline/Timeline.svelte
+index 1d3fd4e..7c85ed0 100644
+--- a/web/src/lib/components/timeline/Timeline.svelte
++++ b/web/src/lib/components/timeline/Timeline.svelte
+@@ -9,6 +9,7 @@
+   import HotModuleReload from '#lib/elements/HotModuleReload.svelte';
+   import Portal from '#lib/elements/Portal.svelte';
+   import Skeleton from '#lib/elements/Skeleton.svelte';
++  import { gridZoom, pinchSteps } from '#lib/harrbor/grid-zoom.svelte.ts';
+   import type { AssetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
+   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
+   import { isIntersecting } from '#lib/managers/timeline-manager/internal/intersection-support.svelte.ts';
+@@ -111,11 +112,11 @@
+   $effect(() => {
+     const layoutOptions = maxMd
+       ? {
+-          rowHeight: 100,
++          rowHeight: gridZoom.rowHeight(true),
+           headerHeight: 32,
+         }
+       : {
+-          rowHeight: 235,
++          rowHeight: gridZoom.rowHeight(false),
+           headerHeight: 48,
+         };
+     timelineManager.setLayoutOptions(layoutOptions);
+@@ -125,6 +126,39 @@
+     timelineManager.scrollableElement = scrollableElement;
+   });
+ 
++  const resize = async (by: number, y: number) => {
++    const box = scrollableElement?.getBoundingClientRect();
++    if (!box) {
++      return;
++    }
++    // The picture at that point stays there.
++    const x = box.left + box.width / 2;
++    const picture = [0, 40, -40, 100, -100, 200, -200]
++      .map((off) => document.elementFromPoint(x, y + off)?.closest<HTMLElement>('[data-asset]'))
++      .find((element) => element && scrollableElement?.contains(element));
++    const id = picture?.dataset.asset;
++    const before = picture?.getBoundingClientRect();
++    if (!gridZoom.step(maxMd, by)) {
++      return;
++    }
++    await tick();
++    const month = id && timelineManager.getTimelineMonthByAssetId(id);
++    if (!month || !before) {
++      return;
++    }
++    const position = getAssetPosition(id, month);
++    if (position) {
++      const middle = before.top + before.height / 2 - box.top;
++      timelineManager.scrollTo(Math.max(0, position.top + position.height / 2 - middle));
++    }
++  };
++
++  $effect(() => {
++    if (scrollableElement && gridZoom.isOn) {
++      return pinchSteps(scrollableElement, (by, y) => void resize(by, y));
++    }
++  });
++
+   const getAssetPosition = (assetId: string, timelineMonth: TimelineMonth) =>
+     timelineMonth.findAssetAbsolutePosition(assetId);
+ 
+@@ -612,6 +646,7 @@
+ <!-- Right margin MUST be equal to the width of scrubber -->
+ <section
+   id="asset-grid"
++  style:touch-action={gridZoom.isOn ? 'pan-x pan-y' : undefined}
+   class={['h-full scrollbar-hidden overflow-y-auto outline-none', { 'm-0': isEmpty }, { 'ms-0': !isEmpty }]}
+   style:margin-inline-end={(usingMobileDevice ? 0 : scrubberWidth) + 'px'}
+   tabindex="-1"
+diff --git a/web/src/lib/components/timeline/TimelineAssetViewer.svelte b/web/src/lib/components/timeline/TimelineAssetViewer.svelte
+index 73aa402..7a102f0 100644
+--- a/web/src/lib/components/timeline/TimelineAssetViewer.svelte
++++ b/web/src/lib/components/timeline/TimelineAssetViewer.svelte
+@@ -3,6 +3,7 @@
+   import type { AssetCursor } from '#lib/components/asset-viewer/AssetViewer.svelte';
+   import type { Action } from '#lib/components/asset-viewer/actions/action.ts';
+   import { AssetAction } from '#lib/constants.ts';
++  import { viewerBack } from '#lib/harrbor/viewer-back.svelte.ts';
+   import { assetCacheManager } from '#lib/managers/AssetCacheManager.svelte.ts';
+   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
+   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+@@ -99,11 +100,18 @@
+   const handleClose = async (assetId: string) => {
+     invisible = true;
+     assetViewerManager.gridScrollTarget = { at: assetId };
+-    await navigate({
+-      targetRoute: 'current',
+-      assetId: null,
+-      assetGridRouteSearchParams: assetViewerManager.gridScrollTarget,
+-    });
++    if (viewerBack.isOn && viewerBack.openedHere) {
++      history.back();
++      return;
++    }
++    await navigate(
++      {
++        targetRoute: 'current',
++        assetId: null,
++        assetGridRouteSearchParams: assetViewerManager.gridScrollTarget,
++      },
++      viewerBack.isOn ? { replace: true } : undefined,
++    );
+   };
+ 
+   const onAlbumRemoveAssets = async ({ assetIds, albumIds }: { assetIds: string[]; albumIds: string[] }) => {
+@@ -179,6 +187,7 @@
+   });
+ 
+   onDestroy(() => {
++    viewerBack.openedHere = false;
+     assetCacheManager.invalidate();
+   });
+ </script>
+diff --git a/web/src/lib/utils/navigation.ts b/web/src/lib/utils/navigation.ts
+index 2d77463..0339289 100644
+--- a/web/src/lib/utils/navigation.ts
++++ b/web/src/lib/utils/navigation.ts
+@@ -1,3 +1,4 @@
++import { viewerBack } from '#lib/harrbor/viewer-back.svelte.ts';
+ import { assetCacheManager } from '#lib/managers/AssetCacheManager.svelte.ts';
+ import { Route } from '#lib/route.ts';
+ import { goto } from '$app/navigation';
+@@ -108,6 +109,12 @@ async function navigateAssetRoute(route: AssetRoute, options?: NavOptions) {
+   const next = assetId ? currentUrlReplaceAssetId(assetId) : currentUrlWithoutAsset();
+   const current = currentUrl();
+   if (next !== current || options?.forceNavigate) {
++    if (viewerBack.isOn && assetId) {
++      // From picture to picture Back should not go through all of them.
++      const isViewing = isAssetViewerRoute(page);
++      viewerBack.openedHere ||= !isViewing;
++      options = { ...options, replace: isViewing || options?.replace };
++    }
+     await goto(next, options);
+   }
+ }
+diff --git a/web/src/routes/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]/+page.svelte b/web/src/routes/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]/+page.svelte
+index 1d608b9..2248ba9 100644
+--- a/web/src/routes/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]/+page.svelte
++++ b/web/src/routes/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]/+page.svelte
+@@ -22,6 +22,8 @@
+   import SelectAllAssets from '#lib/components/timeline/actions/SelectAllAction.svelte';
+   import SetVisibilityAction from '#lib/components/timeline/actions/SetVisibilityAction.svelte';
+   import { AlbumPageViewMode } from '#lib/constants.ts';
++  import { harrborFeatures } from '#lib/harrbor/features.svelte.ts';
++  import { gridZoom } from '#lib/harrbor/grid-zoom.svelte.ts';
+   import { activityManager } from '#lib/managers/activity-manager.svelte.ts';
+   import { AssetMultiSelectManager, assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
+   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
+@@ -221,7 +223,7 @@
+         timelineAlbumId: albumId,
+       };
+     }
+-    return { albumId, order: album.order };
++    return { albumId, order: album.order, withStacked: harrborFeatures.isOn('album_stacks') || undefined };
+   });
+ 
+   const isShared = $derived(viewMode !== AlbumPageViewMode.SELECT_ASSETS && album.albumUsers.length > 1);
+@@ -289,7 +291,12 @@
+ 
+ <div class="flex overflow-hidden" {@attach scrollMemoryClearer({ routeStartsWith: Route.albums() })}>
+   <div class="relative w-full shrink">
+-    <main class="relative h-dvh overflow-hidden px-2 pt-(--navbar-height) max-md:pt-(--navbar-height-md) md:px-6">
++    <main
++      class={[
++        'relative h-dvh overflow-hidden pt-(--navbar-height) max-md:pt-(--navbar-height-md) md:px-6',
++        gridZoom.isOn ? 'px-0' : 'px-2',
++      ]}
++    >
+       <Timeline
+         enableRouting={viewMode === AlbumPageViewMode.SELECT_ASSETS ? false : true}
+         {album}
+@@ -308,7 +315,7 @@
+         {#if viewMode !== AlbumPageViewMode.SELECT_ASSETS}
+           {#if viewMode !== AlbumPageViewMode.SELECT_THUMBNAIL}
+             <!-- ALBUM TITLE -->
+-            <section class="pt-8 md:pt-24">
++            <section class={['pt-8 md:pt-24', gridZoom.isOn && 'max-md:px-3']}>
+               <AlbumTitle id={album.id} albumName={album.albumName} {isEditor} />
+ 
+               {#if album.assetCount > 0}

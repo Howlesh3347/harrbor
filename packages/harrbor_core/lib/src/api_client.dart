@@ -251,6 +251,18 @@ class HarrborApiClient {
         maxAttempts: method == 'GET' ? 2 : 1,
       )._requestJson(method, '/api/v1/sign-in$path', body: body);
 
+  /// What Harrbor adds to the server apps, see `app_features.dart`.
+  Future<Map<String, dynamic>> appFeatures(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) =>
+      HarrborApiClient(
+        config: config,
+        timeout: const Duration(seconds: 20),
+        maxAttempts: method == 'GET' ? 2 : 1,
+      )._requestJson(method, '/api/v1/app-features$path', body: body);
+
   /// Messages from server apps, newest first.
   Future<List<ServerNotice>> notices() async {
     final json = await _requestJson('GET', '/api/v1/notices');

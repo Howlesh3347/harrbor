@@ -606,11 +606,16 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
                     children: [
                       for (var i = 0; i < visible.length; i++) ...[
                         if (i > 0) const SizedBox(height: 8),
-                        _ToastCard(
-                          toast: visible[i],
-                          tokens: t,
-                          onDismiss: () =>
-                              widget.controller.dismiss(visible[i].id),
+                        _PushAway(
+                          key: ValueKey(visible[i].id),
+                          id: visible[i].id,
+                          onDismiss: () => widget.controller.dismiss(visible[i].id),
+                          child: _ToastCard(
+                            toast: visible[i],
+                            tokens: t,
+                            onDismiss: () =>
+                                widget.controller.dismiss(visible[i].id),
+                          ),
                         ),
                       ],
                     ],
@@ -622,10 +627,14 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
                       children: [
                         for (var i = visible.length - 1; i >= 0; i--)
                           Positioned(
+                            key: ValueKey(visible[i].id),
                             top: i * 10.0,
                             left: 0,
                             right: 0,
-                            child: Transform.scale(
+                            child: _PushAway(
+                              id: visible[i].id,
+                              onDismiss: () => widget.controller.dismiss(visible[i].id),
+                              child: Transform.scale(
                               scale: 1.0 - (i * 0.04),
                               alignment: Alignment.topCenter,
                               child: Opacity(
@@ -644,6 +653,7 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
                                 ),
                               ),
                             ),
+                            ),
                           ),
                       ],
                     ),
@@ -652,6 +662,35 @@ class _HarrborNotificationDeckState extends State<HarrborNotificationDeck> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Lets a finger or the mouse push a toast away: to either side, or up.
+class _PushAway extends StatelessWidget {
+  const _PushAway({super.key, required this.id, required this.onDismiss, required this.child});
+
+  final String id;
+  final VoidCallback onDismiss;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget towards(DismissDirection direction, Widget child) => Dismissible(
+          key: ValueKey('$id ${direction.name}'),
+          direction: direction,
+          resizeDuration: null,
+          dismissThresholds: const {
+            DismissDirection.startToEnd: 0.25,
+            DismissDirection.endToStart: 0.25,
+            DismissDirection.up: 0.3,
+          },
+          onDismissed: (_) => onDismiss(),
+          child: child,
+        );
+    return towards(
+      DismissDirection.horizontal,
+      towards(DismissDirection.up, child),
     );
   }
 }

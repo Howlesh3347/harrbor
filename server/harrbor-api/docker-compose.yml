@@ -16,6 +16,8 @@ services:
       - /mnt/gdrive/Work-Nextcloud:/mnt/gdrive/Work-Nextcloud:ro,rslave
       # Scoped Unix socket for harrbor-mcp-ctl (no arbitrary shell execution)
       - /opt/harrbor/harrbor-mcp/ctl:/mcp-ctl
+      # The switches of what Harrbor adds to Immich.
+      - /opt/harrbor/immich/web:/immich-web
     ports:
       - "127.0.0.1:8080:8080"
     # The second network lets Harrbor manage the server apps in Runtipi. It is
