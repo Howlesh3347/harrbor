@@ -30,6 +30,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Window (Settings, Live Usage, Files, Backups, Remote access) | `HarrborWindow` | `HarrborWindowSize`, `footer`, `overWindow`; apps can be `full` |
 | Web app in a window | `WebAppView` + `WebPage` (`app/lib/features/web`) | name, logo; `HarrborWindowSize.large`. The page is drawn by the system, never copied into a texture; on Windows Harrbor shows on top of it only through `PageHoles` |
 | What an app asks for when it opens | `AppSignInGroup`, `packages/harrbor_core/lib/src/app_sign_in.dart`; server: `sign_in.py` (page and check), `oidc.py` (Immich) | mode per app; the page takes the app's logo and colours (`LOOKS`) |
+| What Harrbor adds to a server app | `AppFeaturesGroup`, `app_features.dart`; server: `features.py`; the changes themselves: `server/immich`, `server/wealthfolio` | every added feature has a switch here, and says what it relies on |
 | Controls of a full-screen app | `HarrborEdgePanel` | side and height of its tab; Home, open apps, Reload, Window and nothing more |
 | What other apps share with Harrbor | `ShareApp` (started by `shareMain`, beside Harrbor), `ShareScreen`, `ShareInbox`, `ShareSheetActivity.kt`, `ShareShortcuts.kt`; pictures sent without asking: `ShareActivity.kt`, `Outbox.kt`; server: `share.py` | where it can go; the choices, and whether to ask, come from Foto Scale. `.ShareActivity` keeps its name: Android remembers its place in the share menu by it |
 | Notification on the phone | `Notifications.show` (`Notifications.kt`), filled by `NoticeJob`, `PictureNews`, `UpdateNews`; server: `notices.py`, `news.py` | its kind, picture and buttons. Tapping leads through `_openNoticeApp` |
@@ -48,6 +49,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Meter | `HarrborMetricGaugeCard` | `HarrborMeterVisual` bar, ring or trend; `.dense` |
 | Log | `HarrborLogConsole` / `HarrborLogPanel` | height, title |
 | Search box | `HarrborSearchField` | width, hint |
+| Message in Harrbor | `HarrborToastHost`, shown with `showHarrborToast` | icon, one action; can always be pushed away |
 | Dialog, message, controls | `showHarrborDialog`, `showHarrborToast`, `controls.dart` | their variants |
 
 Before building something new:
