@@ -2047,6 +2047,7 @@ app.include_router(
                 session_file=sign_in.config.data_dir / "immich_session",
             ),
             cache_dir=sign_in.config.data_dir / "photos",
+            ahead_every=float(os.environ.get("HARRBOR_PHOTOS_AHEAD", "0")),
         )
     )
 )

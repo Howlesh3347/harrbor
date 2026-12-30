@@ -7,6 +7,8 @@ services:
     environment:
       # Office documents (Word, Excel, PowerPoint) are previewed as PDF.
       HARRBOR_GOTENBERG_URL: http://harrbor-gotenberg:3000
+      # Seconds between looks for new pictures, to have them ready for Photos.
+      HARRBOR_PHOTOS_AHEAD: "600"
     depends_on:
       - gotenberg
     volumes:

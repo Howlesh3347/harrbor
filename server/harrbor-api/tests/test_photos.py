@@ -2,8 +2,10 @@
 
 import io
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import httpx
 from fastapi import FastAPI
@@ -110,6 +112,15 @@ class PhotosTests(unittest.TestCase):
         self.assertEqual(len([p for p, _ in self.asked if p.startswith("/assets")]), 2)
         self.api.get(f"/api/v1/library/pictures/{A}/tile?v=2")
         self.assertEqual(len(list((self.dir / "made" / str(photos.TILE)).iterdir())), 2, "a changed picture is made again")
+
+    def test_new_pictures_are_ready_ahead(self):
+        with mock.patch.object(photos.time, "sleep", side_effect=lambda s: threading.Event().wait(0.01)):
+            self.client(ahead_every=60)
+            for _ in range(200):
+                if len(list((self.dir / "made").rglob("*.webp"))) == 3:
+                    break
+                threading.Event().wait(0.02)
+        self.assertEqual(len(list((self.dir / "made").rglob("*.webp"))), 3)
 
     def test_a_kind_that_cannot_be_read_here(self):
         self.raw = True

@@ -186,6 +186,8 @@ class PhotosConfig:
     library: Library
     cache_dir: Path
     cache_bytes: int = 3 * 1024**3
+    ahead_every: float = 0
+    """Seconds between looks for new pictures, to have their tiles ready."""
 
 
 def shrink(source: Any, edge: int, quality: int) -> bytes:
@@ -227,6 +229,9 @@ class Made:
                 self.trim()
             return path
 
+    def has(self, name: str, edge: int) -> bool:
+        return (self.folder / str(edge) / f"{name}.webp").exists()
+
     @staticmethod
     def _used(path: Path) -> bool:
         try:
@@ -265,6 +270,27 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
         return Response(found[2], media_type="application/json", headers={
             "ETag": found[1], "Content-Encoding": "gzip", "Cache-Control": "private, no-cache, no-transform"})
 
+    def tile(picture: str, version: str) -> Path:
+        return made.get(f"{picture}-{version}", TILE, lambda: shrink(io.BytesIO(library.screen(picture)[0]), TILE, 80))
+
+    def ahead() -> None:
+        time.sleep(20)
+        while True:
+            try:
+                for picture, *_, version in library.pictures(None):
+                    if not made.has(f"{picture}-{version}", TILE):
+                        try:
+                            tile(picture, version)
+                        except (HTTPException, OSError, ValueError):
+                            pass  # no preview yet; next time
+                        time.sleep(0.1)  # others first
+            except (HTTPException, httpx.HTTPError, OSError):
+                pass  # restarting, or not connected
+            time.sleep(config.ahead_every)
+
+    if config.ahead_every:
+        threading.Thread(target=ahead, name="photos-ahead", daemon=True).start()
+
     def checked(picture: str) -> str:
         if len(picture) != 36 or set(picture) - set("0123456789abcdef-"):
             raise HTTPException(status_code=404, detail="There is no such picture.")
@@ -287,12 +313,12 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
     def image(picture: str, size: str, v: str = "") -> Response:
         """`v` is the version of the picture, so a changed one is another address."""
         checked(picture)
-        name = f"{picture}-{''.join(c for c in v if c.isalnum())[:16]}"
+        version = "".join(c for c in v if c.isalnum())[:16]
         if size in ("small", "screen"):
             data, kind = getattr(library, size)(picture)
             return Response(data, media_type=kind, headers=KEEP)
         if size == "tile":
-            path = made.get(name, TILE, lambda: shrink(io.BytesIO(library.screen(picture)[0]), TILE, 80))
+            path = tile(picture, version)
         elif size == "large":
             def large() -> bytes:
                 whole = io.BytesIO()
@@ -301,7 +327,7 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
                 whole.seek(0)
                 return shrink(whole, LARGE, 88)
             try:
-                path = made.get(name, LARGE, large)
+                path = made.get(f"{picture}-{version}", LARGE, large)
             except (OSError, ValueError):
                 # A kind that cannot be read here, such as RAW: the library's own.
                 data, kind = library.screen(picture)
