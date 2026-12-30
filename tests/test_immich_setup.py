@@ -32,4 +32,5 @@ assert "--exclude='/opt/harrbor/runtipi/app-data/migrated/immich/data/db'" in ba
 assert "/opt/harrbor/immich/upload \\" in backup, "uploads still waiting for Drive are originals too"
 defaults = (ROOT / "server/immich/defaults.sh").read_text()
 assert '"storageTemplate":{"enabled":true' in defaults, "it is what moves uploads to Drive"
+assert '"thumbnailGeneration":{"concurrency":1}' in defaults, "two large pictures at once fill its memory"
 print("Immich setup OK")
