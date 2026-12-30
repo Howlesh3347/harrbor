@@ -1155,9 +1155,11 @@ class _HarrborShellState extends State<HarrborShell>
               registry.isEnabled(active.id, _device))
             HarrborWindow(
               key: ValueKey('window_${active.id}'),
-              size: active.id == 'mod_system'
-                  ? HarrborWindowSize.medium
-                  : HarrborWindowSize.wide,
+              size: switch (active.id) {
+                'mod_system' => HarrborWindowSize.medium,
+                'mod_photos' => HarrborWindowSize.large,
+                _ => HarrborWindowSize.wide,
+              },
               onClose: active.id == 'mod_system'
                   ? _returnToHub
                   : () => _closeModule(active.id),

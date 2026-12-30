@@ -28,6 +28,8 @@ dependencies:
     path: ../packages/mod_system
   mod_files:
     path: ../packages/mod_files
+  mod_photos:
+    path: ../packages/mod_photos
 
 dev_dependencies:
   flutter_test:

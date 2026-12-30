@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:mod_files/mod_files.dart';
+import 'package:mod_photos/mod_photos.dart';
 import 'package:mod_system/mod_system.dart';
 
 import 'services/gigapixel.dart';
@@ -355,6 +356,7 @@ HarrborRuntime bootstrapHarrbor({
   HarrborUpdateController? updater,
   DriveRepository offlineFiles = const SignedOutDriveRepository(),
   HarrborConnectionController? connection,
+  PhotoLibrary? photos,
 }) {
   final kind = deviceKind ?? detectDeviceKind();
   final settings = SettingsStore();
@@ -386,6 +388,8 @@ HarrborRuntime bootstrapHarrbor({
       cacheFilePath: persistence != null ? defaultFilesCachePath() : null,
     ),
   );
+
+  registry.register(PhotosModule(library: photos));
 
   return HarrborRuntime(
     settings: settings,

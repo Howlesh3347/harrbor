@@ -1,0 +1,14 @@
+name: aves_magnifier
+description: Zooming and panning from the Aves gallery (BSD 3-Clause, see LICENSE and README.md).
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: '>=3.14.2 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  equatable: ^2.0.7
+  vector_math: ^2.1.4
