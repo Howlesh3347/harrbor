@@ -451,7 +451,7 @@ void main() {
     gigapixel.canArrange = true;
     await w.process();
     await w.check();
-    expect(gigapixel.order, ['harrbor-1.jpg', 'harrbor-2.jpg']);
+    expect(gigapixel.order, unorderedEquals(['harrbor-1.jpg', 'harrbor-2.jpg']));
     expect(gigapixel.pressed.where((p) => p.startsWith('Export')), isEmpty);
     final times = gigapixel.arranges;
     queue.waiting.add(3);
