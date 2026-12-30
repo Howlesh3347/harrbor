@@ -31,7 +31,7 @@ jobs:
       - name: Analyze & test packages and app
         run: |
           failed=""
-          for pkg in packages/harrbor_core packages/harrbor_design packages/mod_system packages/mod_files packages/mod_photos app; do
+          for pkg in packages/harrbor_core packages/harrbor_design packages/harrbor_media packages/mod_system packages/mod_files packages/mod_photos app; do
             echo "=== $pkg ==="
             (cd "$pkg" && flutter pub get) || failed="$failed $pkg"
             (cd "$pkg" && flutter analyze) || failed="$failed $pkg:analyze"

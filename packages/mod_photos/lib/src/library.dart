@@ -34,6 +34,16 @@ class Picture {
         version: row[6]! as String,
       );
 
+  Picture withFavourite(bool on) => Picture(
+        id: id,
+        ratio: ratio,
+        when: when,
+        isVideo: isVideo,
+        stack: stack,
+        favourite: on,
+        version: version,
+      );
+
   final String id;
 
   /// Width divided by height.
@@ -57,8 +67,19 @@ class Album {
         count = j['count'] as int? ?? 0,
         cover = '${j['cover'] ?? ''}';
 
+  const Album._(this.id, this.name)
+      : count = -1,
+        cover = '';
+
+  /// Not made by you, but opened in the same way.
+  static const Album favourites = Album._('favourites', 'Favourites');
+  static const Album trash = Album._('trash', 'Trash');
+
+  bool get isYours => count >= 0;
+
   final String id;
   final String name;
+  /// -1 when it is not counted.
   final int count;
 
   /// The picture on its front, or empty.
@@ -103,6 +124,8 @@ class PictureDetails {
         camera = '${j['camera'] ?? ''}',
         about = '${j['about'] ?? ''}',
         place = '${j['place'] ?? ''}',
+        favourite = j['favourite'] == true,
+        tags = [for (final t in j['tags'] as List? ?? const []) '$t'],
         albums = [for (final a in j['albums'] as List? ?? const []) '$a'],
         stack = [
           for (final s in (j['stack'] as List? ?? const []).whereType<Map>())
@@ -115,6 +138,8 @@ class PictureDetails {
   final String about;
   final String place;
   final List<String> albums;
+  final bool favourite;
+  final List<String> tags;
 
   /// All versions, the one on top first. Empty for a single picture.
   final List<PictureFile> stack;
@@ -133,6 +158,25 @@ enum PictureSize {
 
   /// 4096 pixels, for looking closely.
   large,
+
+  /// Every pixel, in squares of [partPixels].
+  part,
+}
+
+const int partPixels = 1024;
+
+/// The longest edge of [PictureSize.large].
+const int largePixels = 4096;
+
+/// What went to the trash, for taking it back.
+@immutable
+class Trashed {
+  const Trashed(this.pictures, [this.stacks = const []]);
+
+  final List<String> pictures;
+
+  /// Stacks that were taken apart, the one on top first.
+  final List<List<String>> stacks;
 }
 
 /// Where the pictures come from. The only thing Photos knows about it.
@@ -145,7 +189,45 @@ abstract class PhotoLibrary {
   Future<List<Picture>> pictures({String? album});
   Future<List<Album>> albums();
   Future<PictureDetails> details(String id);
-  Future<Uint8List> image(String id, String version, PictureSize size);
+  /// [part] is the column and row of a [PictureSize.part].
+  Future<Uint8List> image(String id, String version, PictureSize size, {(int, int)? part});
+
+  /// The file itself, or a JPEG of up to [largePixels] that every app can show.
+  Future<void> download(String id, String version, File to, {bool jpeg = false});
+
+  /// Where a video can be played from.
+  ({String url, Map<String, String> headers}) video(String id);
+
+  // Changes. A picture stands for all of its versions, unless [whole] is false.
+
+  Future<Trashed> trash(List<String> pictures, {bool whole = true});
+  Future<void> restore(Trashed trashed);
+
+  /// For good, and only what is in the trash.
+  Future<void> delete(List<String> pictures);
+  Future<void> favourite(List<String> pictures, {required bool on});
+  Future<void> addAlbum(String name, List<String> pictures);
+  Future<void> renameAlbum(String album, String name);
+
+  /// The pictures stay.
+  Future<void> deleteAlbum(String album);
+  Future<void> putInAlbum(String album, List<String> pictures, {bool inside = true});
+
+  /// Makes one stack of them, the largest on top.
+  Future<void> stack(List<String> pictures);
+
+  /// Takes the whole stack of [picture] apart, or only takes it out.
+  Future<void> unstack(String picture, {bool only = false});
+  Future<void> putOnTop(String picture);
+
+  /// What Foto Scale can do, by its name for it.
+  Future<Map<String, String>> fotoScale();
+  Future<void> sendToFotoScale(
+    List<String> pictures, {
+    required String mode,
+    String album = '',
+    bool whole = true,
+  });
 }
 
 class PhotosException implements Exception {
@@ -182,12 +264,24 @@ class ServerPhotoLibrary implements PhotoLibrary {
 
   File _file(String name) => File('${folder.path}${Platform.pathSeparator}$name');
 
-  Future<HttpClientResponse> _get(String path, {String? etag}) async {
+  Future<HttpClientResponse> _get(
+    String path, {
+    String? etag,
+    String method = 'GET',
+    Map<String, Object?>? body,
+  }) async {
     final config = connection.config;
     try {
-      final request = await _http.getUrl(Uri.parse('${config.normalizedBaseUrl}/api/v1/library/$path'));
+      final request = await _http.openUrl(
+        method,
+        Uri.parse('${config.normalizedBaseUrl}/api/v1/library/$path'),
+      );
       connection.authHeaders.forEach(request.headers.set);
       if (etag != null) request.headers.set(HttpHeaders.ifNoneMatchHeader, etag);
+      if (body != null) {
+        request.headers.contentType = ContentType.json;
+        request.add(utf8.encode(jsonEncode(body)));
+      }
       final response = await request.close().timeout(const Duration(seconds: 40));
       if (response.statusCode < 400) return response;
       final said = await response.transform(utf8.decoder).join();
@@ -220,12 +314,13 @@ class ServerPhotoLibrary implements PhotoLibrary {
     }
   }
 
-  Future<Map<String, Object?>> _ask(String name, String path) async {
+  /// Null when it is still what [has] says.
+  Future<Map<String, Object?>?> _ask(String name, String path, {required bool has}) async {
     final kept = await _kept(name);
     final response = await _get(path, etag: kept?['etag'] as String?);
     if (response.statusCode == HttpStatus.notModified && kept != null) {
       await response.drain<void>();
-      return kept;
+      return has ? null : kept;
     }
     final answer = jsonDecode(utf8.decode(await _bytes(response))) as Map<String, Object?>;
     answer['etag'] = response.headers.value(HttpHeaders.etagHeader);
@@ -255,8 +350,12 @@ class ServerPhotoLibrary implements PhotoLibrary {
   @override
   Future<List<Picture>> pictures({String? album}) async {
     final name = 'pictures-${album ?? 'all'}';
+    final before = _pictures[name];
+    final now = await _ask(name, 'pictures${album == null ? '' : '?album=$album'}', has: before != null);
+    // The same list again, so nothing is drawn anew.
+    if (now == null) return before!;
     _details.clear();
-    return _pictures[name] = _read(await _ask(name, 'pictures${album == null ? '' : '?album=$album'}'));
+    return _pictures[name] = _read(now);
   }
 
   @override
@@ -267,7 +366,11 @@ class ServerPhotoLibrary implements PhotoLibrary {
   }
 
   @override
-  Future<List<Album>> albums() async => _albums = _readAlbums(await _ask('albums', 'albums'));
+  Future<List<Album>> albums() async {
+    final before = _albums;
+    final now = await _ask('albums', 'albums', has: before != null);
+    return now == null ? before! : _albums = _readAlbums(now);
+  }
 
   @override
   Future<PictureDetails> details(String id) async => _details[id] ??= PictureDetails.fromJson(
@@ -275,20 +378,108 @@ class ServerPhotoLibrary implements PhotoLibrary {
       );
 
   @override
-  Future<Uint8List> image(String id, String version, PictureSize size) async {
-    final file = _file('${size.name}${Platform.pathSeparator}$id-$version');
+  Future<Uint8List> image(String id, String version, PictureSize size, {(int, int)? part}) async {
+    final square = part == null ? '' : '/${part.$1}/${part.$2}';
+    final file = _file(
+      '${size.name}${Platform.pathSeparator}$id-$version${square.replaceAll('/', '-')}',
+    );
     try {
       return await file.readAsBytes();
     } on FileSystemException {
       // Not seen on this device before.
     }
-    Future<Uint8List> fetch() async => _bytes(await _get('pictures/$id/${size.name}?v=$version'));
+    Future<Uint8List> fetch() async => _bytes(await _get('pictures/$id/${size.name}$square?v=$version'));
     final small = size == PictureSize.small || size == PictureSize.tile;
     final bytes = await (small ? _tiles.run(fetch) : fetch());
     if (bytes.isEmpty) throw const PhotosException('This picture is empty.');
     unawaited(_keep(file, bytes));
     return bytes;
   }
+
+  @override
+  Future<void> download(String id, String version, File to, {bool jpeg = false}) async {
+    final response = await _get('pictures/$id/file/${jpeg ? 'jpeg' : 'original'}?v=$version');
+    try {
+      await response.pipe(to.openWrite());
+    } catch (_) {
+      throw const PhotosException('The picture did not arrive completely. Try again.');
+    }
+  }
+
+  @override
+  ({String url, Map<String, String> headers}) video(String id) => (
+        url: '${connection.config.normalizedBaseUrl}/api/v1/library/pictures/$id/file/original',
+        headers: connection.authHeaders,
+      );
+
+  Future<Map<String, Object?>> _do(
+    String path, [
+    Map<String, Object?> body = const {},
+    String method = 'POST',
+  ]) async {
+    final answer = await _bytes(await _get(path, method: method, body: body));
+    _details.clear();
+    return jsonDecode(utf8.decode(answer)) as Map<String, Object?>;
+  }
+
+  @override
+  Future<Trashed> trash(List<String> pictures, {bool whole = true}) async {
+    final gone = await _do('trash', {'pictures': pictures, 'whole': whole});
+    return Trashed(
+      [for (final p in gone['pictures']! as List) '$p'],
+      [for (final s in gone['stacks']! as List) [for (final p in s as List) '$p']],
+    );
+  }
+
+  @override
+  Future<void> restore(Trashed trashed) =>
+      _do('restore', {'pictures': trashed.pictures, 'stacks': trashed.stacks});
+
+  @override
+  Future<void> delete(List<String> pictures) => _do('delete', {'pictures': pictures});
+
+  @override
+  Future<void> favourite(List<String> pictures, {required bool on}) =>
+      _do('favourite', {'pictures': pictures, 'on': on});
+
+  @override
+  Future<void> addAlbum(String name, List<String> pictures) =>
+      _do('albums', {'name': name, 'pictures': pictures});
+
+  @override
+  Future<void> renameAlbum(String album, String name) => _do('albums/$album', {'name': name}, 'PUT');
+
+  @override
+  Future<void> deleteAlbum(String album) => _do('albums/$album', const {}, 'DELETE');
+
+  @override
+  Future<void> putInAlbum(String album, List<String> pictures, {bool inside = true}) =>
+      _do('albums/$album/pictures', {'pictures': pictures, 'on': inside});
+
+  @override
+  Future<void> stack(List<String> pictures) => _do('stacks', {'pictures': pictures});
+
+  @override
+  Future<void> unstack(String picture, {bool only = false}) =>
+      _do('pictures/$picture/unstack', {'whole': !only});
+
+  @override
+  Future<void> putOnTop(String picture) => _do('pictures/$picture/top');
+
+  @override
+  Future<Map<String, String>> fotoScale() async {
+    final answer = jsonDecode(utf8.decode(await _bytes(await _get('foto-scale')))) as Map;
+    return {for (final c in (answer['choices'] as List).cast<Map>()) '${c['id']}': '${c['label']}'};
+  }
+
+  @override
+  Future<void> sendToFotoScale(
+    List<String> pictures, {
+    required String mode,
+    String album = '',
+    bool whole = true,
+  }) =>
+      _do('foto-scale', {'pictures': pictures, 'mode': mode, 'name': album, 'whole': whole});
 
   Future<void> _keep(File file, Uint8List bytes) async {
     try {
@@ -352,12 +543,13 @@ class _NewestFirst {
 /// A picture of the library in one size, for [Image].
 @immutable
 class PictureImage extends ImageProvider<PictureImage> {
-  const PictureImage(this.library, this.id, this.version, this.size);
+  const PictureImage(this.library, this.id, this.version, this.size, {this.part});
 
   final PhotoLibrary library;
   final String id;
   final String version;
   final PictureSize size;
+  final (int, int)? part;
 
   /// The best size that can be drawn at once, up to [size].
   static PictureImage? ready(PhotoLibrary library, String id, String version, PictureSize size) {
@@ -377,7 +569,7 @@ class PictureImage extends ImageProvider<PictureImage> {
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     try {
-      final bytes = await library.image(id, version, size);
+      final bytes = await library.image(id, version, size, part: part);
       return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
     } catch (_) {
       // So it is tried again the next time it is shown.
@@ -388,8 +580,9 @@ class PictureImage extends ImageProvider<PictureImage> {
 
   @override
   bool operator ==(Object other) =>
-      other is PictureImage && other.id == id && other.version == version && other.size == size;
+      other is PictureImage && other.id == id && other.version == version && other.size == size &&
+      other.part == part;
 
   @override
-  int get hashCode => Object.hash(id, version, size);
+  int get hashCode => Object.hash(id, version, size, part);
 }

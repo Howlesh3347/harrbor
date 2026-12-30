@@ -3,6 +3,15 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-31
+
+### Added
+- Photos shows every pixel. Until now it stopped at 4096 on the longest side, so a picture of 100 megapixels looked like one of 14. Zoomed in, the part on screen is now loaded in full, in the viewer and when comparing.
+- Photos: hold a picture to choose several, or use Ctrl, Shift and the right button on a PC. Then share or save them, add them to an album, send them to Foto Scale, stack or delete them.
+- Deleting can be undone, and there is a trash beside the albums. New albums, renaming and deleting them, and favourites.
+- The versions of a picture: put another one on top, take one out, or take the stack apart. Deleting asks whether you mean one version or all.
+- Videos play in Photos, with the same player as in Files.
+
 ## [0.24.0] - 2026-12-31
 
 ### Added

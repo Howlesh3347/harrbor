@@ -5,22 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
+import 'package:harrbor_media/harrbor_media.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'file_cache.dart';
-import 'media_controls.dart';
 import 'models.dart';
-
-bool _mediaKitReady = false;
-
-void _ensureMediaKit() {
-  if (_mediaKitReady) return;
-  MediaKit.ensureInitialized();
-  _mediaKitReady = true;
-}
 
 /// Opens [entries] at [index] in the built-in viewer window.
 Future<void> openFileViewer(
@@ -221,7 +211,7 @@ class _HarrborFileViewerState extends State<HarrborFileViewer> {
           headers: c.authHeaders,
           onSwipe: _step,
         ),
-      FileViewerKind.video || FileViewerKind.audio => _MediaView(
+      FileViewerKind.video || FileViewerKind.audio => HarrborMediaView(
           url: c.fileDownloadUri(path).toString(),
           headers: c.authHeaders,
           audioOnly: kind == FileViewerKind.audio,
@@ -390,73 +380,6 @@ class _ImageView extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _MediaView extends StatefulWidget {
-  const _MediaView({
-    required this.url,
-    required this.headers,
-    required this.audioOnly,
-    required this.title,
-  });
-
-  final String url;
-  final Map<String, String> headers;
-  final bool audioOnly;
-  final String title;
-
-  @override
-  State<_MediaView> createState() => _MediaViewState();
-}
-
-class _MediaViewState extends State<_MediaView> {
-  late final Player _player;
-  late final VideoController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _ensureMediaKit();
-    _player = Player();
-    _controller = VideoController(_player);
-    _player.open(Media(widget.url, httpHeaders: widget.headers));
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = HarrborTheme.tokensOf(context);
-    final video = HarrborMediaControls(
-      accent: t.brandLightest,
-      child: Video(controller: _controller),
-    );
-    if (!widget.audioOnly) return video;
-    return Stack(
-      children: [
-        Positioned.fill(child: video),
-        IgnorePointer(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.music_note_rounded, size: 72, color: t.textMuted),
-                SizedBox(height: t.spaceMd),
-                Text(
-                  widget.title,
-                  style: TextStyle(color: t.textSecondary, fontSize: 15),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

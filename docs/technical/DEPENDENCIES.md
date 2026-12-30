@@ -6,7 +6,7 @@ Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are 
 |---|---|---|
 | `material_ui` | all packages | Decoupled Material library for Flutter 3.50 |
 | `cupertino_icons` | `app` | Icon font required by the Flutter template |
-| `media_kit`, `media_kit_video`, `media_kit_libs_video` | `mod_files` | Video and audio playback with streaming and seeking (libmpv) |
+| `media_kit`, `media_kit_video`, `media_kit_libs_video` | `harrbor_media` (used by Files and Photos) | Video and audio playback with streaming and seeking (libmpv) |
 | `aves_magnifier` (copy in `packages/`) | `mod_photos` | Zooming and swiping of pictures, from the Aves gallery, BSD 3-Clause |
 | `equatable`, `vector_math` | `aves_magnifier` | Used by it |
 | `pdfrx` | `mod_files` | PDF viewing, and read-only previews of Office files converted to PDF |

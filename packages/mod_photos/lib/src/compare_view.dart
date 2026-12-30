@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'library.dart';
 import 'photo_grid.dart';
 import 'photo_viewer.dart';
+import 'sharp_parts.dart';
 
 enum CompareMode {
   slider('Slider'),
@@ -103,12 +104,26 @@ class _CompareViewState extends State<CompareView> {
             minScale: const ScaleLevel(ref: ScaleReference.contained),
             scaleStateCycle: twiceTapped,
             onTap: onTap == null ? null : (_, __, ___, ____) => onTap(),
-            child: LayeredPicture(
-              library: widget.library,
-              id: file.id,
-              version: file.version,
-              size: PictureSize.screen,
-              also: PictureSize.large,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                LayeredPicture(
+                  library: widget.library,
+                  id: file.id,
+                  version: file.version,
+                  size: PictureSize.screen,
+                  also: PictureSize.large,
+                ),
+                // Every pixel of both, or a large one looks like a small one.
+                SharpParts(
+                  library: widget.library,
+                  controller: _zoom,
+                  id: file.id,
+                  version: file.version,
+                  width: file.width,
+                  height: file.height,
+                ),
+              ],
             ),
           ),
         ),

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:mod_files/src/media_controls.dart';
+import 'package:harrbor_media/harrbor_media.dart';
 
 void main() {
   testWidgets('the seek bar is above the edge and large enough for a finger',

@@ -30,6 +30,9 @@ class PhotoGrid extends StatefulWidget {
     required this.hero,
     this.header,
     this.onRefresh,
+    this.selected = const {},
+    this.onSelect,
+    this.onMenu,
   });
 
   final PhotoLibrary library;
@@ -46,6 +49,14 @@ class PhotoGrid extends StatefulWidget {
   /// Scrolls along above the pictures.
   final Widget? header;
   final Future<void> Function()? onRefresh;
+
+  /// Holding a picture starts choosing, and moving on takes the ones on the way.
+  /// On a PC: Ctrl and Shift with a click.
+  final Set<String> selected;
+  final ValueChanged<Set<String>>? onSelect;
+
+  /// Right-click on a picture.
+  final void Function(Picture picture, Offset position)? onMenu;
 
   @override
   State<PhotoGrid> createState() => PhotoGridState();
@@ -72,6 +83,113 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
   bool _pinching = false;
   double _wheel = 0;
 
+  /// Choosing: where it began, and what was chosen before.
+  int? _anchor;
+  Set<String> _before = const {};
+  Offset _finger = Offset.zero;
+  Timer? _edge;
+
+  /// The picture at a place on the screen, or null above and below them.
+  int? _at(Offset global) {
+    final box = _area.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !_scroll.hasClients || widget.pictures.isEmpty) return null;
+    final local = box.globalToLocal(global);
+    final y = _scroll.position.pixels + local.dy - _headerHeight;
+    if (y < 0 || y > _laidOut().height) return null;
+    return _laidOut().pictureAt(Offset(local.dx, y));
+  }
+
+  Set<String> _between(int a, int b) =>
+      {for (var n = math.min(a, b); n <= math.max(a, b); n++) widget.pictures[n].id};
+
+  void _tapped(int index) {
+    if (_pinching) return;
+    final keys = HardwareKeyboard.instance;
+    final id = widget.pictures[index].id;
+    final select = widget.onSelect;
+    if (select != null && keys.isShiftPressed && _anchor != null && _anchor! < widget.pictures.length) {
+      select({...widget.selected, ..._between(_anchor!, index)});
+    } else if (select != null && (widget.selected.isNotEmpty || keys.isControlPressed)) {
+      _anchor = index;
+      select(
+        widget.selected.contains(id)
+            ? ({...widget.selected}..remove(id))
+            : {...widget.selected, id},
+      );
+    } else {
+      widget.onOpen(index);
+    }
+  }
+
+  void _holdStart(LongPressStartDetails details) {
+    final index = _at(details.globalPosition);
+    if (index == null || _pinching || _fingers.length > 1) return;
+    HapticFeedback.mediumImpact();
+    _anchor = index;
+    _before = widget.selected;
+    _finger = details.globalPosition;
+    widget.onSelect!({..._before, widget.pictures[index].id});
+    // Goes on by itself at the top and bottom.
+    _edge = Timer.periodic(const Duration(milliseconds: 16), (_) => _holdAtEdge());
+  }
+
+  void _holdMove(LongPressMoveUpdateDetails details) {
+    _finger = details.globalPosition;
+    _reach();
+  }
+
+  void _reach() {
+    final from = _anchor, to = _at(_finger);
+    if (_edge == null || from == null || to == null) return;
+    final now = {..._before, ..._between(from, to)};
+    if (now.length != widget.selected.length || !now.containsAll(widget.selected)) {
+      HapticFeedback.selectionClick();
+      widget.onSelect!(now);
+    }
+  }
+
+  void _holdAtEdge() {
+    final box = _area.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !_scroll.hasClients) return;
+    final y = box.globalToLocal(_finger).dy;
+    const reach = 70.0;
+    final by = y < reach
+        ? (y - reach) / 5
+        : y > box.size.height - reach
+            ? (y - box.size.height + reach) / 5
+            : 0.0;
+    if (by == 0) return;
+    final p = _scroll.position;
+    final to = (p.pixels + by).clamp(p.minScrollExtent, p.maxScrollExtent);
+    if (to == p.pixels) return;
+    p.jumpTo(to);
+    _reach();
+  }
+
+  void _holdEnd() {
+    _edge?.cancel();
+    _edge = null;
+  }
+
+  /// All of a day or month, once choosing has begun.
+  void _tappedDate(GridRow row) {
+    if (widget.onSelect == null || widget.selected.isEmpty) return;
+    final rows = _laidOut().rows;
+    var end = widget.pictures.length;
+    for (final r in rows) {
+      if (r.title != null && r.first > row.first) {
+        end = r.first;
+        break;
+      }
+    }
+    final ids = _between(row.first, end - 1);
+    widget.onSelect!(
+      widget.selected.containsAll(ids)
+          ? widget.selected.difference(ids)
+          : {...widget.selected, ...ids},
+    );
+  }
+
   List<double> get _sizes => gridSizes(_width);
   int get _now => (_size ?? defaultGridSize(_width)).clamp(0, _sizes.length - 1);
 
@@ -94,6 +212,7 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
 
   @override
   void dispose() {
+    _edge?.cancel();
     _settle.dispose();
     _scale.dispose();
     _scroll.dispose();
@@ -240,11 +359,25 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
                       alignment: Alignment.topLeft,
                       child: child,
                     ),
-                    child: ScrollConfiguration(
+                    child: GestureDetector(
+                      onLongPressStart: widget.onSelect == null ? null : _holdStart,
+                      onLongPressMoveUpdate: widget.onSelect == null ? null : _holdMove,
+                      onLongPressEnd: widget.onSelect == null ? null : (_) => _holdEnd(),
+                      onLongPressCancel: widget.onSelect == null ? null : _holdEnd,
+                      onSecondaryTapUp: widget.onMenu == null
+                          ? null
+                          : (details) {
+                              final index = _at(details.globalPosition);
+                              if (index != null) {
+                                widget.onMenu!(widget.pictures[index], details.globalPosition);
+                              }
+                            },
+                      child: ScrollConfiguration(
                       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
                       child: widget.onRefresh == null
                           ? list
                           : RefreshIndicator(onRefresh: widget.onRefresh!, child: list),
+                    ),
                     ),
                   ),
                 ),
@@ -271,6 +404,9 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
       return Listener(
         onPointerSignal: _signal,
         behavior: HitTestBehavior.opaque,
+        child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.selected.isEmpty ? null : () => _tappedDate(row),
         child: Align(
           alignment: Alignment.bottomLeft,
           child: Padding(
@@ -286,6 +422,7 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
               ),
             ),
           ),
+        ),
         ),
       );
     }
@@ -305,9 +442,10 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
                 library: widget.library,
                 picture: widget.pictures[row.first + n],
                 hero: widget.hero(widget.pictures[row.first + n]),
-                onTap: () {
-                  if (!_pinching) widget.onOpen(row.first + n);
-                },
+                chosen: widget.selected.isEmpty
+                    ? null
+                    : widget.selected.contains(widget.pictures[row.first + n].id),
+                onTap: () => _tapped(row.first + n),
               ),
             ),
         ],
@@ -324,8 +462,11 @@ class PictureTile extends StatelessWidget {
     required this.picture,
     required this.hero,
     required this.onTap,
+    this.chosen,
   });
 
+  /// Null while nothing is being chosen.
+  final bool? chosen;
   final PhotoLibrary library;
   final Picture picture;
   final Object hero;
@@ -343,13 +484,17 @@ class PictureTile extends StatelessWidget {
           final small = space.maxWidth < 90;
           return Semantics(
             button: true,
+            selected: chosen,
             label: 'Picture, ${dayOf(picture.when)}',
             child: GestureDetector(
               onTap: onTap,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Hero(
+                  AnimatedPadding(
+                    duration: const Duration(milliseconds: 120),
+                    padding: EdgeInsets.all(chosen == true ? (small ? 5 : 10) : 0),
+                    child: Hero(
                     tag: hero,
                     child: LayeredPicture(
                       library: library,
@@ -359,7 +504,25 @@ class PictureTile extends StatelessWidget {
                       fit: BoxFit.cover,
                       background: HarrborTheme.tokensOf(context).surfaceSubtle,
                     ),
+                    ),
                   ),
+                  if (chosen case final chosen?)
+                    Positioned(
+                      top: small ? 3 : 6,
+                      left: small ? 3 : 6,
+                      child: _Chosen(chosen, small: small),
+                    ),
+                  if (picture.favourite && !small)
+                    const Positioned(
+                      left: 7,
+                      bottom: 7,
+                      child: Icon(
+                        Icons.favorite_rounded,
+                        size: 14,
+                        color: Colors.white,
+                        shadows: [Shadow(blurRadius: 5)],
+                      ),
+                    ),
                   if (picture.stack > 1)
                     Positioned(
                       top: small ? 3 : 6,
@@ -380,6 +543,30 @@ class PictureTile extends StatelessWidget {
           );
         },
       );
+}
+
+class _Chosen extends StatelessWidget {
+  const _Chosen(this.chosen, {required this.small});
+
+  final bool chosen;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = small ? 16.0 : 22.0;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: chosen ? HarrborTheme.tokensOf(context).accent : Colors.black.withAlpha(70),
+        border: Border.all(color: Colors.white, width: 1.5),
+      ),
+      child: chosen
+          ? Icon(Icons.check_rounded, size: size * 0.68, color: Colors.white)
+          : null,
+    );
+  }
 }
 
 class _Count extends StatelessWidget {

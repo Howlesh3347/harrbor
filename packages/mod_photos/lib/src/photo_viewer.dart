@@ -2,24 +2,29 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:aves_magnifier/aves_magnifier.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:harrbor_design/harrbor_design.dart';
+import 'package:harrbor_media/harrbor_media.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'compare_view.dart';
 import 'grid_layout.dart';
 import 'library.dart';
+import 'photo_actions.dart';
 import 'photo_grid.dart';
+import 'sharp_parts.dart';
 
-/// Opens [pictures] at [index] over the whole window. [onShown] hears of every
-/// picture you go to.
+/// Opens [pictures] at [index] over the whole window, and keeps to them when they
+/// change. [onShown] hears of every picture you go to.
 Future<void> openPhotoViewer(
   BuildContext context, {
-  required PhotoLibrary library,
-  required List<Picture> pictures,
+  required PhotoActions actions,
+  required ValueListenable<List<Picture>> pictures,
   required int index,
   required Object Function(Picture picture) hero,
+  Album? album,
   ValueChanged<int>? onShown,
 }) =>
     Navigator.of(context).push(
@@ -28,7 +33,8 @@ Future<void> openPhotoViewer(
         transitionDuration: const Duration(milliseconds: 260),
         reverseTransitionDuration: const Duration(milliseconds: 220),
         pageBuilder: (context, animation, _) => PhotoViewer(
-          library: library,
+          actions: actions,
+          album: album,
           pictures: pictures,
           index: index,
           hero: hero,
@@ -41,21 +47,25 @@ Future<void> openPhotoViewer(
 /// The picture is contained in a page of its shape, and that can be enlarged
 /// [closest] times. Twice tapping goes to [_twice].
 const double _twice = 3;
-const double closest = 10;
+const double closest = 14;
 
 class PhotoViewer extends StatefulWidget {
   const PhotoViewer({
     super.key,
-    required this.library,
+    required this.actions,
     required this.pictures,
     required this.index,
     required this.hero,
     required this.opening,
+    this.album,
     this.onShown,
   });
 
-  final PhotoLibrary library;
-  final List<Picture> pictures;
+  final PhotoActions actions;
+  final ValueListenable<List<Picture>> pictures;
+
+  /// Where they are shown from, if not from all.
+  final Album? album;
   final int index;
   final Object Function(Picture picture) hero;
   final Animation<double> opening;
@@ -84,17 +94,72 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
   final Map<String, PictureDetails> _details = {};
   String? _problem;
 
-  Picture get _picture => widget.pictures[_index];
+  PhotoLibrary get _library => widget.actions.library;
+  PhotoActions get _do => widget.actions;
+  late List<Picture> _pictures = widget.pictures.value;
+
+  /// Pictures that may take the place of the one shown, when that is gone.
+  Set<String> _related = const {};
+  Timer? _later;
+
+  Picture get _picture => _pictures[_index];
+
+  /// The version on screen.
+  String get _shownId => _chosen[_picture.id]?.id ?? _picture.id;
+  String get _shownVersion => _chosen[_picture.id]?.version ?? _picture.version;
 
   @override
   void initState() {
     super.initState();
     _back.addListener(() => _pulled.value = _from * (1 - Curves.easeOutCubic.transform(_back.value)));
+    widget.pictures.addListener(_changed);
+    unawaited(_load());
+  }
+
+  /// The list is another one: stays at the same picture, or what came of it.
+  void _changed() {
+    if (!mounted) return;
+    // Not in the middle of a swipe.
+    if (_pages.hasClients && _pages.position.isScrollingNotifier.value) {
+      _later?.cancel();
+      _later = Timer(const Duration(milliseconds: 300), _changed);
+      return;
+    }
+    final now = widget.pictures.value;
+    if (identical(now, _pictures)) return;
+    if (now.isEmpty) {
+      Navigator.of(context).popUntil((route) => route == ModalRoute.of(context));
+      Navigator.of(context).pop();
+      return;
+    }
+    final before = _picture;
+    final stack = {for (final f in _details[before.id]?.stack ?? const <PictureFile>[]) f.id};
+    var index = now.indexWhere((p) => p.id == _shownId);
+    if (index < 0) index = now.indexWhere((p) => p.id == before.id);
+    if (index < 0) index = now.indexWhere((p) => stack.contains(p.id) || _related.contains(p.id));
+    if (index < 0) index = math.min(_index, now.length - 1);
+    final chosen = _chosen[before.id];
+    setState(() {
+      _pictures = now;
+      _index = index;
+      _details.clear();
+      _chosen.clear();
+      // Still the version you were looking at, if it is in there.
+      if (chosen != null && now[index].stack > 1 && now[index].id != chosen.id) {
+        _chosen[now[index].id] = chosen;
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _pages.hasClients && _pages.page?.round() != _index) _pages.jumpToPage(_index);
+    });
+    widget.onShown?.call(index);
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    _later?.cancel();
+    widget.pictures.removeListener(_changed);
     _pages.dispose();
     _focus.dispose();
     _pulled.dispose();
@@ -108,10 +173,12 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
     await Future<void>.delayed(const Duration(milliseconds: 120));
     if (!mounted || _picture.id != id || _details.containsKey(id)) return;
     try {
-      final details = await widget.library.details(id);
+      final details = await _library.details(id);
       if (mounted) {
         setState(() {
           _details[id] = details;
+          // Taken out of the stack a moment ago.
+          if (!details.stack.any((f) => f.id == _chosen[id]?.id)) _chosen.remove(id);
           _problem = null;
         });
       }
@@ -128,7 +195,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
 
   void _step(int by) {
     final to = _index + by;
-    if (to < 0 || to >= widget.pictures.length) return;
+    if (to < 0 || to >= _pictures.length) return;
     unawaited(
       _pages.animateToPage(to, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic),
     );
@@ -158,6 +225,8 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
         setState(() => _info = !_info);
       case LogicalKeyboardKey.keyC:
         _compare();
+      case LogicalKeyboardKey.delete:
+        unawaited(_delete());
       case LogicalKeyboardKey.escape:
         _close();
       default:
@@ -170,7 +239,156 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
     final stack = _details[_picture.id]?.stack ?? const [];
     if (stack.length < 2) return;
     unawaited(
-      openComparison(context, library: widget.library, files: stack, ratio: _picture.ratio),
+      openComparison(context, library: _library, files: stack, ratio: _picture.ratio),
+    );
+  }
+
+  bool get _inTrash => widget.album == Album.trash;
+
+  Future<void> _delete() async {
+    if (_inTrash) {
+      await _do.deleteForGood([_picture.id]);
+      return;
+    }
+    final stack = _details[_picture.id]?.stack ?? const <PictureFile>[];
+    final id = _shownId;
+    var whole = true;
+    if (_picture.stack > 1) {
+      final chosen = await showHarrborDialog<bool?>(
+        context: context,
+        title: 'Delete which?',
+        message: 'This picture has ${_picture.stack} versions.',
+        actions: [
+          const HarrborDialogAction(label: 'Cancel', result: null),
+          const HarrborDialogAction(label: 'Only this version', result: false),
+          HarrborDialogAction(
+            label: 'All ${_picture.stack} versions',
+            result: true,
+            variant: HarrborButtonVariant.destructive,
+          ),
+        ],
+      );
+      if (chosen == null || !mounted) return;
+      whole = chosen;
+    }
+    _related = whole ? const {} : {for (final f in stack) if (f.id != id) f.id};
+    await _do.trash([id], whole: whole);
+  }
+
+  void _more(BuildContext button) {
+    final box = button.findRenderObject()! as RenderBox;
+    final shown = (id: _shownId, version: _shownVersion);
+    final stacked = _picture.stack > 1;
+    final album = widget.album;
+    _related = {for (final f in _details[_picture.id]?.stack ?? const <PictureFile>[]) f.id};
+    unawaited(
+      showHarrborMenu(
+        context,
+        position: box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+        items: [
+          if (_do.canShare)
+            HarrborMenuItem(
+              label: 'Save to this phone',
+              icon: Icons.download_rounded,
+              onSelected: () => unawaited(_do.send([shown], keep: true)),
+            ),
+          HarrborMenuItem(
+            label: _do.canShare ? 'Share as a smaller JPEG' : 'Save as a smaller JPEG',
+            icon: Icons.photo_size_select_large_rounded,
+            onSelected: () => unawaited(_do.send([shown], jpeg: true)),
+          ),
+          if (stacked && _shownId != _picture.id)
+            HarrborMenuItem(
+              label: 'Put on top',
+              icon: Icons.vertical_align_top_rounded,
+              onSelected: () => unawaited(_do.putOnTop(shown.id)),
+            ),
+          if (_picture.stack > 2)
+            HarrborMenuItem(
+              label: 'Take out of the stack',
+              icon: Icons.filter_none_rounded,
+              onSelected: () => unawaited(_do.unstack(shown.id, only: true)),
+            ),
+          if (stacked)
+            HarrborMenuItem(
+              label: 'Take the stack apart',
+              icon: Icons.layers_clear_outlined,
+              onSelected: () => unawaited(_do.unstack(_picture.id)),
+            ),
+          if (album != null && album.isYours)
+            HarrborMenuItem(
+              label: 'Take out of ${album.name}',
+              icon: Icons.photo_album_outlined,
+              onSelected: () => unawaited(_do.takeOutOfAlbum(album, [_picture.id])),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// What can be done with the picture.
+  Widget _bar() {
+    final shown = (id: _shownId, version: _shownVersion);
+    final favourite = _picture.favourite;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 10,
+      children: _inTrash
+          ? [
+              HarrborIconButton(
+                key: const ValueKey('photo_restore'),
+                icon: Icons.restore_from_trash_outlined,
+                label: 'Restore',
+                onPressed: () => unawaited(_do.restore([_picture.id])),
+              ),
+              HarrborIconButton(
+                key: const ValueKey('photo_delete'),
+                icon: Icons.delete_forever_outlined,
+                label: 'Delete for good',
+                onPressed: () => unawaited(_delete()),
+              ),
+            ]
+          : [
+              HarrborIconButton(
+                key: const ValueKey('photo_send'),
+                icon: _do.canShare ? Icons.share_outlined : Icons.download_rounded,
+                label: _do.canShare ? 'Share' : 'Save to Downloads',
+                onPressed: () => unawaited(_do.send([shown])),
+              ),
+              HarrborIconButton(
+                key: const ValueKey('photo_favourite'),
+                icon: favourite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                label: favourite ? 'Not a favourite' : 'Favourite',
+                onPressed: () => unawaited(_do.favourite([_picture.id], on: !favourite)),
+              ),
+              HarrborIconButton(
+                key: const ValueKey('photo_album'),
+                icon: Icons.add_photo_alternate_outlined,
+                label: 'Add to album',
+                onPressed: () => unawaited(_do.addToAlbum([_picture.id])),
+              ),
+              HarrborIconButton(
+                key: const ValueKey('photo_foto_scale'),
+                icon: Icons.hd_outlined,
+                label: 'Send to Foto Scale',
+                onPressed: _picture.isVideo
+                    ? null
+                    : () => unawaited(
+                          _do.fotoScale(
+                            [shown.id],
+                            // A version you chose yourself is the one meant.
+                            whole: !_chosen.containsKey(_picture.id),
+                            inside: widget.album,
+                          ),
+                        ),
+              ),
+              HarrborIconButton(
+                key: const ValueKey('photo_delete'),
+                icon: Icons.delete_outline_rounded,
+                label: 'Delete',
+                onPressed: () => unawaited(_delete()),
+              ),
+            ],
     );
   }
 
@@ -236,15 +454,17 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
                       // The pictures beside it are ready before you swipe.
                       allowImplicitScrolling: true,
                       onPageChanged: _shown,
-                      itemCount: widget.pictures.length,
+                      itemCount: _pictures.length,
                       itemBuilder: (context, n) {
-                        final picture = widget.pictures[n];
+                        final picture = _pictures[n];
+                        final file = n == _index ? _shownFile() : null;
                         final version = _chosen[picture.id];
                         return Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           child: _PicturePage(
                             key: ValueKey('page_${picture.id}'),
-                            library: widget.library,
+                            library: _library,
+                            file: file,
                             id: version?.id ?? picture.id,
                             version: version?.version ?? picture.version,
                             ratio: version?.ratio ?? picture.ratio,
@@ -266,7 +486,14 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
               opening: widget.opening,
               pulled: _pulled,
               top: _topBar(details),
-              bottom: (details?.stack.length ?? 0) > 1 ? _versions(details!) : null,
+              bottom: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 12,
+                children: [
+                  if ((details?.stack.length ?? 0) > 1) _versions(details!),
+                  _bar(),
+                ],
+              ),
             ),
             _InfoPanel(
               visible: _info,
@@ -281,6 +508,13 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
         ),
       ),
     );
+  }
+
+  /// What is known about the file on screen.
+  PictureFile? _shownFile() {
+    final d = _details[_picture.id];
+    if (d == null) return null;
+    return d.stack.where((f) => f.id == _shownId).firstOrNull ?? d.file;
   }
 
   Widget _topBar(PictureDetails? details) => Row(
@@ -313,13 +547,22 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
             label: 'Info',
             onPressed: () => setState(() => _info = true),
           ),
+          if (!_inTrash)
+            Builder(
+              builder: (button) => HarrborIconButton(
+                key: const ValueKey('photo_more'),
+                icon: Icons.more_vert_rounded,
+                label: 'More',
+                onPressed: () => _more(button),
+              ),
+            ),
         ],
       );
 
   Widget _versions(PictureDetails details) {
     final shown = _chosen[_picture.id]?.id ?? _picture.id;
     return VersionStrip(
-      library: widget.library,
+      library: _library,
       files: details.stack,
       ratio: _picture.ratio,
       isChosen: (file) => file.id == shown,
@@ -465,6 +708,7 @@ class _PicturePage extends StatefulWidget {
     required this.library,
     required this.id,
     required this.version,
+    required this.file,
     required this.ratio,
     required this.isVideo,
     required this.hero,
@@ -476,6 +720,9 @@ class _PicturePage extends StatefulWidget {
   final PhotoLibrary library;
   final String id;
   final String version;
+
+  /// Once it is known, and only of the picture on screen.
+  final PictureFile? file;
   final double ratio;
   final bool isVideo;
   final Object? hero;
@@ -491,6 +738,7 @@ class _PicturePageState extends State<_PicturePage> {
   final _zoom = AvesMagnifierController();
   late final StreamSubscription<MagnifierState> _watch;
   bool _close = false;
+  bool _plays = false;
 
   @override
   void initState() {
@@ -513,6 +761,7 @@ class _PicturePageState extends State<_PicturePage> {
         _zoom.update(position: Offset.zero, scale: whole, source: ChangeSource.internal);
       }
       _close = false;
+      _plays = false;
     }
   }
 
@@ -527,6 +776,10 @@ class _PicturePageState extends State<_PicturePage> {
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, space) {
           final view = space.biggest;
+          if (_plays) {
+            final video = widget.library.video(widget.id);
+            return HarrborMediaView(url: video.url, headers: video.headers);
+          }
           final size = magnifiedSize(context, view, widget.ratio);
           Widget picture = LayeredPicture(
             library: widget.library,
@@ -535,6 +788,22 @@ class _PicturePageState extends State<_PicturePage> {
             size: PictureSize.screen,
             also: _close ? PictureSize.large : null,
           );
+          if (widget.file case final file? when _close && file.id == widget.id && !widget.isVideo) {
+            picture = Stack(
+              fit: StackFit.expand,
+              children: [
+                picture,
+                SharpParts(
+                  library: widget.library,
+                  controller: _zoom,
+                  id: file.id,
+                  version: widget.version,
+                  width: file.width,
+                  height: file.height,
+                ),
+              ],
+            );
+          }
           if (widget.isVideo) {
             picture = Stack(
               fit: StackFit.expand,
@@ -572,7 +841,8 @@ class _PicturePageState extends State<_PicturePage> {
               maxScale: const ScaleLevel(ref: ScaleReference.contained, factor: closest),
               minScale: const ScaleLevel(ref: ScaleReference.contained),
               scaleStateCycle: twiceTapped,
-              onTap: (_, __, ___, ____) => widget.onTap(),
+              onTap: (_, __, ___, ____) =>
+                  widget.isVideo ? setState(() => _plays = true) : widget.onTap(),
               onFling: (direction) {
                 if (direction == AxisDirection.left) widget.onStep(-1);
                 if (direction == AxisDirection.right) widget.onStep(1);
@@ -727,6 +997,7 @@ class _InfoPanel extends StatelessWidget {
                   children: [
                     line(Icons.image_outlined, file.name, file.facts),
                     line(Icons.schedule_rounded, dayOf(d.when), timeOf(d.when)),
+                    for (final tag in d.tags) line(Icons.sell_outlined, tag),
                     if (d.albums.isNotEmpty)
                       line(Icons.photo_album_outlined, d.albums.join(', ')),
                     if (d.camera.isNotEmpty) line(Icons.photo_camera_outlined, d.camera),

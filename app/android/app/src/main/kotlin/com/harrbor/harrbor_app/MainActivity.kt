@@ -151,6 +151,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         openedApp = takeApp(intent)
+        SendOut.listen(this, flutterEngine.dartExecutor.binaryMessenger)
         notices = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.harrbor.harrbor_app/notices",

@@ -50,6 +50,9 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Log | `HarrborLogConsole` / `HarrborLogPanel` | height, title |
 | Search box | `HarrborSearchField` | width, hint |
 | Picture, grid of pictures | `LayeredPicture`, `PhotoGrid`, `PhotoViewer`, `CompareView` in `mod_photos`; zooming by `aves_magnifier` (from Aves, kept like the original) | `PhotoLibrary` is all the app knows of where pictures are kept, `Library` in `photos.py` the same on the server. Nothing else may name Immich |
+| Something done with pictures | `PhotoActions` in `mod_photos`, the same from the grid, its menu and the viewer; server: the changes in `Library` | deleting can be undone; for good only from the trash, after asking |
+| Video and sound | `HarrborMediaView`, `HarrborMediaControls` in `harrbor_media` | address, sound only |
+| Out of Harrbor: share, save | `SendOut` in `harrbor_core`, `SendOut.kt` | files, share or keep |
 | Message in Harrbor | `HarrborToastHost`, shown with `showHarrborToast` | icon, one action; can always be pushed away |
 | Dialog, message, controls | `showHarrborDialog`, `showHarrborToast`, `controls.dart` | their variants |
 

@@ -106,17 +106,7 @@ Future<String?> saveToDownloads(File file, String name) async {
     if (!downloads.existsSync()) {
       return Platform.isAndroid ? await _saveWithSystemDialog(file, name) : null;
     }
-    var target = File('${downloads.path}${Platform.pathSeparator}$name');
-    var n = 2;
-    while (target.existsSync()) {
-      final dot = name.lastIndexOf('.');
-      final stem = dot > 0 ? name.substring(0, dot) : name;
-      final ext = dot > 0 ? name.substring(dot) : '';
-      target = File('${downloads.path}${Platform.pathSeparator}$stem ($n)$ext');
-      n++;
-    }
-    await file.copy(target.path);
-    return target.path;
+    return (await copyUnderFreeName(file, downloads, name)).path;
   } catch (_) {
     // Android without direct access to Download/ (older scoped storage):
     // let the user pick where to save through the system dialog.
