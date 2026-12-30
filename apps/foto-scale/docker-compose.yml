@@ -2,7 +2,7 @@
 # see server/runtipi/harrbor-routes.yml.
 services:
   foto-scale:
-    image: ghcr.io/howlesh3347/foto-scale:0.6.2
+    image: ghcr.io/howlesh3347/foto-scale:0.6.3
     environment:
       FOTOSCALE_IMMICH_URL: http://immich_migrated-immich-1:2283
       TZ: Asia/Karachi
