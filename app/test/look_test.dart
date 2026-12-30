@@ -429,7 +429,7 @@ void main() {
     expect(files.color, const Color(0xFF2F6FDE));
     editor.setHidden('mod_files', true);
     editor.setHidden('_settings', true);
-    expect(items().map((i) => i.id), ['mod_system', '_settings', '_store'],
+    expect(items().map((i) => i.id), ['mod_system', '_settings', 'mod_photos', '_store'],
         reason: 'Settings can never be hidden');
   });
 }
