@@ -127,7 +127,7 @@ class FakeGigapixel extends Gigapixel {
       add('text', label, at.deflate(10), on: on);
     }
 
-    if (list.isEmpty && cloud == 0) return parts;
+    if (list.isEmpty && cloud == 0 && !missing) return parts;
     add('window', list.isEmpty ? '' : nameOf(list.last.file), const Rect.fromLTWH(0, 0, 2560, 1528));
     add('other', '', const Rect.fromLTWH(0, 0, 2560, 1528));
     for (final (i, f) in const [2, 4, 6].indexed) {
