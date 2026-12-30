@@ -117,10 +117,10 @@ class PhotosTests(unittest.TestCase):
         with mock.patch.object(photos.time, "sleep", side_effect=lambda s: threading.Event().wait(0.01)):
             self.client(ahead_every=60)
             for _ in range(200):
-                if len(list((self.dir / "made").rglob("*.webp"))) == 3:
+                if len(list((self.dir / "made").rglob("*.webp"))) == 5:
                     break
                 threading.Event().wait(0.02)
-        self.assertEqual(len(list((self.dir / "made").rglob("*.webp"))), 3)
+        self.assertEqual(len(list((self.dir / "made").rglob("*.webp"))), 5, "two pictures and a video: no large one of the video")
 
     def test_a_kind_that_cannot_be_read_here(self):
         self.raw = True

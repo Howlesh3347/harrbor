@@ -26,6 +26,7 @@ Packages Harrbor uses beyond the Flutter SDK, and why. Rules for adding one are 
 |---|---|
 | `fastapi`, `uvicorn`, `python-multipart` | API server |
 | `Pillow`, `pillow-heif` | Image thumbnails, including iPhone HEIC photos |
+| `pyvips` | Smaller versions of pictures of 100 megapixels, without holding them in memory |
 | `httpx` | Calls the Gotenberg document converter; test client |
 | `ffmpeg` (apt) | Video thumbnails |
 | `poppler-utils` (apt) | PDF thumbnails (`pdftoppm`) |

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
+import pyvips
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image, ImageOps
@@ -190,7 +191,13 @@ class PhotosConfig:
     """Seconds between looks for new pictures, to have their tiles ready."""
 
 
-def shrink(source: Any, edge: int, quality: int) -> bytes:
+def shrink(source: io.BytesIO, edge: int, quality: int) -> bytes:
+    """libvips reads a picture of 100 megapixels already smaller, or line by
+    line, where Pillow needs 2 GB for it. Pillow is for what libvips lacks."""
+    try:
+        return pyvips.Image.thumbnail_buffer(source.getvalue(), edge, height=edge, size="down").webpsave_buffer(Q=quality, effort=2, keep="icc")
+    except pyvips.Error:
+        source.seek(0)
     with Image.open(source) as image:
         # JPEG and WebP: reads only as much as is needed.
         image.draft("RGB", (edge, edge))
@@ -209,7 +216,7 @@ class Made:
 
     def __init__(self, folder: Path, limit: int) -> None:
         self.folder, self.limit = folder, limit
-        self._one = {TILE: threading.Semaphore(3), LARGE: threading.Semaphore(1)}  # 100 megapixels need 500 MB
+        self._one = {TILE: threading.Semaphore(3), LARGE: threading.Semaphore(1)}
         self._writes = 0
 
     def get(self, name: str, edge: int, make: Callable[[], bytes]) -> Path:
@@ -273,17 +280,31 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
     def tile(picture: str, version: str) -> Path:
         return made.get(f"{picture}-{version}", TILE, lambda: shrink(io.BytesIO(library.screen(picture)[0]), TILE, 80))
 
+    def large(picture: str, version: str) -> Path:
+        def make() -> bytes:
+            whole = io.BytesIO()
+            for part in library.original(picture, None)[2]:
+                whole.write(part)
+            return shrink(whole, LARGE, 88)
+
+        return made.get(f"{picture}-{version}", LARGE, make)
+
     def ahead() -> None:
         time.sleep(20)
         while True:
             try:
-                for picture, *_, version in library.pictures(None):
-                    if not made.has(f"{picture}-{version}", TILE):
-                        try:
-                            tile(picture, version)
-                        except (HTTPException, OSError, ValueError):
-                            pass  # no preview yet; next time
-                        time.sleep(0.1)  # others first
+                pictures = library.pictures(None)
+                # First what the grid shows, then what looking closely needs.
+                for edge, make in ((TILE, tile), (LARGE, large)):
+                    for picture, _, _, video, *_, version in pictures:
+                        if video and edge == LARGE:
+                            continue
+                        if not made.has(f"{picture}-{version}", edge):
+                            try:
+                                make(picture, version)
+                            except (HTTPException, OSError, ValueError):
+                                pass  # no preview yet, or RAW
+                            time.sleep(0.1 if edge == TILE else 2)  # others first
             except (HTTPException, httpx.HTTPError, OSError):
                 pass  # restarting, or not connected
             time.sleep(config.ahead_every)
@@ -320,14 +341,8 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
         if size == "tile":
             path = tile(picture, version)
         elif size == "large":
-            def large() -> bytes:
-                whole = io.BytesIO()
-                for part in library.original(picture, None)[2]:
-                    whole.write(part)
-                whole.seek(0)
-                return shrink(whole, LARGE, 88)
             try:
-                path = made.get(f"{picture}-{version}", LARGE, large)
+                path = large(picture, version)
             except (OSError, ValueError):
                 # A kind that cannot be read here, such as RAW: the library's own.
                 data, kind = library.screen(picture)
