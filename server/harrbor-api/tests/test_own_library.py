@@ -209,6 +209,14 @@ class TakingOver(Base):
         self.assertEqual({(self.drive / f).read_bytes() for f in self.files()}, {a["data"] for a in self.fake.assets.values()})
         self.assertEqual(self.copy.run(), 0, "nothing twice")
 
+    def test_the_shape_is_rounded_more_by_immich(self):
+        self.copy.run()
+        shape = lambda ratio: self.library.change(("UPDATE pictures SET width = 10000, height = ? WHERE id = ?", (ratio, self.c)))  # noqa: E731
+        shape(9996)
+        self.assertFalse([d for d in self.same() if d.startswith("Photos")], "1.0004 is as good as 1")
+        shape(9000)
+        self.assertTrue([d for d in self.same() if d.startswith("Photos")])
+
     def test_it_follows(self):
         self.copy.run()
         self.immich.unstack(self.b, False)

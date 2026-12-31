@@ -123,7 +123,10 @@ def compare(a: Library, b: Library) -> list[str]:
         same(f"{what}, number", len(one), len(other))
         others = {r[0]: r for r in other}
         for row in one:
-            same(f"{what} {row[0]}", row, others.get(row[0]))
+            its = others.get(row[0])
+            if its and abs(row[1] - its[1]) < 0.002:  # Immich rounds the shape more
+                its = [its[0], row[1], *its[2:]]
+            same(f"{what} {row[0]}", row, its)
         return one
 
     shown = lists("Photos", None) + lists("Favourites", FAVOURITES) + lists("Trash", TRASH)
