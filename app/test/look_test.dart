@@ -209,6 +209,44 @@ void main() {
       }
     });
 
+    testWidgets('an app goes to the ring chosen for it', (tester) async {
+      final runtime = await _hub(tester);
+      final dock = find.byKey(const ValueKey('dock_dial_trigger'));
+      final photos = find.byKey(const ValueKey('half_dial_mod_photos'));
+      await tester.tap(dock);
+      await tester.pumpAndSettle();
+      double away() => (tester.getCenter(photos) - tester.getCenter(dock)).distance;
+      HomeLook look(DeviceKind device) => HomeLook.of(runtime.settings, device);
+      await tester.longPress(photos);
+      await tester.pumpAndSettle();
+      Future<void> choose(String name) async {
+        final it = find.descendant(
+          of: find.byKey(const ValueKey('app_ring')),
+          matching: find.text(name),
+        );
+        await tester.ensureVisible(it);
+        await tester.pumpAndSettle();
+        await tester.tap(it);
+        await tester.pumpAndSettle();
+      }
+
+      final before = away();
+      await choose('1st');
+      final first = away();
+      expect(first, lessThan(before));
+      await choose('3rd');
+      expect(away(), greaterThan(before));
+      expect(look(DeviceKind.android).itemRings, {'mod_photos': 3});
+      expect(look(DeviceKind.desktop).itemRings, isEmpty, reason: 'each device has its own');
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(find.byTooltip('Reset'));
+      await tester.tap(find.byTooltip('Reset'));
+      await tester.pumpAndSettle();
+      expect(look(DeviceKind.android).itemRings, isEmpty);
+      expect(away(), closeTo(before, 1));
+    });
+
     testWidgets('the editor brings hidden parts back and arranges apps',
         (tester) async {
       final runtime = await _hub(tester);
@@ -421,7 +459,7 @@ void main() {
           look: editor.look,
         );
     expect(items().map((i) => i.id), ['mod_system', 'mod_files', 'mod_photos', '_settings', '_store']);
-    editor.moveItem([for (final i in items()) i.id], '_settings', -1);
+    editor.moveItem([for (final i in items()) i.id], '_settings', 'mod_photos');
     expect(items().map((i) => i.id), ['mod_system', 'mod_files', '_settings', 'mod_photos', '_store']);
     editor.setItemStyle('mod_files', const ItemStyle(icon: 'star', color: '2F6FDE'));
     final files = items().firstWhere((i) => i.id == 'mod_files');

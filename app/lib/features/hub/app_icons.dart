@@ -56,6 +56,7 @@ class HubItem {
     required this.icon,
     this.color,
     this.isInner = false,
+    this.ring,
     this.isSupportedHere = true,
     this.canHide = true,
     this.image,
@@ -70,8 +71,11 @@ class HubItem {
   final IconData icon;
   final Color? color;
 
-  /// On the ring next to the button.
+  /// On the ring next to the button, unless [ring] says otherwise.
   final bool isInner;
+
+  /// The ring of the dial chosen for it, or null.
+  final int? ring;
   final bool isSupportedHere;
   final bool canHide;
 
@@ -83,6 +87,8 @@ class HubItem {
         label: label,
         subtitle: '',
         icon: icon,
+        isInner: isInner,
+        ring: ring,
         iconBgColor: color,
         isSupportedHere: isSupportedHere,
         image: image,
@@ -100,6 +106,7 @@ List<HubItem> hubItems({
   bool includeHidden = false,
 }) {
   final styles = look.itemStyles;
+  final rings = look.itemRings;
   final hidden = look.hiddenItems;
   HubItem make(
     String id,
@@ -117,6 +124,7 @@ List<HubItem> hubItems({
       icon: style.icon == null ? icon : iconForAppKey(style.icon!),
       color: colorFromHex(style.color),
       isInner: inner,
+      ring: rings[id],
       isSupportedHere: supported,
       canHide: canHide,
       // Picking another icon in the editor replaces the logo.

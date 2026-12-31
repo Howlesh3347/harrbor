@@ -73,6 +73,28 @@ class LookEditor {
     );
   }
 
+  /// Puts [id] on a ring of the dial, 1 next to the button. Null: by itself.
+  void setRing(String id, int? ring) {
+    final rings = {...look.itemRings}..remove(id);
+    if (ring != null) rings[id] = ring;
+    change(HarrborSettingKeys.hubItemRings, jsonEncode(rings));
+  }
+
+  /// Everything about one app back to how it came, except its order.
+  void resetItem(String id) {
+    beginChange();
+    settings.batch(() {
+      write(
+        HarrborSettingKeys.hubItemStyles,
+        jsonEncode({
+          for (final e in look.itemStyles.entries)
+            if (e.key != id) e.key: e.value.toJson(),
+        }),
+      );
+      write(HarrborSettingKeys.hubItemRings, jsonEncode({...look.itemRings}..remove(id)));
+    });
+  }
+
   void setHidden(String id, bool hidden) {
     final ids = look.hiddenItems.where((e) => e != id).toList();
     if (hidden) ids.add(id);
@@ -88,11 +110,11 @@ class LookEditor {
     });
   }
 
-  /// Moves [id] one place earlier (-1) or later (1) among [ids].
-  void moveItem(List<String> ids, String id, int by) {
+  /// Moves [id] to the place of [other] among [ids].
+  void moveItem(List<String> ids, String id, String other) {
     final from = ids.indexOf(id);
-    final to = from + by;
-    if (from < 0 || to < 0 || to >= ids.length) return;
+    final to = ids.indexOf(other);
+    if (from < 0 || to < 0 || to == from) return;
     final next = [...ids]
       ..removeAt(from)
       ..insert(to, id);

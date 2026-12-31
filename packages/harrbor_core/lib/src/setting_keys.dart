@@ -61,6 +61,7 @@ class HarrborSettingKeys {
   static const String hubSortByName = 'hub.sort_by_name';
   static const String hubItemOrder = 'hub.item_order';
   static const String hubItemStyles = 'hub.item_styles';
+  static const String hubItemRings = 'hub.item_rings';
   static const String lookLiteEffects = 'look.lite_effects';
   static const String lookThemes = 'look.themes';
   static const String lookSchedule = 'look.schedule';

@@ -96,6 +96,18 @@ void main() {
         await _expectGolden('dial', size);
       });
 
+      testWidgets('an app on the ring chosen for it', (tester) async {
+        final runtime = await _openHub(tester, size);
+        runtime.settings.setShared<String>(HarrborSettingKeys.hubItemRings, '{"mod_photos":3}');
+        await tester.tap(find.byKey(const ValueKey('dock_dial_trigger')));
+        await tester.pumpAndSettle();
+        await tester.longPress(find.byKey(const ValueKey('half_dial_mod_photos')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const ValueKey('app_ring')));
+        await tester.pumpAndSettle();
+        await _expectGolden('dial_ring', size);
+      });
+
       testWidgets('settings', (tester) async {
         await _openHub(tester, size);
         await _openFromDial(tester, 'half_dial__settings');

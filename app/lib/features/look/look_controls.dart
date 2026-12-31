@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -319,22 +321,46 @@ class AppIconControls extends StatelessWidget {
     super.key,
     required this.editor,
     required this.item,
-    required this.order,
+    required this.items,
     this.onHidden,
   });
 
   final LookEditor editor;
   final HubItem item;
 
-  /// All ids in their present order.
-  final List<String> order;
+  /// Everything on the home screen, in its present order.
+  final List<HubItem> items;
   final VoidCallback? onHidden;
+
+  /// Those it changes places with. On the dial that is its own ring, so that
+  /// every step can be seen. Apps without a chosen ring also go on to the next.
+  List<String> _neighbours() {
+    if (editor.look.layout != HubLauncherLayout.dial) return [for (final i in items) i.id];
+    final ring = HarrborHalfDial.ringsOf(
+      [for (final i in items) i.toDialItem()],
+      HubScreen.dialStyleOf(editor.look),
+    ).firstWhere((r) => r.any((i) => i.id == item.id), orElse: () => const []);
+    final here = {for (final i in ring) i.id};
+    return [
+      for (final i in items)
+        if (here.contains(i.id) ||
+            (item.ring == null && i.ring == null && i.isInner == item.isInner))
+          i.id,
+    ];
+  }
+
+  static String _ringName(int ring) =>
+      switch (ring) { 1 => '1st', 2 => '2nd', 3 => '3rd', _ => '${ring}th' };
 
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
     final style = editor.look.itemStyles[item.id] ?? const ItemStyle();
-    final at = order.indexOf(item.id);
+    final order = [for (final i in items) i.id];
+    final beside = _neighbours();
+    final at = beside.indexOf(item.id);
+    final rings = editor.look(LookSliders.dialRings).round() + 1;
+    void move(int by) => editor.moveItem(order, item.id, beside[at + by]);
     Widget heading(String text) => Padding(
           padding: const EdgeInsets.only(top: 14, bottom: 8),
           child: Text(
@@ -388,6 +414,20 @@ class AppIconControls extends StatelessWidget {
               ),
           ],
         ),
+        if (editor.look.layout == HubLauncherLayout.dial) ...[
+          heading('Ring, counted from the button'),
+          HarrborSegmented<int>(
+            key: const ValueKey('app_ring'),
+            expand: true,
+            options: [
+              const HarrborOption(value: 0, label: 'Auto'),
+              for (var ring = 1; ring <= rings; ring++)
+                HarrborOption(value: ring, label: _ringName(ring)),
+            ],
+            value: math.min(item.ring ?? 0, rings),
+            onChanged: (ring) => editor.setRing(item.id, ring == 0 ? null : ring),
+          ),
+        ],
         const SizedBox(height: 14),
         Wrap(
           spacing: 8,
@@ -397,14 +437,12 @@ class AppIconControls extends StatelessWidget {
               label: 'Earlier',
               icon: Icons.arrow_back_rounded,
               onPressed:
-                  at > 0 ? () => editor.moveItem(order, item.id, -1) : null,
+                  at > 0 ? () => move(-1) : null,
             ),
             HarrborButton(
               label: 'Later',
               icon: Icons.arrow_forward_rounded,
-              onPressed: at >= 0 && at < order.length - 1
-                  ? () => editor.moveItem(order, item.id, 1)
-                  : null,
+              onPressed: at >= 0 && at < beside.length - 1 ? () => move(1) : null,
             ),
             if (item.canHide)
               HarrborButton(

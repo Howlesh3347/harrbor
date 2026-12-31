@@ -66,7 +66,7 @@ class LookPanel extends StatelessWidget {
       onClose: onClose,
       onReset: () => item == null
           ? editor.reset(_keys)
-          : editor.setItemStyle(item.id, const ItemStyle()),
+          : editor.resetItem(item.id),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -79,7 +79,7 @@ class LookPanel extends StatelessWidget {
         AppIconControls(
           editor: editor,
           item: item,
-          order: [for (final i in items) i.id],
+          items: items,
           onHidden: onClose,
         ),
         const SizedBox(height: 12),

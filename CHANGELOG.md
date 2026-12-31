@@ -3,9 +3,14 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.29.0] - 2026-12-31
+
+### Added
+- Choose the ring of the dial an app goes on: right-click or hold it, then Ring. Auto leaves it to Harrbor. Each device has its own rings.
+- Every ring with more apps than fit turns by itself, not only the outer one.
 
 ### Changed
+- Earlier and Later move an app along its own ring, so every press shows.
 - The photos worker and its browser extension are part of this repository (`server/photos-worker`).
 
 ### Removed

@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_logo.dart';
 import 'tokens.dart';
 
-/// Item displayed on the inner or outer arc of [HarrborHalfDial].
+/// An app on one of the rings of [HarrborHalfDial].
 @immutable
 class HarrborHalfDialItem {
   const HarrborHalfDialItem({
@@ -17,7 +17,8 @@ class HarrborHalfDialItem {
     required this.label,
     required this.subtitle,
     required this.icon,
-    this.isCore = false,
+    this.isInner = false,
+    this.ring,
     this.iconBgColor,
     this.isExternal = false,
     this.isSupportedHere = true,
@@ -28,7 +29,12 @@ class HarrborHalfDialItem {
   final String label;
   final String subtitle;
   final IconData icon;
-  final bool isCore;
+
+  /// Belongs on the ring next to the button, unless [ring] says otherwise.
+  final bool isInner;
+
+  /// The ring chosen for it, 1 next to the button. Null: placed by itself.
+  final int? ring;
   final Color? iconBgColor;
   final bool isExternal;
   final bool isSupportedHere;
@@ -171,8 +177,7 @@ class HarrborDialGeometry {
 class HarrborHalfDial extends StatefulWidget {
   const HarrborHalfDial({
     super.key,
-    required this.innerItems,
-    required this.outerItems,
+    required this.items,
     required this.isOpen,
     required this.onToggleOpen,
     required this.onSelect,
@@ -180,8 +185,8 @@ class HarrborHalfDial extends StatefulWidget {
     this.onContext,
   });
 
-  final List<HarrborHalfDialItem> innerItems;
-  final List<HarrborHalfDialItem> outerItems;
+  /// In the order they are shown.
+  final List<HarrborHalfDialItem> items;
   final bool isOpen;
   final VoidCallback onToggleOpen;
   final ValueChanged<String> onSelect;
@@ -189,6 +194,40 @@ class HarrborHalfDial extends StatefulWidget {
 
   /// Right-click or press-and-hold. The id is null for the dock button.
   final void Function(String? itemId, Offset position)? onContext;
+
+  /// Who goes on which ring. Apps with a chosen ring go there. The others go to
+  /// the ring next to the button, or fill the rings around it, where the last
+  /// ring takes whatever is left and turns when that is more than fits. Within
+  /// a ring the order of [items] stays.
+  static List<List<HarrborHalfDialItem>> ringsOf(
+    List<HarrborHalfDialItem> items,
+    HarrborDialStyle style,
+  ) {
+    final per = math.max(1, style.perRing);
+    final rings = [for (var i = 0; i <= style.maxRings; i++) <HarrborHalfDialItem>{}];
+    final last = rings.length - 1;
+    for (final item in items) {
+      if (item.ring case final ring?) rings[(ring - 1).clamp(0, last)].add(item);
+    }
+    final chosen = rings.any((r) => r.isNotEmpty);
+    for (final item in items) {
+      if (item.ring != null) continue;
+      var ring = item.isInner ? 0 : 1;
+      while (ring > 0 && ring < last && rings[ring].length >= per) {
+        ring++;
+      }
+      rings[ring].add(item);
+    }
+    final sorted = [
+      for (final ring in rings) [for (final item in items) if (ring.contains(item)) item],
+    ];
+    while (sorted.length > 1 && sorted.last.isEmpty) {
+      sorted.removeLast();
+    }
+    // Nothing belongs next to the button: the others move in.
+    if (!chosen && sorted.length > 1 && sorted.first.isEmpty) sorted.removeAt(0);
+    return sorted;
+  }
 
   @override
   State<HarrborHalfDial> createState() => _HarrborHalfDialState();
@@ -200,7 +239,10 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
   HarrborHalfDialItem? _hovered;
   bool _dockHovered = false;
   bool _dockPressed = false;
-  double _turn = 0;
+
+  /// How far each ring is turned, and the one being dragged.
+  final Map<int, double> _turns = {};
+  int? _dragged;
 
   @override
   void initState() {
@@ -231,41 +273,54 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
     super.dispose();
   }
 
-  /// Outer items split into rings. The last ring takes whatever is left and
-  /// turns when that is more than fits.
-  List<List<HarrborHalfDialItem>> get _rings {
-    final per = math.max(1, widget.style.perRing);
-    final outer = widget.outerItems;
-    final rings = <List<HarrborHalfDialItem>>[
-      if (widget.innerItems.isNotEmpty) widget.innerItems,
-    ];
-    for (var ring = 0, at = 0;
-        ring < widget.style.maxRings && at < outer.length;
-        ring++) {
-      final last = ring == widget.style.maxRings - 1;
-      final end = last ? outer.length : math.min(outer.length, at + per);
-      rings.add(outer.sublist(at, end));
-      at = end;
-    }
-    return rings.isEmpty ? [const []] : rings;
+  List<List<HarrborHalfDialItem>> get _rings =>
+      HarrborHalfDial.ringsOf(widget.items, widget.style);
+
+  int _visibleOn(List<List<HarrborHalfDialItem>> rings, int ring) =>
+      ring == 0 && rings.first.any((i) => i.isInner || i.ring != null)
+          ? 9
+          : widget.style.perRing;
+
+  double _gapOn(int visible) =>
+      (HarrborDialGeometry.endAngle - HarrborDialGeometry.startAngle) /
+      math.max(1, visible - 1);
+
+  double _turnOf(List<List<HarrborHalfDialItem>> rings, int ring) {
+    final visible = _visibleOn(rings, ring);
+    final extra = rings[ring].length - visible;
+    if (extra <= 0) return 0;
+    return (_turns[ring] ?? 0).clamp(-_gapOn(visible) * extra, 0.0);
   }
 
-  int _visibleOn(int ring) =>
-      ring == 0 && widget.innerItems.isNotEmpty ? 9 : widget.style.perRing;
-
-  void _turnBy(double radians) {
+  /// The ring that turns at [at]: of those with more apps than fit, the nearest.
+  int? _ringAt(Offset at, HarrborDialGeometry g) {
     final rings = _rings;
-    final last = rings.last.length;
-    final visible = _visibleOn(rings.length - 1);
-    if (last <= visible) return;
-    final gap = (HarrborDialGeometry.endAngle - HarrborDialGeometry.startAngle) /
-        math.max(1, visible - 1);
-    final next = (_turn + radians).clamp(-gap * (last - visible), 0.0);
-    if (next == _turn) return;
-    if (widget.style.vibrate && (next / gap).round() != (_turn / gap).round()) {
+    final away = (at - Offset(g.disc, g.disc)).distance;
+    int? nearest;
+    for (var ring = 0; ring < rings.length; ring++) {
+      if (rings[ring].length <= _visibleOn(rings, ring)) continue;
+      if (nearest == null ||
+          (g.radii[ring] - away).abs() < (g.radii[nearest] - away).abs()) {
+        nearest = ring;
+      }
+    }
+    return nearest;
+  }
+
+  void _turnBy(int? ring, double radians) {
+    final rings = _rings;
+    if (ring == null || ring >= rings.length) return;
+    final visible = _visibleOn(rings, ring);
+    final extra = rings[ring].length - visible;
+    if (extra <= 0) return;
+    final gap = _gapOn(visible);
+    final now = _turnOf(rings, ring);
+    final next = (now + radians).clamp(-gap * extra, 0.0);
+    if (next == now) return;
+    if (widget.style.vibrate && (next / gap).round() != (now / gap).round()) {
       HapticFeedback.selectionClick();
     }
-    setState(() => _turn = next);
+    setState(() => _turns[ring] = next);
   }
 
   @override
@@ -342,12 +397,12 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
     final nodes = <Widget>[];
     for (var ring = 0; ring < rings.length; ring++) {
       final items = rings[ring];
-      final turn = ring == rings.length - 1 ? _turn : 0.0;
+      final turn = _turnOf(rings, ring);
       for (var i = 0; i < items.length; i++) {
         final angle = HarrborDialGeometry.angleOf(
           i,
           items.length,
-          _visibleOn(ring),
+          _visibleOn(rings, ring),
           turn,
         );
         // Turned out of the half circle.
@@ -373,11 +428,16 @@ class _HarrborHalfDialState extends State<HarrborHalfDial>
 
     return Listener(
       onPointerSignal: (event) {
-        if (event is PointerScrollEvent) _turnBy(-event.scrollDelta.dy * 0.003);
+        if (event is PointerScrollEvent) {
+          _turnBy(_ringAt(event.localPosition, g), -event.scrollDelta.dy * 0.003);
+        }
       },
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
-        onPanUpdate: (d) => _turnBy(d.delta.dx / g.radii.last),
+        onPanStart: (d) => _dragged = _ringAt(d.localPosition, g),
+        onPanUpdate: (d) {
+          if (_dragged case final ring?) _turnBy(ring, d.delta.dx / g.radii[ring]);
+        },
         child: Stack(
           clipBehavior: Clip.none,
           children: [

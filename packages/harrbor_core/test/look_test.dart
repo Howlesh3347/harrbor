@@ -85,6 +85,7 @@ void main() {
     for (final key in [
       HarrborSettingKeys.hubItemStyles,
       HarrborSettingKeys.hubItemOrder,
+      HarrborSettingKeys.hubItemRings,
       HarrborSettingKeys.hubHiddenItems,
       HarrborSettingKeys.lookThemes,
       HarrborSettingKeys.lookSchedule,
@@ -94,6 +95,9 @@ void main() {
     final look = HomeLook.of(s, DeviceKind.desktop);
     expect(look.itemStyles, isEmpty);
     expect(look.itemOrder, isEmpty);
+    expect(look.itemRings, isEmpty);
+    s.setShared<String>(HarrborSettingKeys.hubItemRings, '{"a":2,"b":0,"c":"3"}');
+    expect(look.itemRings, {'a': 2});
     expect(look.hiddenItems, isEmpty);
     expect(LookThemes(s).saved, isEmpty);
     expect(LookThemes(s).schedule.isOn, isFalse);

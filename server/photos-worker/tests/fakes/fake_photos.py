@@ -37,6 +37,7 @@ class FakePhotos:
                 for prefix, status in list(self.fail_next.items()):
                     if path.startswith(prefix):
                         del self.fail_next[prefix]
+                        await request.body()             # or the sender sees a broken connection instead of the answer
                         return JSONResponse({"detail": "forced failure"}, status_code=status)
                 if request.headers.get("x-worker-token") != TOKEN:
                     return JSONResponse({"detail": "Not for you."}, status_code=401)

@@ -282,6 +282,22 @@ class HomeLook {
     return const {};
   }
 
+  /// The ring of the dial chosen for an app, 1 next to the button.
+  Map<String, int> get itemRings {
+    try {
+      final decoded = jsonDecode(_text(HarrborSettingKeys.hubItemRings, '{}'));
+      if (decoded is Map) {
+        return {
+          for (final e in decoded.entries)
+            if (e.value case final int ring when ring > 0) '${e.key}': ring,
+        };
+      }
+    } on FormatException {
+      // Unreadable: every app finds its own place.
+    }
+    return const {};
+  }
+
   /// [items] in the chosen order. Apps never moved keep their place at the end.
   List<T> arrange<T>(
     Iterable<T> items, {

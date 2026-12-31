@@ -188,14 +188,7 @@ class HubScreen extends StatelessWidget {
           ),
         if (look.layout == HubLauncherLayout.dial)
           HarrborHalfDial(
-            innerItems: [
-              for (final i in items)
-                if (i.isInner) i.toDialItem(),
-            ],
-            outerItems: [
-              for (final i in items)
-                if (!i.isInner) i.toDialItem(),
-            ],
+            items: [for (final i in items) i.toDialItem()],
             isOpen: isDialOpen,
             onToggleOpen: () => onToggleDial?.call(),
             onSelect: (id) {
