@@ -203,7 +203,7 @@ class TakingOver(Base):
     def test_everything_is_the_same(self):
         self.assertEqual(self.copy.run(), 4)
         self.assertEqual(self.same(), [])
-        self.assertEqual(self.library.pictures(None), self.immich.pictures(None))
+        self.assertEqual(sorted(self.library.pictures(None)), sorted(self.immich.pictures(None)))  # all taken in the same second
         self.assertEqual(self.library.picture(self.a)["tags"], ["Mine"])
         self.assertEqual(len(self.files()), 4)
         self.assertEqual({(self.drive / f).read_bytes() for f in self.files()}, {a["data"] for a in self.fake.assets.values()})
