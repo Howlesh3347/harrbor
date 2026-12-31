@@ -16,6 +16,9 @@ assert "mem_limit:" in worker and "cpus:" in worker, "it must leave room for the
 assert "container_name: harrbor-photos-worker\n" in worker
 assert 'URL = "http://harrbor-photos-worker:8765"' in (ROOT / "server/harrbor-api/worker.py").read_text()
 
+ignored = (ROOT / "server/harrbor-api/.dockerignore").read_text().split()
+assert {"data", "worker", ".env*"} <= set(ignored), "the image must not hold what belongs to the server"
+
 # The mount comes and goes below the folder the container sees.
 assert "- /mnt/harrbor-photos:/photos:rw,rslave" in compose
 assert "Personal-Harrbor/Photos /mnt/harrbor-photos/library" in unit

@@ -1,0 +1,4 @@
+data
+worker
+.env*
+**/__pycache__
