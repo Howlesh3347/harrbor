@@ -97,7 +97,7 @@ adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
 share --es android.intent.extra.shortcut.ID save
 for _ in $(seq 30); do sleep 2; [ -f /tmp/share_got.png ] && break; done
 cmp /tmp/harrbor_share.png /tmp/share_got.png || trouble "The picture did not arrive whole"
-# Its notification appears by itself and ends with "Saved in Immich".
+# Its notification appears by itself and ends with "Added to Photos".
 told() {
   for _ in $(seq "${2:-30}"); do
     adb shell dumpsys notification --noredact 2>/dev/null | grep -q "android.title=.*$1" && return 0
@@ -107,7 +107,7 @@ told() {
   adb logcat -d | grep 'HarrborNews\|FATAL' -A6 | tail -30 || true
   trouble "No notification: $1"
 }
-told "Saved in Immich"
+told "Added to Photos"
 # Pictures are left and nothing moved for hours.
 told "103 pictures are not upscaled yet"
 adb shell dumpsys notification --noredact | grep -q 'android.picture=Bitmap\|android.picture=.*Icon' || trouble "The notification has no preview"
@@ -119,7 +119,7 @@ for _ in $(seq 15); do sleep 2; front=$(focus); [[ "$front" == *ettings* || "$fr
 # Harrbor offers those choices to Android once it has been opened.
 adb shell am start -n $app/.Logo_night >/dev/null
 offered=""
-for _ in $(seq 15); do sleep 2; offered=$(adb shell dumpsys shortcut $app 2>/dev/null | grep -c 'Save to Immich' || true); [ "$offered" -gt 0 ] && break; done
+for _ in $(seq 15); do sleep 2; offered=$(adb shell dumpsys shortcut $app 2>/dev/null | grep -c 'Add to Photos' || true); [ "$offered" -gt 0 ] && break; done
 [ "$offered" -gt 0 ] || { adb shell dumpsys shortcut $app | head -40; trouble "No place in the top row of the share menu"; }
 # Once its opening is over, Harrbor looks for news now and then.
 looks=""
@@ -131,7 +131,7 @@ for _ in $(seq 20); do sleep 2; [[ "$(focus)" == *hoto*icker* ]] && break; done
 [[ "$(focus)" == *hoto*icker* ]] || trouble "The gallery did not open"
 echo "A picture is shared from another app without leaving it."
 
-# Foto Scale says to send at once: pressing Harrbor opens nothing.
+# Automation is set to send at once: pressing Harrbor opens nothing.
 touch /tmp/share_direct
 # The gallery from before is closed first; it would come back with Harrbor.
 for _ in 1 2 3; do [[ "$(focus)" == *hoto*icker* || "$(focus)" == *Share*Activity* ]] || break; adb shell input keyevent BACK; sleep 3; done
