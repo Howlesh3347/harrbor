@@ -101,10 +101,7 @@ void main() {
       (tester) async {
     HttpOverrides.global = null;
     final asked = <Map<String, Object?>>[];
-    final server = (await tester.runAsync(
-      () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
-    ))!;
-    server.listen((request) async {
+    Future<void> respond(HttpRequest request) async {
       final body = await utf8.decoder.bind(request).join();
       Object answer = {'ok': true, 'db_ok': true};
       switch (request.uri.path) {
@@ -123,7 +120,14 @@ void main() {
       }
       request.response.write(jsonEncode(answer));
       await request.response.close();
-    });
+    }
+
+    // Listens in real time; in the time of the test it would never answer.
+    final server = (await tester.runAsync(() async {
+      final it = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      it.listen(respond);
+      return it;
+    }))!;
     final session = MemorySession();
     final runtime = bootstrapHarrbor(
       deviceKind: DeviceKind.android,
