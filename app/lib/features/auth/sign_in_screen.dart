@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
@@ -80,6 +82,20 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
+  /// What the server says is wrong, without the technical part around it.
+  static String _said(Object error) {
+    if (error is HttpException) {
+      final answer = RegExp(r'^HTTP \d+: (\{.*\})$', dotAll: true).firstMatch(error.message);
+      try {
+        final said = answer == null ? null : jsonDecode(answer[1]!);
+        if (said case {'detail': final String detail}) return detail;
+      } on FormatException {
+        // Not from Harrbor's server.
+      }
+    }
+    return 'The server did not answer. Check your connection and try again.';
+  }
+
   String get _deviceName =>
       widget.runtime.defaultDeviceKind == DeviceKind.android
           ? 'Harrbor Android'
@@ -146,7 +162,7 @@ class _SignInScreenState extends State<SignInScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = err.toString().replaceFirst('HttpException: ', '');
+        _error = _said(err);
       });
     }
   }
@@ -184,7 +200,7 @@ class _SignInScreenState extends State<SignInScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = err.toString().replaceFirst('HttpException: ', '');
+        _error = _said(err);
       });
     }
   }
@@ -227,7 +243,7 @@ class _SignInScreenState extends State<SignInScreen> {
       if (_mode == _SignInMode.twoFactor) _otpFocusNodes.first.requestFocus();
       setState(() {
         _busy = false;
-        _error = err.toString().replaceFirst('HttpException: ', '');
+        _error = _said(err);
       });
     }
   }

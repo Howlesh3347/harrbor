@@ -108,7 +108,11 @@ void main() {
         case '/api/v1/auth/status':
           answer = {'password_set': true};
         case '/api/v1/auth/login':
-          answer = {'requires_2fa': true, 'challenge_id': 'ch_1'};
+          final right = body.contains('secret password');
+          request.response.statusCode = right ? 200 : 401;
+          answer = right
+              ? {'requires_2fa': true, 'challenge_id': 'ch_1'}
+              : {'detail': 'Incorrect password.'};
         case '/api/v1/auth/verify-2fa':
           final sent = jsonDecode(body) as Map<String, Object?>;
           asked.add(sent);
@@ -162,6 +166,9 @@ void main() {
             ),
           ),
         )));
+    await tester.enterText(key('signin_password_field'), 'something else');
+    await step(() => tester.tap(key('signin_submit_btn')));
+    expect(find.text('Incorrect password.'), findsOneWidget);
     await tester.enterText(key('signin_password_field'), 'secret password');
     await step(() => tester.tap(key('signin_submit_btn')));
     expect(find.text('Authenticate'), findsOneWidget);

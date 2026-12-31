@@ -8,6 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ### Added
 - Sign in with a recovery code when the phone with your authenticator app is not at hand: Use a recovery code, below the 6 digits. Each code works once.
 
+### Fixed
+- A wrong password or code is told in plain words when signing in.
+
 ## [0.29.0] - 2026-12-31
 
 ### Added
