@@ -56,8 +56,7 @@ address, and no app opened in Harrbor; harrbor-api now leaves that port out.
 `RUNTIPI_FORWARD_AUTH_URL` in `harrbor.env` makes the router ask harrbor-api
 (`sign_in.py`) instead of Runtipi before it opens an app that is installed with
 its sign-in on. `harrbor-routes.yml` puts the same check in front of Runtipi's
-own page. Immich is not behind it: its phone app could not get in. It signs in
-through Harrbor instead (`oidc.py`, OpenID Connect).
+own page.
 
 To go back: remove that line, then `./tipi restart`. Runtipi's own sign-in is
 used again at once. If harrbor-api is stopped, apps answer with an error rather

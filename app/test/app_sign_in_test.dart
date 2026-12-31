@@ -53,35 +53,6 @@ void main() {
     expect(inRow('runtipi', find.text('Password and code')), findsOneWidget);
   });
 
-  testWidgets('Immich is connected with a key, and says why when it is refused', (tester) async {
-    await open(tester);
-    for (final key in ['bad', ' good ']) {
-      await tester.tap(find.text('Use Harrbor sign-in'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const ValueKey('immich_key')), key);
-      await tester.tap(find.text('Connect'));
-      await tester.pumpAndSettle();
-      if (key == 'bad') {
-        expect(find.text('Immich did not accept this key.'), findsOneWidget);
-      }
-    }
-    expect(inRow('immich', find.text('Password and code')), findsOneWidget);
-    // Its own password stays until the shared one worked.
-    final own = find.byKey(const ValueKey('own_password_immich'));
-    expect(tester.widget<Switch>(own).onChanged, isNull);
-    await tester.pump(const Duration(seconds: 10));
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets("Immich's own password can go once the shared one worked", (tester) async {
-    server.signIns['immich']!.addAll({'connected': true, 'mode': 'both', 'worked': true});
-    await open(tester);
-    await tester.tap(find.byKey(const ValueKey('own_password_immich')));
-    await tester.pumpAndSettle();
-    expect(server.lastBody, {'mode': 'both', 'own_password': false});
-    expect(tester.widget<Switch>(find.byKey(const ValueKey('own_password_immich'))).value, isFalse);
-  });
-
   testWidgets('says that codes are off, and fits a phone', (tester) async {
     server.codes = false;
     await open(tester, size: const Size(360, 1400));

@@ -1,9 +1,0 @@
-[Unit]
-Description=Looks for a new version of Immich
-
-[Timer]
-OnBootSec=10min
-OnUnitActiveSec=30min
-
-[Install]
-WantedBy=timers.target

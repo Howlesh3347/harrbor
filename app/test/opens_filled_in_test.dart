@@ -103,7 +103,7 @@ void main() {
     final connection = HarrborConnectionController(
       initialConfig: const HarrborServerConfig(baseUrl: 'https://x.invalid', apiToken: 'x'),
       initialHealth: const HarrborApiHealth(
-        ok: true, version: '1', kvmRequired: false, immichRequired: false, dbOk: true),
+        ok: true, version: '1', kvmRequired: false, dbOk: true),
     );
     addTearDown(connection.dispose);
     connection.lastKnown

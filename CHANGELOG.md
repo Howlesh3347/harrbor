@@ -3,6 +3,15 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-12-31
+
+### Changed
+- Photos uses the library of your own server only.
+
+### Removed
+- Everything made for Immich: its sign-in through Harrbor, its switches in Settings > Apps, its pages, its link to Google Drive and the copying from it.
+- The old upscaling app from the store.
+
 ## [0.27.0] - 2026-12-31
 
 ### Added

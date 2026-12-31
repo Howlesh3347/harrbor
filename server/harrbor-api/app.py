@@ -2,7 +2,7 @@
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
-(replacing Immich Server), zero-custody
+zero-custody
 host telemetry, logs,
 and upstream Umbrel release/commit tracking.
 """
@@ -190,7 +190,7 @@ def _log_event(source: str, severity: str, message: str) -> None:
 
 
 init_db()
-_log_event("harrbor-api", "INFO", f"Service initialized (v{APP_VERSION}, no KVM, no Immich).")
+_log_event("harrbor-api", "INFO", f"Service initialized (v{APP_VERSION}, no KVM).")
 
 
 def _hash_password(password: str) -> str:
@@ -938,7 +938,6 @@ def health() -> dict[str, Any]:
         "service": "harrbor-api",
         "version": APP_VERSION,
         "kvm_required": False,
-        "immich_required": False,
         "db_ok": _db_ok(),
     }
 
@@ -1031,7 +1030,6 @@ def system_telemetry() -> dict[str, Any]:
         "drive_used_tb": drive_used_tb,
         "drive_total_tb": drive_total_tb,
         "kvm_required": False,
-        "immich_required": False,
     }
 
 
@@ -1142,7 +1140,7 @@ def files_mkdir(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "path": normalized}
 
 
-# --- Photos Index, Upload, Thumbnails & Streaming (Replaces Immich Server) ---
+# --- Photos Index, Upload, Thumbnails & Streaming ---
 
 
 # --- Look Media: Wallpapers & Dynamic Brand Accent ---
@@ -1511,7 +1509,6 @@ app.include_router(create_upscale_router(UpscaleConfig(require_auth=require_auth
 
 # --- One sign-in for the server apps ---
 
-from oidc import ImmichSignIn, create_oidc_router  # noqa: E402
 from sign_in import SignIn, SignInConfig, create_sign_in_router  # noqa: E402
 
 sign_in = SignIn(
@@ -1533,11 +1530,7 @@ sign_in = SignIn(
         domain=_server_apps.domain,
     )
 )
-immich_sign_in = ImmichSignIn(
-    sign_in, internal_url=os.environ.get("HARRBOR_IMMICH_URL", "http://immich_migrated-immich-1:2283")
-)
-app.include_router(create_sign_in_router(sign_in, immich_sign_in))
-app.include_router(create_oidc_router(immich_sign_in))
+app.include_router(create_sign_in_router(sign_in))
 
 # --- Pictures shared from the phone ---
 
@@ -1559,42 +1552,27 @@ app.include_router(
 # --- Photos ---
 
 
-from photos import ImmichLibrary, PhotosConfig, create_photos_router  # noqa: E402
+from photos import PhotosConfig, create_photos_router  # noqa: E402
 
 from automation import AutomationConfig, create_automation_router  # noqa: E402
-from library_copy import IMMICH, OWN, Copy, InUse  # noqa: E402
 from own_library import OwnLibrary  # noqa: E402
 
 _photos_every = float(os.environ.get("HARRBOR_PHOTOS_AHEAD", "0"))
-_own_library = OwnLibrary(
+_library = OwnLibrary(
     folder=Path(os.environ.get("HARRBOR_PHOTOS_FOLDER", "/photos/library")),
     data=sign_in.config.data_dir / "library",
     timezone=os.environ.get("HARRBOR_PHOTOS_TIMEZONE", "UTC"),
 )
-_immich_library = ImmichLibrary(
-    url=os.environ.get("HARRBOR_IMMICH_URL", "http://immich_migrated-immich-1:2283"),
-    sign_in=immich_sign_in.own_session,
-    session_file=sign_in.config.data_dir / "immich_session",
-)
-library_in_use = InUse(sign_in.config.data_dir / "library" / "in-use", {OWN: _own_library, IMMICH: _immich_library})
-library_copy = Copy(_immich_library, _own_library)
 _worker = Worker(WORKER_URL)
 
 
-def _look_after_pictures() -> None:
-    if library_in_use.name == OWN:
-        _own_library.empty_old_trash()
-    else:
-        library_copy.run()
-
-
 app.include_router(create_worker_router(WorkerConfig(
-    library=library_in_use, token_file=sign_in.config.data_dir / "worker" / "token", worker_url=WORKER_URL)))
+    library=_library, token_file=sign_in.config.data_dir / "worker" / "token", worker_url=WORKER_URL)))
 app.include_router(
     create_photos_router(
         PhotosConfig(
             require_auth=require_auth,
-            library=library_in_use,
+            library=_library,
             cache_dir=sign_in.config.data_dir / "photos",
             ahead_every=_photos_every,
             worker=_worker,
@@ -1605,7 +1583,7 @@ app.include_router(
     create_automation_router(
         AutomationConfig(
             require_auth=require_auth,
-            library=library_in_use,
+            library=_library,
             file=sign_in.config.data_dir / "automation.json",
             worker=_worker,
             address=sign_in.config.public_url,
@@ -1614,7 +1592,7 @@ app.include_router(
     )
 )
 if _photos_every:
-    repeat(_photos_every, _look_after_pictures, "photos-library")
+    repeat(_photos_every, _library.empty_old_trash, "photos-library")
 
 # --- What Harrbor adds to other apps ---
 

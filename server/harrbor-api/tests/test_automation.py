@@ -34,7 +34,7 @@ class AutomationTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.library, self.asked, self.down = FakeLibrary(), [], False
         self.orders, self.states = [], {}
-        self.settings = {"upscale_model": "Wonder 4", "paused": False, "immich_key": "•••", "immich_url": "http://x", "capture_token": "t"}
+        self.settings = {"upscale_model": "Wonder 4", "paused": False, "secret_key": "•••", "inner_url": "http://x", "capture_token": "t"}
 
         def worker(request):
             if self.down:
@@ -91,7 +91,7 @@ class AutomationTests(unittest.TestCase):
         told = self.api.get("/api/v1/automation/settings").json()
         self.assertEqual(set(told["settings"]), {"upscale_model", "paused"})
         self.assertTrue(self.api.put("/api/v1/automation/settings", json={"paused": True}).json()["settings"]["paused"])
-        for key in ("immich_key", "immich_url", "capture_token"):
+        for key in ("secret_key", "inner_url", "capture_token"):
             self.assertEqual(self.api.put("/api/v1/automation/settings", json={key: "x"}).status_code, 400)
 
     def test_links_and_the_extension(self):

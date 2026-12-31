@@ -9,6 +9,6 @@
 
 ## Decisions Applied in Harrbor
 1. **No-KVM Guarantee:** All telemetry and `harrbor-api` endpoints run cleanly in standard Linux userspace without virtualization requirements.
-2. **Storage Clarity:** Storage card distinguishes VPS SSD capacity (databases, Redis, Immich thumbnails) from 5 TB Google Drive (bulk originals and documents).
+2. **Storage Clarity:** Storage card distinguishes VPS SSD capacity (databases, Redis, previews) from 5 TB Google Drive (bulk originals and documents).
 3. **Calm Log Inspection:** Copyable monospace logs filter locally with zero network round-trips.
 4. **Umbrel Watcher Without Running UmbrelOS:** Displays latest upstream releases from `getumbrel/umbrel` and `getumbrel/umbrel-apps` strictly for reference.

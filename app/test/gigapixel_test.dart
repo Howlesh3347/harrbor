@@ -21,7 +21,7 @@ class _Queue extends HarrborApiClient {
 
   /// What the server has, but Photos does not yet.
   final Set<int> onTheirWay = {};
-  bool slowImmich = false;
+  bool slowPhotos = false;
 
   @override
   Future<Map<int, String>> pictureNews(Iterable<int> ids) async => {
@@ -68,7 +68,7 @@ class _Queue extends HarrborApiClient {
   Future<void> upscaleResult(int job, File file, {int pieceSize = 0, int maxRetries = 0}) async {
     if (refuses) throw const HttpException('HTTP 400: this is not the finished picture');
     results[job] = await file.readAsString();
-    if (slowImmich) onTheirWay.add(job);
+    if (slowPhotos) onTheirWay.add(job);
     taken.remove(job);
   }
 }
@@ -166,10 +166,10 @@ void main() {
     w.dispose();
   });
 
-  test('the files stay on the PC until the result is in Immich', () async {
+  test('the files stay on the PC until the result is in Photos', () async {
     queue
       ..waiting.add(1)
-      ..slowImmich = true;
+      ..slowPhotos = true;
     final w = worker();
     await w.check();
     await gigapixel.finish('harrbor-1.jpg');

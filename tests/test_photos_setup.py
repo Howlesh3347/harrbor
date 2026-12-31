@@ -28,4 +28,5 @@ assert f"/{mark}" in setup
 
 assert "/mnt/backup-ro/personal" in backup, "the originals"
 assert "$DATA_DIR/library/photos.db" in backup and "worker/jobs.db" in backup, "clean copies of live databases"
+assert "rclone-photos.service \\" in backup
 print("Photos setup OK")

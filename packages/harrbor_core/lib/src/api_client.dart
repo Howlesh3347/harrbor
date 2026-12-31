@@ -35,7 +35,6 @@ class HarrborApiHealth {
     required this.ok,
     required this.version,
     required this.kvmRequired,
-    required this.immichRequired,
     required this.dbOk,
     this.errorMessage,
   });
@@ -43,7 +42,6 @@ class HarrborApiHealth {
   final bool ok;
   final String version;
   final bool kvmRequired;
-  final bool immichRequired;
   final bool dbOk;
   final String? errorMessage;
 
@@ -52,7 +50,6 @@ class HarrborApiHealth {
       ok: false,
       version: '',
       kvmRequired: false,
-      immichRequired: false,
       dbOk: false,
       errorMessage: message,
     );
@@ -218,7 +215,6 @@ class HarrborApiClient {
         ok: json['ok'] == true,
         version: '${json['version'] ?? ''}',
         kvmRequired: json['kvm_required'] == true,
-        immichRequired: json['immich_required'] == true,
         dbOk: json['db_ok'] == true,
       );
     } catch (err) {

@@ -18,12 +18,6 @@
 	header -Server
 }
 
-# Has a strong sign-in of its own.
-immich.harrbor.com {
-	import certificate
-	reverse_proxy immich_migrated-immich-1:2283
-}
-
 # Through Runtipi's router, never straight to the app: the router asks for the
 # Runtipi sign-in. It takes no forwarded details from here, so none can be faked.
 foto-scale.harrbor.com, wealthfolio.harrbor.com {

@@ -29,17 +29,17 @@ void main() {
 
   setUp(() => server = FakeServerApps()..features = {'grid_zoom': true, 'compare': true});
 
-  final compare = find.byKey(const ValueKey('feature_immich_compare'));
+  final compare = find.byKey(const ValueKey('feature_notes_compare'));
 
   testWidgets('every feature is listed with a switch, below one line for the app', (tester) async {
     await open(tester);
     expect(find.text('2 of 2 on'), findsOneWidget);
     expect(compare, findsNothing);
-    await tester.tap(find.byKey(const ValueKey('features_immich')));
+    await tester.tap(find.byKey(const ValueKey('features_notes')));
     await tester.pumpAndSettle();
     await tester.tap(compare);
     await tester.pumpAndSettle();
-    expect(server.calls.last, 'PUT app-features/immich/compare');
+    expect(server.calls.last, 'PUT app-features/notes/compare');
     expect(server.lastBody, {'on': false});
     expect(tester.widget<Switch>(compare).value, isFalse);
     expect(find.text('1 of 2 on'), findsOneWidget);
@@ -47,7 +47,7 @@ void main() {
 
   testWidgets('a switch goes back when the app does not answer', (tester) async {
     await open(tester);
-    await tester.tap(find.byKey(const ValueKey('features_immich')));
+    await tester.tap(find.byKey(const ValueKey('features_notes')));
     await tester.pumpAndSettle();
     server.features = null;
     await tester.tap(compare);
@@ -67,7 +67,7 @@ void main() {
   testWidgets('fits a phone', (tester) async {
     server.features = {'grid_zoom': true};
     await open(tester, size: const Size(360, 1800));
-    await tester.tap(find.byKey(const ValueKey('features_immich')));
+    await tester.tap(find.byKey(const ValueKey('features_notes')));
     await tester.pumpAndSettle();
     expect(find.byType(Switch), findsWidgets);
   });

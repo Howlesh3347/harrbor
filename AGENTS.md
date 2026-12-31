@@ -8,7 +8,7 @@ This guide defines the architecture rules, conventions, and verification workflo
    - **Layer 0 (`app/`, `packages/harrbor_core`, `packages/harrbor_design`):** Core shell, navigation, auth, settings sync, module registry, design system, and non-removable `StorageProvider`. Must never depend on optional Layer 1 feature internals.
    - **Layer 1 (`packages/mod_*`):** Swappable feature modules implementing `HarrborModule`. Modules may depend on `harrbor_core` and `harrbor_design`, never directly on another `mod_*` package unless explicitly declared as an adapter interface in `harrbor_core`.
    - **Layer 2 (External Adapters):** OS-specific integrations (Windows Topaz Gigapixel runner, portable EXE launcher, Android `PackageInstaller`). Keep platform-specific logic isolated from shared Flutter UI.
-   - **Layer 3 (Storage & No-KVM Server):** Google Drive for originals/files, Immich on VPS SSD for DB/thumbnails, lean `harrbor-api` for auth/settings sync/workers, and standalone Team Nextcloud. Do **not** assume KVM is available on the VPS.
+   - **Layer 3 (Storage & No-KVM Server):** Google Drive for originals/files, the server's disk for databases and previews, lean `harrbor-api` for auth/settings sync/workers, and standalone Team Nextcloud. Do **not** assume KVM is available on the VPS.
 
 2. **Hard Personal / Work Isolation:**
    - Harrbor is personal-only.
@@ -29,8 +29,8 @@ Everything on screen belongs to a category, and each category has exactly **one 
 |---|---|---|
 | Window (Settings, Live Usage, Files, Backups, Remote access) | `HarrborWindow` | `HarrborWindowSize`, `footer`, `overWindow`; apps can be `full` |
 | Web app in a window | `WebAppView` + `WebPage` (`app/lib/features/web`) | name, logo; `HarrborWindowSize.large`. The page is drawn by the system, never copied into a texture; on Windows Harrbor shows on top of it only through `PageHoles` |
-| What an app asks for when it opens | `AppSignInGroup`, `packages/harrbor_core/lib/src/app_sign_in.dart`; server: `sign_in.py` (page and check), `oidc.py` (Immich) | mode per app; the page takes the app's logo and colours (`LOOKS`) |
-| What Harrbor adds to a server app | `AppFeaturesGroup`, `app_features.dart`; server: `features.py`; the changes themselves: `server/immich`, `server/wealthfolio` | every added feature has a switch here, and says what it relies on |
+| What an app asks for when it opens | `AppSignInGroup`, `packages/harrbor_core/lib/src/app_sign_in.dart`; server: `sign_in.py` (page and check) | mode per app; the page takes the app's logo and colours (`LOOKS`) |
+| What Harrbor adds to a server app | `AppFeaturesGroup`, `app_features.dart`; server: `features.py`; the changes themselves: `server/wealthfolio` | every added feature has a switch here, and says what it relies on |
 | Controls of a full-screen app | `HarrborEdgePanel` | side and height of its tab; Home, open apps, Reload, Window and nothing more |
 | What other apps share with Harrbor | `ShareApp` (started by `shareMain`, beside Harrbor), `ShareScreen`, `ShareInbox`, `ShareSheetActivity.kt`, `ShareShortcuts.kt`; pictures sent without asking: `ShareActivity.kt`, `Outbox.kt`; server: `share.py` | where it can go; the choices, and whether to ask, come from the photos worker. `.ShareActivity` keeps its name: Android remembers its place in the share menu by it |
 | Notification on the phone | `Notifications.show` (`Notifications.kt`), filled by `NoticeJob`, `PictureNews`, `UpdateNews`; server: `notices.py`, `news.py` | its kind, picture and buttons. Tapping leads through `_openNoticeApp` |
@@ -50,7 +50,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Meter | `HarrborMetricGaugeCard` | `HarrborMeterVisual` bar, ring or trend; `.dense` |
 | Log | `HarrborLogConsole` / `HarrborLogPanel` | height, title |
 | Search box | `HarrborSearchField` | width, hint |
-| Picture, grid of pictures | `LayeredPicture`, `PhotoGrid`, `PhotoViewer`, `CompareView` in `mod_photos`; zooming by `aves_magnifier` (from Aves, kept like the original) | `PhotoLibrary` is all the app knows of where pictures are kept, `Library` in `photos.py` the same on the server. Nothing else may name Immich |
+| Picture, grid of pictures | `LayeredPicture`, `PhotoGrid`, `PhotoViewer`, `CompareView` in `mod_photos`; zooming by `aves_magnifier` (from Aves, kept like the original) | `PhotoLibrary` is all the app knows of where pictures are kept, `Library` in `photos.py` the same on the server. |
 | Something new in Photos | a `PhotosSection` in `PhotosPanel` | icon, name, its page. Not a second app |
 | Work done by itself on pictures | `Automation`, `AutomationView` in `mod_photos`, `automation.py` on the server | the program behind it (`harrbor-photos-worker`) is named nowhere in the app |
 | Uploads into Photos | `Uploads`, `PhotoLibrary.upload` | what to do, album; in pieces, goes on after a break |

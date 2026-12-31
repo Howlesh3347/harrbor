@@ -51,7 +51,6 @@ class HarrborApiV3Tests(unittest.TestCase):
             self.assertIn(b"registration.unregister()", worker.body)
             self.assertEqual(worker.headers["cache-control"], "no-store")
             self.assertFalse(health["kvm_required"])
-            self.assertFalse(health["immich_required"])
 
             # Settings round-trip
             payload = {

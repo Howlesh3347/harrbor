@@ -29,24 +29,12 @@ class AppSignIn {
         mode = AppSignInMode.parse(j['mode']),
         choices = [
           for (final c in j['choices'] as List? ?? const []) AppSignInMode.parse(c),
-        ],
-        connected = j['connected'] != false,
-        ownPassword = j['own_password'] as bool?,
-        worked = j['worked'] == true;
+        ];
 
   final String app;
   final String name;
   final AppSignInMode mode;
   final List<AppSignInMode> choices;
-
-  /// False while the app still needs a key before Harrbor can sign in to it.
-  final bool connected;
-
-  /// Whether its own password also works. Null when it has none.
-  final bool? ownPassword;
-
-  /// True once somebody signed in to it with Harrbor.
-  final bool worked;
 }
 
 @immutable
@@ -89,13 +77,10 @@ extension AppSignInCalls on HarrborApiClient {
   Future<AppSignIns> appSignIns() async =>
       AppSignIns.fromJson(await _ask('GET', '/apps'));
 
-  Future<AppSignIns> setAppSignIn(String app, AppSignInMode mode, {bool? ownPassword}) async =>
+  Future<AppSignIns> setAppSignIn(String app, AppSignInMode mode) async =>
       AppSignIns.fromJson(await _ask('PUT', '/apps/${Uri.encodeComponent(app)}', {
         'mode': mode.name,
-        if (ownPassword != null) 'own_password': ownPassword,
       }));
-
-  Future<void> connectImmich(String key) => _ask('PUT', '/immich', {'key': key.trim()});
 
   /// A link that opens [page] without its sign-in page. Works once, for a
   /// minute.

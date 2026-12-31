@@ -27,14 +27,6 @@ class FakeServerApps {
   /// The shared sign-in: what each app asks for.
   final Map<String, Map<String, Object?>> signIns = {
     'photo-lab': {'name': 'Photo Lab', 'mode': 'both', 'choices': ['both', 'password']},
-    'immich': {
-      'name': 'Immich',
-      'mode': 'own',
-      'choices': ['both', 'password', 'own'],
-      'connected': false,
-      'own_password': true,
-      'worked': false,
-    },
     'runtipi': {'name': 'Runtipi', 'mode': 'both', 'choices': ['both']},
   };
   bool codes = true;
@@ -55,7 +47,7 @@ class FakeServerApps {
   bool shareFails = false;
   final List<String> pictures = [];
 
-  /// What Harrbor adds to Immich, and whether it is on. Null: an older server.
+  /// What Harrbor adds to an app, and whether it is on. Null: an older server.
   Map<String, bool>? features;
 
   Map<String, dynamic> answerFeatures(String method, String path, Map<String, Object?>? body) {
@@ -64,8 +56,8 @@ class FakeServerApps {
     if (features == null) throw const HttpException('HTTP 404');
     if (method == 'PUT') features![path.split('/').last] = body!['on'] == true;
     final app = {
-      'app': 'immich',
-      'name': 'Immich',
+      'app': 'notes',
+      'name': 'Notes',
       'note': '',
       'features': [
         for (final e in features!.entries)
@@ -80,13 +72,6 @@ class FakeServerApps {
     if (body != null) lastBody = body;
     if (path == '/ticket') {
       return {'url': 'https://api.example.com/sign-in/enter?ticket=1'};
-    }
-    if (path == '/immich') {
-      if (body!['key'] != 'good') {
-        throw const HttpException('HTTP 409: {"detail":"Immich did not accept this key."}');
-      }
-      signIns['immich']!['connected'] = true;
-      return {};
     }
     if (method == 'PUT') {
       signIns[path.split('/').last]!.addAll(body!);
@@ -195,7 +180,6 @@ class _Connection extends HarrborConnectionController {
           ok: true,
           version: '1',
           kvmRequired: false,
-          immichRequired: false,
           dbOk: true,
         ));
 

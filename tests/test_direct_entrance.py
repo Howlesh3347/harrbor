@@ -13,11 +13,10 @@ for names, body in re.findall(r"^([a-z][^{\n]*?)\s*\{\n(.*?)^\}", caddy, re.M | 
         sites[name] = re.findall(r"reverse_proxy (\S+)", body)
 ROUTER = ["https://runtipi-reverse-proxy:443"]
 assert sites == {
-    "immich.harrbor.com": ["immich_migrated-immich-1:2283"],
     "foto-scale.harrbor.com": ROUTER,
     "wealthfolio.harrbor.com": ROUTER,
     "api.harrbor.com": ["harrbor-api:8080"],
-}, f"only Immich and Harrbor itself may be reached without the Runtipi sign-in: {sites}"
+}, f"only Harrbor itself may be reached without the Runtipi sign-in: {sites}"
 api = caddy[caddy.index("api.harrbor.com") :]
 assert "header_up -Cf-*" in api, "a faked address would get round the password limit"
 assert "header_up X-Forwarded-For {remote_host}" in api

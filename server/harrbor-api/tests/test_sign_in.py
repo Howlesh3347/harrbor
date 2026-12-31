@@ -1,27 +1,20 @@
-"""One sign-in for the server apps, used the way a browser, the Harrbor app and
-Immich use it."""
+"""One sign-in for the server apps, used the way a browser and the Harrbor
+app use it."""
 
-import base64
-import hashlib
 import io
 import json
 import os
 import re
 import sqlite3
-import stat
 import sys
 import tempfile
 import time
 import unittest
 from unittest import mock
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import quote, urlsplit
 
-import httpx
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from joserfc import jwt
-from joserfc.jwk import KeySet
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -47,7 +40,7 @@ def logo(colour="#FF8800", around="#FFFFFF"):
 
 
 class FakeRuntipi:
-    apps = [("wealthfolio:harrbor", "Wealthfolio", True), ("immich:migrated", "Immich", False), ("open:migrated", "Open", False)]
+    apps = [("wealthfolio:harrbor", "Wealthfolio", True), ("open:migrated", "Open", False)]
 
     # Runtipi adds the port it listens on behind our entrance.
     port = ":8543"
@@ -63,28 +56,9 @@ class FakeRuntipi:
         return logo()
 
 
-class FakeImmich:
-    """Immich's settings, and what it needs to change them."""
-
-    def __init__(self):
-        self.key, self.admin, self.down, self.writes = "k" * 43, True, False, 0
-        self.config = {"passwordLogin": {"enabled": True}, "oauth": {"enabled": False, "storageLabelClaim": "keep"}, "smtp": {"x": 1}}
-
-    def __call__(self, request):
-        if self.down:
-            raise httpx.ConnectError("refused")
-        if request.headers["x-api-key"] != self.key:
-            return httpx.Response(401, json={})
-        if request.url.path == "/api/users/me":
-            return httpx.Response(200, json={"email": "owner@example.com", "name": "Owner", "isAdmin": self.admin})
-        if request.method == "PUT":
-            self.config, self.writes = json.loads(request.content), self.writes + 1
-        return httpx.Response(200, json=self.config)
-
-
 class SignInTests(unittest.TestCase):
     def setUp(self):
-        self.app, self.gate, self.oidc = app_module, app_module.sign_in, app_module.immich_sign_in
+        self.app, self.gate = app_module, app_module.sign_in
         token = mock.patch.dict(os.environ, {"HARRBOR_API_TOKEN": "master-token"})
         token.start()
         self.addCleanup(token.stop)
@@ -98,11 +72,6 @@ class SignInTests(unittest.TestCase):
         )
         conn.commit()
         conn.close()
-        self.immich = FakeImmich()
-        self.oidc._http = httpx.Client(base_url="http://immich", transport=httpx.MockTransport(self.immich))
-        for name in ("immich_sign_in.json", "sign_in_key.pem"):
-            (self.oidc._folder / name).unlink(missing_ok=True)
-        self.oidc._saved = self.oidc._key = None
         object.__setattr__(self.gate.config, "runtipi", FakeRuntipi())
         self.gate.forget_cache()
         self.gate._modes = self.gate._addresses = None
@@ -269,8 +238,7 @@ class SignInTests(unittest.TestCase):
         self.assertEqual(apps["wealthfolio"]["choices"], ["both", "password"])
         self.assertEqual(apps["runtipi"]["choices"], ["both"])
         self.assertEqual(apps["open"]["choices"], ["own"])
-        self.assertEqual((apps["immich"]["mode"], apps["immich"]["connected"]), ("own", False))
-        for app, mode, status in (("wealthfolio", "none", 400), ("runtipi", "password", 400), ("nope", "both", 404), ("immich", "both", 409)):
+        for app, mode, status in (("wealthfolio", "none", 400), ("runtipi", "password", 400), ("nope", "both", 404), ("open", "both", 400)):
             self.assertEqual(self.browser.put(f"/api/v1/sign-in/apps/{app}", json={"mode": mode}, headers=auth).status_code, status, app)
 
     def test_codes_off_means_password_everywhere(self):
@@ -385,130 +353,6 @@ class SignInTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(look.soft, look.page), 4.5)
                 self.assertGreaterEqual(contrast("#FF9C94", look.page), 4.5)
                 self.assertGreaterEqual(contrast(look.on_accent, look.accent), 4.5)
-
-    # Immich.
-
-    def connect_immich(self, mode="both"):
-        _, auth = self.device()
-        self.assertEqual(self.browser.put("/api/v1/sign-in/immich", json={"key": self.immich.key}, headers=auth).status_code, 200)
-        answer = self.browser.put("/api/v1/sign-in/apps/immich", json={"mode": mode}, headers=auth)
-        self.assertEqual(answer.status_code, 200, answer.text)
-        return auth
-
-    def ask(self, redirect="https://immich.harrbor.com/auth/login", verifier="v" * 50, **changes):
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-        return {"client_id": "immich", "response_type": "code", "redirect_uri": redirect, "scope": "openid email profile",
-                "state": "s1", "code_challenge": challenge, "code_challenge_method": "S256", **changes}
-
-    def swap(self, code, redirect="https://immich.harrbor.com/auth/login", verifier="v" * 50, **changes):
-        data = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "code_verifier": verifier,
-                "client_id": "immich", "client_secret": self.immich.config["oauth"]["clientSecret"], **changes}
-        return self.new_browser().post("/oidc/token", data=data)
-
-    def returned(self, answer):
-        self.assertIn(answer.status_code, (302, 303), answer.text)
-        return {k: v[0] for k, v in parse_qs(urlsplit(answer.headers["location"]).query).items()}
-
-    def test_immich_is_set_up_and_its_other_settings_stay(self):
-        self.connect_immich()
-        oauth = self.immich.config["oauth"]
-        self.assertEqual((oauth["issuerUrl"], oauth["autoRegister"], oauth["storageLabelClaim"]), (API, False, "keep"))
-        self.assertEqual(self.immich.config["smtp"], {"x": 1})
-        self.assertTrue(self.immich.config["passwordLogin"]["enabled"], "its own password stays until the new way worked")
-        for name in ("immich_sign_in.json", "sign_in_key.pem"):
-            path = self.oidc._folder / name
-            if path.exists():
-                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-
-    def test_immich_signs_in_on_the_web_and_on_the_phone(self):
-        self.connect_immich()
-        for redirect in ("https://immich.harrbor.com/auth/login", "app.immich:///oauth-callback"):
-            with self.subTest(redirect):
-                browser = self.new_browser()
-                away = browser.get("/oidc/authorize", params=self.ask(redirect))
-                self.assertEqual(away.status_code, 302)
-                page = browser.get(away.headers["location"])
-                self.assertIn("Sign in to Immich", page.text)
-                to = self.returned(away)["to"]
-                back = self.sign_in(browser, to)
-                self.assertEqual(back.headers["location"], to)
-                answer = browser.get(back.headers["location"])
-                self.assertTrue(answer.headers["location"].startswith(f"{redirect}?"), answer.headers["location"])
-                got = self.returned(answer)
-                self.assertEqual(got["state"], "s1")
-                token = self.swap(got["code"], redirect).json()
-                keys = KeySet.import_key_set(browser.get("/oidc/keys").json())
-                self.assertNotIn("d", browser.get("/oidc/keys").json()["keys"][0])
-                claims = jwt.decode(token["id_token"], keys, algorithms=["RS256"]).claims
-                self.assertEqual((claims["iss"], claims["aud"], claims["email"]), (API, "immich", "owner@example.com"))
-                self.assertLess(claims["exp"] - time.time(), 700)
-                me = browser.get("/oidc/userinfo", headers={"Authorization": f"Bearer {token['access_token']}"}).json()
-                self.assertEqual(me["sub"], claims["sub"])
-                self.assertEqual(self.swap(got["code"], redirect).status_code, 400, "a code works once")
-        self.assertEqual(self.browser.get("/oidc/userinfo").status_code, 401)
-
-    def test_photos_signs_in_to_immich_by_itself(self):
-        with self.assertRaises(HTTPException):
-            self.oidc.own_session()
-        self.connect_immich()
-
-        def callback(request):
-            asked = json.loads(request.content)
-            got = {k: v[0] for k, v in parse_qs(urlsplit(asked["url"]).query).items()}
-            self.assertEqual(got["state"], asked["state"])
-            answer = self.swap(got["code"], verifier=asked["codeVerifier"])
-            self.assertEqual(self.swap(got["code"], verifier=asked["codeVerifier"]).status_code, 400, "a code works once")
-            return httpx.Response(201 if answer.status_code == 200 else 400, json={"accessToken": "session"})
-
-        self.oidc._http = httpx.Client(base_url="http://immich", transport=httpx.MockTransport(callback))
-        self.assertEqual(self.oidc.own_session(), "session")
-
-    def test_immich_refuses_everything_that_does_not_match(self):
-        self.connect_immich()
-        self.sign_in(self.browser, "https://harrbor.com/")
-        for wrong in ({"redirect_uri": "https://evil.com/auth/login"}, {"redirect_uri": "https://immich.harrbor.com/auth/login/../x"}, {"client_id": "other"}):
-            answer = self.browser.get("/oidc/authorize", params=self.ask(**wrong))
-            self.assertNotIn("code=", answer.headers.get("location", ""), wrong)
-            self.assertGreaterEqual(answer.status_code, 400)
-        no_proof = {k: v for k, v in self.ask().items() if not k.startswith("code_challenge")}
-        self.assertNotIn("code=", self.browser.get("/oidc/authorize", params=no_proof).headers.get("location", ""))
-        for wrong in ({"verifier": "w" * 50}, {"client_secret": "x"}, {"redirect": "app.immich:///oauth-callback"}):
-            code = self.returned(self.browser.get("/oidc/authorize", params=self.ask()))["code"]
-            self.assertIn(self.swap(code, **wrong).status_code, (400, 401), wrong)
-
-    def test_immich_wants_the_code_too_unless_it_is_password_only(self):
-        auth = self.connect_immich()
-        self.gate.set_mode("wealthfolio", "password")
-        self.sign_in(self.browser)
-        self.assertIn("/sign-in", self.browser.get("/oidc/authorize", params=self.ask()).headers["location"])
-        self.browser.put("/api/v1/sign-in/apps/immich", json={"mode": "password"}, headers=auth)
-        self.assertIn("code=", self.browser.get("/oidc/authorize", params=self.ask()).headers["location"])
-
-    def test_immichs_own_password_goes_only_after_the_shared_one_worked(self):
-        auth = self.connect_immich()
-        off = {"mode": "both", "own_password": False}
-        self.assertEqual(self.browser.put("/api/v1/sign-in/apps/immich", json=off, headers=auth).status_code, 409)
-        self.assertTrue(self.immich.config["passwordLogin"]["enabled"])
-        self.sign_in(self.browser, "https://harrbor.com/")
-        self.swap(self.returned(self.browser.get("/oidc/authorize", params=self.ask()))["code"])
-        self.assertEqual(self.browser.put("/api/v1/sign-in/apps/immich", json=off, headers=auth).status_code, 200)
-        self.assertFalse(self.immich.config["passwordLogin"]["enabled"])
-        self.browser.put("/api/v1/sign-in/apps/immich", json={"mode": "own"}, headers=auth)
-        self.assertTrue(self.immich.config["passwordLogin"]["enabled"])
-        self.assertFalse(self.immich.config["oauth"]["enabled"])
-        self.assertEqual(self.browser.get("/oidc/authorize", params=self.ask()).status_code, 404)
-
-    def test_immich_key_problems_are_explained(self):
-        _, auth = self.device()
-        put = lambda key: self.browser.put("/api/v1/sign-in/immich", json={"key": key}, headers=auth)  # noqa: E731
-        self.assertEqual(put("short").status_code, 400)
-        self.assertEqual(put("z" * 43).status_code, 409)
-        self.immich.admin = False
-        self.assertEqual(put(self.immich.key).status_code, 409)
-        self.immich.down = True
-        self.assertEqual(put(self.immich.key).status_code, 503)
-        self.assertFalse(self.oidc.state()["connected"])
-        self.assertNotIn(self.immich.key, self.browser.get("/api/v1/sign-in/apps", headers=auth).text)
 
 
 class OldDatabaseTests(unittest.TestCase):

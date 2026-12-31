@@ -31,7 +31,7 @@ class SettingEntry<T> {
 /// Lightweight settings store supporting Shared values and per-device overrides.
 ///
 /// Only lightweight preferences and decisions belong here; working files and
-/// media stay directly on Google Drive or the Immich backend.
+/// media stay on Google Drive.
 class SettingsStore extends ChangeNotifier {
   final Map<String, Object?> _shared = {};
   final Map<DeviceKind, Map<String, Object?>> _overrides = {

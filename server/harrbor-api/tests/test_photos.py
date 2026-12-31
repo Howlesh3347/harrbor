@@ -1,4 +1,4 @@
-"""Pictures for Harrbor's Photos, from an Immich that is made up here."""
+"""Pictures for Harrbor's Photos, from a library that is made up here."""
 
 import io
 import tempfile
@@ -7,8 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -23,60 +22,59 @@ def png(width, height):
     return out.getvalue()
 
 
+class Shelf:
+    """Three things: a picture with another version, and a video."""
+
+    def __init__(self):
+        self.asked, self.down, self.raw = [], False, False
+
+    def note(self, what, which=None):
+        if self.down:
+            raise HTTPException(status_code=503, detail="Not reachable")
+        self.asked.append((what, which))
+
+    def pictures(self, album):
+        self.note("pictures", album)
+        return [[i, 0.75, 1798678800, int(i == C), 2 if i == A else 1, False, "x", 4 if i == C else 0] for i in (A, B, C)]
+
+    def albums(self):
+        self.note("albums")
+        return [{"id": ALBUM, "name": "Scenes", "count": 2, "cover": A}]
+
+    def picture(self, picture):
+        self.note("picture", picture)
+        if picture != A:
+            raise HTTPException(status_code=404, detail="Gone")
+        return {"id": A, "name": "1.png", "video": False, "width": 4500, "height": 6000, "bytes": 5, "version": "x", "when": 1798678800,
+                "albums": ["Scenes"], "stack": [{"id": A}, {"id": B}]}
+
+    def small(self, picture):
+        self.note("small", picture)
+        return png(960, 1440), "image/png"
+
+    def screen(self, picture):
+        self.note("screen", picture)
+        return png(960, 1440), "image/png"
+
+    def original(self, picture, part=None):
+        self.note("original", picture)
+        return 200, {"content-type": "image/png"}, iter([b"not a picture" if self.raw else png(4500, 6000)])
+
+
 class PhotosTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
-        self.good, self.signed_in, self.asked, self.down, self.raw = "first", 0, [], False, False
+        self.shelf = Shelf()
         self.api = self.client()
-
-    def sign_in(self):
-        self.signed_in += 1
-        return self.good
 
     def client(self, **more):
         app = FastAPI()
         app.include_router(photos.create_photos_router(photos.PhotosConfig(
             require_auth=lambda: None, cache_dir=self.dir / "made",
-            library=photos.ImmichLibrary(url="http://immich", sign_in=self.sign_in, session_file=self.dir / "session",
-                                         transport=httpx.MockTransport(self.immich)), **more)))
+            library=self.shelf, **more)))
         return TestClient(app)
-
-    def immich(self, request):
-        if self.down:
-            raise httpx.ConnectError("no")
-        if request.headers["authorization"] != f"Bearer {self.good}":
-            return httpx.Response(401)
-        path, asked = request.url.path.removeprefix("/api"), dict(request.url.params)
-        self.asked.append((path, asked))
-        if path == "/timeline/buckets":
-            return httpx.Response(200, json=[{"timeBucket": "2026-12-01", "count": 2}, {"timeBucket": "2026-01-01", "count": 1}])
-        if path == "/timeline/bucket":
-            ids = [A, B] if asked["timeBucket"] == "2026-12-01" else [C]
-            n = len(ids)
-            return httpx.Response(200, json={
-                "id": ids, "ratio": [0.75] * n, "fileCreatedAt": ["2026-12-30T20:00:00.000Z"] * n, "localOffsetHours": [5] * n,
-                "isImage": [i != C for i in ids], "isFavorite": [False] * n, "thumbhash": ["x"] * n, "duration": [4200 if i == C else None for i in ids],
-                "stack": [[ALBUM, "2"] if i == A else None for i in ids]})
-        if path == "/albums":
-            return httpx.Response(200, json=[{"id": ALBUM, "albumName": "Scenes", "assetCount": 2, "albumThumbnailAssetId": A}])
-        if path.startswith("/stacks/"):
-            return httpx.Response(200, json={"primaryAssetId": A, "assets": [self.asset(B), self.asset(A)]})
-        if path.endswith("/thumbnail"):
-            return httpx.Response(200, content=png(960, 1440), headers={"content-type": "image/png"})
-        if path.endswith("/original"):
-            if self.raw:
-                return httpx.Response(200, content=b"not a picture")
-            return httpx.Response(200, content=png(4500, 6000), headers={"content-type": "image/png"})
-        if path == f"/assets/{A}":
-            return httpx.Response(200, json=self.asset(A) | {"stack": {"id": ALBUM}})
-        return httpx.Response(400)
-
-    @staticmethod
-    def asset(i):
-        return {"id": i, "type": "IMAGE", "originalFileName": f"{i[-1]}.png", "width": 4500, "height": 6000, "thumbhash": "x",
-                "localDateTime": "2026-12-31T01:00:00.000Z", "exifInfo": {"fileSizeInByte": 5, "make": "Sony"}}
 
     def test_the_whole_list_newest_first_and_only_when_it_changed(self):
         answer = self.api.get("/api/v1/library/pictures")
@@ -87,21 +85,12 @@ class PhotosTests(unittest.TestCase):
         for tag in (answer.headers["etag"], "W/" + answer.headers["etag"]):
             self.assertEqual(self.api.get("/api/v1/library/pictures", headers={"if-none-match": tag}).status_code, 304)
         self.api.get("/api/v1/library/pictures", params={"album": ALBUM})
-        self.assertEqual(self.asked[-1][1]["albumId"], ALBUM)
-
-    def test_signs_in_once_and_again_when_the_session_ended(self):
-        self.api.get("/api/v1/library/albums")
-        self.assertEqual((self.dir / "session").stat().st_mode & 0o777, 0o600)
-        self.client().get("/api/v1/library/albums")
-        self.assertEqual(self.signed_in, 1, "kept over a restart")
-        self.good = "second"
-        self.assertEqual(self.client().get("/api/v1/library/albums").json()["albums"][0]["name"], "Scenes")
-        self.assertEqual(self.signed_in, 2)
+        self.assertEqual(self.shelf.asked[-1], ("pictures", ALBUM))
 
     def test_a_picture_with_its_stack(self):
         told = self.api.get(f"/api/v1/library/pictures/{A}").json()
         self.assertEqual([p["id"] for p in told["stack"]], [A, B])
-        self.assertEqual((told["albums"], told["camera"], told["width"]), (["Scenes"], "Sony", 4500))
+        self.assertEqual((told["albums"], told["width"]), (["Scenes"], 4500))
 
     def test_sizes_are_made_once(self):
         for size, edge in (("tile", photos.TILE), ("large", photos.LARGE)):
@@ -109,7 +98,7 @@ class PhotosTests(unittest.TestCase):
                 answer = self.api.get(f"/api/v1/library/pictures/{A}/{size}?v=1")
                 self.assertEqual(max(Image.open(io.BytesIO(answer.content)).size), edge)
                 self.assertIn("immutable", answer.headers["cache-control"])
-        self.assertEqual(len([p for p, _ in self.asked if p.startswith("/assets")]), 2)
+        self.assertEqual(len([w for w, _ in self.shelf.asked if w != "pictures"]), 2)
         self.api.get(f"/api/v1/library/pictures/{A}/tile?v=2")
         self.assertEqual(len(list((self.dir / "made" / str(photos.TILE)).iterdir())), 2, "a changed picture is made again")
 
@@ -123,7 +112,7 @@ class PhotosTests(unittest.TestCase):
         self.assertEqual(len(list((self.dir / "made").rglob("*.webp"))), 5, "two pictures and a video: no large one of the video")
 
     def test_a_kind_that_cannot_be_read_here(self):
-        self.raw = True
+        self.shelf.raw = True
         self.assertEqual(Image.open(io.BytesIO(self.api.get(f"/api/v1/library/pictures/{A}/large").content)).size, (960, 1440))
 
     def test_every_pixel_in_parts(self):
@@ -133,7 +122,7 @@ class PhotosTests(unittest.TestCase):
             sizes.append(Image.open(io.BytesIO(answer.content)).size)
         self.assertEqual(sizes, [(1024, 1024), (4500 - 4096, 6000 - 5120)])
         self.assertEqual(self.api.get(f"/api/v1/library/pictures/{A}/part/9/9?v=1").status_code, 404)
-        self.assertEqual(len([p for p, _ in self.asked if p.endswith("/original")]), 1, "cut once")
+        self.assertEqual(len([w for w, _ in self.shelf.asked if w == "original"]), 1, "cut once")
 
     def test_a_jpeg_for_sharing(self):
         answer = self.api.get(f"/api/v1/library/pictures/{A}/file/jpeg?v=1")
@@ -151,7 +140,7 @@ class PhotosTests(unittest.TestCase):
         self.assertEqual(self.api.get(f"/api/v1/library/pictures/{B}").status_code, 404)
         for path in ("pictures/..%2Fusers", f"pictures/{A}/other", "pictures?album=x"):
             self.assertEqual(self.api.get(f"/api/v1/library/{path}").status_code, 404)
-        self.down = True
+        self.shelf.down = True
         self.assertEqual(self.api.get("/api/v1/library/albums").status_code, 503)
 
 

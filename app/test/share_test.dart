@@ -37,7 +37,7 @@ void main() {
     return inbox;
   }
 
-  testWidgets('pictures go to Immich, into the album you choose', (tester) async {
+  testWidgets('pictures go to Photos, into the album you choose', (tester) async {
     final inbox = await open(
       tester,
       FakeShareInbox([sharedFile('a.jpg'), sharedFile('b.png', type: 'image/png')]),
@@ -94,7 +94,7 @@ void main() {
     await save();
     expect((server.pictures.last, inbox.lastAlbum), ('a.jpg save ', ''));
 
-    // An album that was deleted in Immich is not used.
+    // An album that was deleted in Photos is not used.
     inbox = await next(FakeShareInbox(const [], lastAlbum: 'gone'));
     expect(find.text('None'), findsOneWidget);
     await save();
@@ -132,11 +132,11 @@ void main() {
     expect(inbox.closed, ['1 picture sent to Automation']);
   });
 
-  testWidgets('says why Immich cannot be chosen; other files only go to Files',
+  testWidgets('says why Photos cannot be chosen; other files only go to Files',
       (tester) async {
-    server.shareTargets = {'ready': false, 'problem': 'Add an Immich key first.', 'albums': []};
+    server.shareTargets = {'ready': false, 'problem': 'Photos is not reachable.', 'albums': []};
     await open(tester, FakeShareInbox([sharedFile('a.jpg')]));
-    expect(find.text('Add an Immich key first.'), findsOneWidget);
+    expect(find.text('Photos is not reachable.'), findsOneWidget);
     expect(find.byKey(const ValueKey('share_save')), findsNothing);
     expect(find.byKey(const ValueKey('share_files')), findsOneWidget);
   });

@@ -5,7 +5,6 @@ certificates are made and renewed by themselves.
 
 | Name | Goes to | Sign-in |
 |---|---|---|
-| `immich` | Immich | its own |
 | `api` | Harrbor's own API | Harrbor's |
 | `foto-scale`, `wealthfolio` | Runtipi's router | Runtipi's |
 

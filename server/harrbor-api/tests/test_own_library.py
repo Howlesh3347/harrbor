@@ -1,7 +1,5 @@
-"""Harrbor's own library: files on Drive, dates, videos, and taking over from Immich."""
+"""The library: files on Drive, dates, videos, and what the worker needs of it."""
 
-import base64
-import hashlib
 import io
 import os
 import random
@@ -12,17 +10,13 @@ import time
 import unittest
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-import library_copy
 import worker
 from own_library import MARK, OwnLibrary
-from tests.test_photos_changes import FakeImmich
-
-import httpx
-import photos
 
 
 def picture(width, height, kind="PNG", **more):
@@ -139,130 +133,6 @@ class Files(Base):
         self.assertEqual(self.library.playback(one, None)[1]["content-type"], "video/mp4")
         with Image.open(io.BytesIO(self.library.screen(one)[0])) as preview:
             self.assertEqual(preview.size, (320, 180))
-
-
-class RealImmich(FakeImmich):
-    """With files, and what is asked for the copy."""
-
-    def add(self, width, name="p.png", when="2026-12-30T20:00:00.000Z"):
-        i = super().add(width)
-        data = picture(width, width)
-        self.assets[i] |= {"data": data, "name": name, "sha1": hashlib.sha1(data).digest(), "at": when}
-        return i
-
-    def told(self, i):
-        a = self.assets[i]
-        return super().told(i) | {
-            "originalFileName": a["name"], "checksum": base64.b64encode(a["sha1"]).decode(), "createdAt": "2026-12-30T20:01:00.000Z",
-            "exifInfo": {"fileSizeInByte": len(a["data"]), "make": "Canon", "model": "R5", "city": "Lahore", "country": "Pakistan"}}
-
-    def __call__(self, request):
-        path = request.url.path.removeprefix("/api").strip("/").split("/")
-        ok = lambda answer: httpx.Response(200, json=answer)  # noqa: E731
-        if path[-1] == "original":
-            return httpx.Response(200, content=self.assets[path[1]]["data"])
-        if path == ["search", "metadata"]:
-            import json
-            asked = json.loads(request.content)
-            ids = [i for i, a in self.assets.items() if asked.get("withDeleted") or not a["trashed"]]
-            if "albumIds" in asked:
-                ids = [i for i in ids if i in self.albums[asked["albumIds"][0]]["assets"]]
-            if "tagIds" in asked:
-                name = next(n for n, t in self.tags.items() if t == asked["tagIds"][0])
-                ids = [i for i in ids if name in self.assets[i]["tags"]]
-            return ok({"assets": {"items": [self.told(i) for i in ids], "nextPage": None}})
-        if path == ["albums"] and request.method == "GET":
-            answer = super().__call__(request).json()
-            for a in answer:
-                inside = self.albums[a["id"]]["assets"]
-                a |= {"createdAt": "2026-12-30T20:00:00.000Z", "assetCount": sum(not self.assets[i]["trashed"] for i in inside if i in self.assets)}
-            return ok(answer)
-        if path == ["tags"] and request.method == "GET":
-            return ok([{"id": i, "value": n} for n, i in self.tags.items()])
-        return super().__call__(request)
-
-
-class TakingOver(Base):
-    def setUp(self):
-        super().setUp()
-        self.fake = RealImmich()
-        self.immich = photos.ImmichLibrary(url="http://immich", sign_in=lambda: "t", session_file=self.folder / "s",
-                                           transport=httpx.MockTransport(self.fake))
-        self.copy = library_copy.Copy(self.immich, self.library)
-        self.a, self.b, self.c, self.d = (self.fake.add(w) for w in (40, 80, 60, 50))
-        self.immich.stack([self.a, self.b])
-        self.album = self.immich.add_album("Scenes", [self.b])
-        self.immich.favourite([self.c], True)
-        self.immich.trash([self.d], True)
-        self.fake.tags |= {"Mine": "t1", "Foto Scale/Finished": "t2"}
-        self.fake.assets[self.a]["tags"] = ["Mine", "Foto Scale/Finished"]
-        self.lower = self.immich.add_album("Lower", [])
-        self.fake.albums[self.lower]["assets"] = {self.a, self.d}  # below another one, and in the trash
-
-    def same(self):
-        return library_copy.compare(self.immich, self.library)
-
-    def test_everything_is_the_same(self):
-        self.assertEqual(self.copy.run(), 4)
-        self.assertEqual(self.same(), [])
-        self.assertEqual(sorted(self.library.pictures(None)), sorted(self.immich.pictures(None)))  # all taken in the same second
-        self.assertEqual(self.library.picture(self.a)["tags"], ["Mine"])
-        self.assertEqual([r[0] for r in self.library.pictures(self.lower)], [self.a])
-        self.library.restore([self.d], [])
-        self.assertEqual({r[0] for r in self.library.pictures(self.lower)}, {self.a, self.d}, "back in its album")
-        self.assertEqual(len(self.files()), 4)
-        self.assertEqual({(self.drive / f).read_bytes() for f in self.files()}, {a["data"] for a in self.fake.assets.values()})
-        self.assertEqual(self.copy.run(), 0, "nothing twice")
-
-    def test_the_shape_is_rounded_more_by_immich(self):
-        self.copy.run()
-        shape = lambda ratio: self.library.change(("UPDATE pictures SET width = 10000, height = ? WHERE id = ?", (ratio, self.c)))  # noqa: E731
-        shape(9996)
-        self.assertFalse([d for d in self.same() if d.startswith("Photos")], "1.0004 is as good as 1")
-        shape(9000)
-        self.assertTrue([d for d in self.same() if d.startswith("Photos")])
-
-    def test_it_follows(self):
-        self.copy.run()
-        self.immich.unstack(self.b, False)
-        self.immich.restore([self.d], [])
-        self.immich.rename_album(self.album, "Other")
-        self.immich.put_in_album(self.album, [self.c], True)
-        self.immich.favourite([self.c], False)
-        self.immich.trash([self.a], True)
-        self.immich.delete([self.a])
-        new = self.fake.add(33, "new.png")
-        self.assertTrue(self.same(), "it notices")
-        self.assertEqual(self.copy.run(), 1)
-        self.assertEqual(self.same(), [])
-        self.assertIn(new, [r[0] for r in self.library.pictures(None)])
-        self.assertEqual(len(self.files()), 4, "and the file of the deleted one is gone")
-
-    def test_a_file_that_did_not_arrive_whole_is_not_taken(self):
-        self.fake.assets[self.c]["sha1"] = b"0" * 20
-        with self.assertRaises(OSError):
-            self.copy.run()
-        self.assertNotIn(self.c, [p["id"] for p in self.library.ask("SELECT id FROM pictures")])
-
-    def test_an_immich_that_lost_its_pictures_changes_nothing(self):
-        for _ in range(30):
-            self.fake.add(20)
-        self.copy.run()
-        self.fake.assets.clear()
-        self.fake.stacks.clear()
-        with self.assertRaises(HTTPException):
-            self.copy.run()
-        self.assertEqual(len(self.files()), 34)
-
-    def test_which_is_in_use(self):
-        used = library_copy.InUse(self.folder / "in-use", {"own": self.library, "immich": self.immich})
-        self.assertEqual(used.name, "immich")
-        self.assertEqual(len(used.pictures(None)), 2)
-        self.assertEqual(self.library.pictures(None), [])
-        used.use("own")
-        self.assertEqual((used.name, used.pictures(None)), ("own", []))
-        (self.folder / "in-use").write_text("nonsense")
-        self.assertEqual(used.name, "immich")
 
 
 class ForTheWorker(Base):

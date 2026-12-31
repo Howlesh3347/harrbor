@@ -90,7 +90,7 @@ class ShareInbox {
 
   static const _albumFile = 'share_album';
 
-  /// The Immich album pictures went to last time. Empty for none.
+  /// The album pictures went to last time. Empty for none.
   Future<String> album() async {
     try {
       return (await (await _kept(_albumFile))?.read())?.trim() ?? '';

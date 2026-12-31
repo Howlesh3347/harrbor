@@ -265,7 +265,7 @@ class UpscaleWorker extends ChangeNotifier {
   /// Pictures wait for your word. Called again only when there are more.
   final void Function(UpscaleQuestion question)? onAsk;
 
-  /// All of them are in Immich.
+  /// All of them are in Photos.
   final void Function(int count)? onDone;
   final Duration every;
   final Duration whileBusy;
@@ -506,7 +506,7 @@ class UpscaleWorker extends ChangeNotifier {
       if (!err.message.startsWith('HTTP 4')) rethrow;
       return _giveUp(api, id, 'failed', 'The result was not the expected picture.');
     }
-    // Its folder stays until it is in Immich, see [_clear].
+    // Its folder stays until it is in Photos, see [_clear].
     final sent = _rendering.remove(id);
     _passedBy.remove(id);
     _lastResult = now();
@@ -536,7 +536,7 @@ class UpscaleWorker extends ChangeNotifier {
   /// Results that the server has but Photos does not have yet.
   bool _handing = false;
 
-  /// Deletes the folders of pictures that are in Immich, and anything left over
+  /// Deletes the folders of pictures that are in Photos, and anything left over
   /// from before.
   Future<void> _clear(HarrborApiClient api, Set<int> taken, String run) async {
     _handing = false;

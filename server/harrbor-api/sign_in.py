@@ -72,7 +72,6 @@ class Look:
 
 LOOKS = {
     "harrbor": Look(),
-    "immich": Look("#0A0A0A", "#1A1A1C", "#38383C", "#E5E7EB", "#A3A3A3", "#ADCBFA", "#101828"),
     "wealthfolio": Look("#1A1712", "#28241B", "#4A4333", "#F7EFE0", "#B8AD97", "#F2DDB4", "#2E2818"),
 }
 
@@ -316,8 +315,6 @@ class SignIn:
     def target(self, to: str) -> tuple[str, str, str]:
         """The app a person is on the way to."""
         url = urlsplit(to)
-        if f"https://{url.netloc}" == self.config.public_url and url.path == "/oidc/authorize":
-            return next((a for a in self.addresses().values() if a[0] == "immich"), ("immich", "", "Immich"))
         return self.app_at(url.hostname or "")
 
     def picture(self, app: str) -> tuple[bytes, Look] | None:
@@ -439,16 +436,15 @@ def render(name: str, look: Look, logo: str, *, to: str, step: str, challenge: s
         status_code=status,
         headers={
             **NO_STORE,
-            # The last address is Immich's own phone app.
             "Content-Security-Policy": f"default-src 'none'; img-src 'self'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; base-uri 'none'; "
-            f"frame-ancestors 'none'; form-action 'self' https://{domain} https://*.{domain} app.immich:",
+            f"frame-ancestors 'none'; form-action 'self' https://{domain} https://*.{domain}",
             "Referrer-Policy": "same-origin",
             "X-Content-Type-Options": "nosniff",
         },
     )
 
 
-def create_sign_in_router(sign_in: SignIn, immich: Any | None = None) -> APIRouter:
+def create_sign_in_router(sign_in: SignIn) -> APIRouter:
     config = sign_in.config
     router = APIRouter()
     sign_in.prepare()
@@ -599,9 +595,7 @@ def create_sign_in_router(sign_in: SignIn, immich: Any | None = None) -> APIRout
             if not public_address(app):
                 continue
             item = {"app": app_id, "urn": urn, "name": app["name"], "mode": sign_in.mode(app_id), "choices": list(MODES)}
-            if immich is not None and app_id == "immich":
-                item.update(immich.state(), choices=[*MODES, "own"])
-            elif not sign_in.protected(urn):
+            if not sign_in.protected(urn):
                 # Installed without Harrbor's sign-in in front.
                 item.update(mode="own", choices=["own"])
             items.append(item)
@@ -620,8 +614,6 @@ def create_sign_in_router(sign_in: SignIn, immich: Any | None = None) -> APIRout
         mode = str(payload.get("mode") or item["mode"])
         if mode not in item["choices"]:
             raise HTTPException(status_code=400, detail="That choice is not available for this app.")
-        if immich is not None and app == "immich":
-            immich.change(mode, payload.get("own_password"))
         if mode in MODES:
             sign_in.set_mode(app, mode)
         config.log_event("auth", "INFO", f"Sign-in for {item['name']}: {mode}.")

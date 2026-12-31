@@ -214,7 +214,6 @@ void main() {
               'ok': true,
               'version': '0.3.0',
               'kvm_required': false,
-              'immich_required': false,
               'db_ok': true,
             }));
           await req.response.close();
@@ -302,7 +301,6 @@ void main() {
       expect(health.ok, isTrue);
       expect(health.version, '0.3.0');
       expect(health.kvmRequired, isFalse);
-      expect(health.immichRequired, isFalse);
       expect(health.dbOk, isTrue);
 
       final files = await client.listFiles('/Personal-Harrbor');
@@ -367,7 +365,6 @@ void main() {
             'ok': true,
             'version': '0.3.0',
             'kvm_required': false,
-            'immich_required': false,
             'db_ok': true,
           }));
         await req.response.close();
