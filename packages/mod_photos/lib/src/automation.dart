@@ -16,7 +16,7 @@ enum WorkView {
   final String nothing;
 }
 
-enum StepState { todo, now, done, bad }
+enum WorkStepState { todo, now, done, bad }
 
 /// A picture that is upscaled or made smaller, and how far it is.
 @immutable
@@ -75,7 +75,7 @@ class WorkJob {
   };
 
   /// Every step says what is true now.
-  List<({String text, StepState state})> get steps {
+  List<({String text, WorkStepState state})> get steps {
     final names = _steps[mode] ?? const ['save'];
     final int at;
     if (failed) {
@@ -97,18 +97,18 @@ class WorkJob {
       for (final (n, name) in names.indexed)
         () {
           final step = n < at
-              ? StepState.done
+              ? WorkStepState.done
               : n > at
-                  ? StepState.todo
+                  ? WorkStepState.todo
                   : failed
-                      ? StepState.bad
-                      : StepState.now;
+                      ? WorkStepState.bad
+                      : WorkStepState.now;
           var text = _words[name]![step.index];
-          if (name == 'upscale' && step == StepState.now) {
+          if (name == 'upscale' && step == WorkStepState.now) {
             if (state == 'waiting') text = 'Waiting to upscale';
             if (_inQueue) text = "In Gigapixel's queue";
           }
-          if (name == 'reduce' && step == StepState.done) {
+          if (name == 'reduce' && step == WorkStepState.done) {
             if (_to case final to?) {
               final from = _from == null ? '' : 'from ${_from.toStringAsFixed(1)} MB ';
               text = 'Reduced ${from}to ${to.toStringAsFixed(1)} MB';

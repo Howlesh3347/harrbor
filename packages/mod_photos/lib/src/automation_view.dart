@@ -440,10 +440,10 @@ class _JobCard extends StatelessWidget {
                           HarrborStatusBadge(
                             label: step.text,
                             tone: switch (step.state) {
-                              StepState.done => HarrborBadgeTone.healthy,
-                              StepState.now => HarrborBadgeTone.warning,
-                              StepState.bad => HarrborBadgeTone.error,
-                              StepState.todo => HarrborBadgeTone.neutral,
+                              WorkStepState.done => HarrborBadgeTone.healthy,
+                              WorkStepState.now => HarrborBadgeTone.warning,
+                              WorkStepState.bad => HarrborBadgeTone.error,
+                              WorkStepState.todo => HarrborBadgeTone.neutral,
                             },
                           ),
                       ],

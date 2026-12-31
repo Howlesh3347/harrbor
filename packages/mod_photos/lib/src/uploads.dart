@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'library.dart';
-import 'server_calls.dart';
 
 /// A file on its way into the library.
 class Upload {
