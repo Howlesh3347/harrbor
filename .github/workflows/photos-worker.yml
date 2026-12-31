@@ -1,0 +1,114 @@
+name: Photos worker
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['server/photos-worker/**', '.github/workflows/photos-worker.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: photos-worker-${{ github.ref }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: server/photos-worker
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          pip install -r requirements.txt pytest requests pyyaml playwright==1.63.0
+          python -m playwright install --with-deps chromium
+          # Unpacked extensions need Chrome for Testing: branded Chrome no longer loads them.
+          npx --yes @puppeteer/browsers install chrome@stable --path "$HOME/cft" | tail -1 | awk '{print "PHOTOS_WORKER_EXT_BROWSER="$2}' >> "$GITHUB_ENV"
+      - name: All tests
+        run: python -m pytest -q --maxfail=20
+
+  # Only does something after the extension got a new version.
+  firefox:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Have Mozilla sign the extension
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: python3 sign_firefox.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-signed
+          path: server/photos-worker/extension-signed/harrbor-photos-firefox.xpi
+      - name: Keep the signed copy
+        run: |
+          git diff --quiet -- extension-signed && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "The browser extension, signed for Firefox" -- extension-signed
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  image:
+    needs: [test, firefox]
+    # Harrbor's server is arm64.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension-signed
+          path: server/photos-worker/extension-signed/
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Version
+        id: version
+        run: |
+          image="ghcr.io/howlesh3347/photos-worker:$(python3 -c 'from photos_worker import VERSION; print(VERSION)')"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          # A version that is out stays as it is.
+          if docker manifest inspect "$image" > /dev/null 2>&1; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: server/photos-worker
+          load: true
+          tags: photos-worker:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Try the container
+        run: |
+          docker run -d --name worker -p 8765:8765 photos-worker:test
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8765/api/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8765/api/health | grep -q '"ok":true'
+          docker exec worker python3 -c "from PIL import Image; Image.new('RGB', (64, 64), 'red').save('/tmp/t.png')"
+          docker exec worker cjpegli /tmp/t.png /tmp/t.jpg
+          docker logs worker
+      - name: Publish
+        if: steps.version.outputs.new == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: server/photos-worker
+          push: true
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: ${{ steps.version.outputs.image }}
+          cache-from: type=gha

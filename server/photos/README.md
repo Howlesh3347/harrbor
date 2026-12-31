@@ -9,7 +9,7 @@ Two parts, both started by `server/harrbor-api/docker-compose.yml`.
 - **The worker** (`harrbor-photos-worker`) enlarges pictures and makes them
   smaller. It has no page and no address of its own. It knows pictures only
   through `/api/v1/worker/`, with the token in `data/worker/token`. Its source is
-  in the repository `photo-worker`, its queue and settings in `worker/`.
+  in `server/photos-worker`, its queue and settings in `worker/`.
 
 ## Setting up
 

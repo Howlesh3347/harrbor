@@ -5,6 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## [Unreleased]
 
+### Changed
+- The photos worker and its browser extension are part of this repository (`server/photos-worker`).
+
 ### Removed
 - The server's address of the old upscaling app.
 

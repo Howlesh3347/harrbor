@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harrbor Photos</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main class="card">
+  <header><img src="icons/48.png" alt="" width="40" height="40"><div><h1>Harrbor Photos</h1><p class="sub">Add pictures from this browser to your Photos.</p></div></header>
+  <label>Connection code
+    <span class="row"><input id="code" type="password" placeholder="https://…#…" autocomplete="off" spellcheck="false"><button id="show" type="button" class="ghost">Show</button></span>
+  </label>
+  <p class="hint">In Harrbor: <b>Photos</b> &gt; <b>Automation</b> &gt; settings &gt; <b>Copy code</b>.</p>
+  <div class="row end"><button id="save" type="button">Save and test</button></div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section class="how">
+    <h2>How to use it</h2>
+    <p>Right-click any picture and choose <b>Save to Harrbor</b> (as it is), <b>Upscale with Harrbor</b> or <b>Upscale and reduce size with Harrbor</b>, each with your albums. <b>Library</b> puts it in no album.</p>
+    <p>New albums show up in the menu within 30 minutes, or press Save and test.</p>
+  </section>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

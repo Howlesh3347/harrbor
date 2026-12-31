@@ -26,5 +26,9 @@ for patch in (HOME / "patches").glob("*.patch"):
 # Wealthfolio's trademark rules: a changed copy is not published under its name.
 for path in [*HOME.glob("*.sh"), *(ROOT / ".github/workflows").glob("*.yml")]:
     text = path.read_text(encoding="utf-8")
+    if path.name == "photos-worker.yml":  # Harrbor's own program, and only that
+        assert "wealthfolio" not in text.lower() and set(re.findall(r"ghcr\.io/[\w/-]+", text)) == {"ghcr.io/howlesh3347/photos-worker"}
+        assert set(re.findall(r"context: (\S+)", text)) == {"server/photos-worker"}
+        continue
     assert not re.search(r"docker (?:buildx )?push|--push|push: true", text), f"{path.name} publishes an image"
 print(f"Wealthfolio features OK: {', '.join(sorted(ids))}")

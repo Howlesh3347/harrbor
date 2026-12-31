@@ -1,6 +1,6 @@
 """The photos worker: it runs beside Harrbor's server and does what Automation in
 Photos shows. It upscales with Gigapixel on the PC, reduces, and takes pictures
-from the phone, the browser and links. Its own code is in another repository.
+from the phone, the browser and links. Its own code is in server/photos-worker.
 
 It reaches pictures only through the routes here, with a token made here.
 """

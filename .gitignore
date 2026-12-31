@@ -51,3 +51,6 @@ router-secret
 .venv/
 venv/
 .pytest_cache/
+
+# Pictures the tests make
+server/photos-worker/tests/screenshots/

@@ -33,7 +33,7 @@ services:
   # Enlarges pictures and makes them smaller, for Photos. Reached by harrbor-api
   # only (server/photos).
   photos-worker:
-    image: ghcr.io/howlesh3347/photos-worker:0.7.0
+    image: ghcr.io/howlesh3347/photos-worker:0.7.1
     container_name: harrbor-photos-worker
     restart: unless-stopped
     environment:
