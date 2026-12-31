@@ -147,13 +147,14 @@ class _PhotosViewState extends State<PhotosView> {
       showHarrborToast(
         context,
         title: '${PhotoActions.many(failed.length)} not added',
-        message: problem,
+        message: added + known == 0
+            ? problem
+            : '$problem The other ${added + known == 1 ? 'one is' : '${added + known} are'} in Photos.',
         icon: Icons.error_outline_rounded,
         actionLabel: 'Try again',
         onAction: () => widget.uploads.add(failed),
       );
-    }
-    if (added + known > 0) {
+    } else if (added + known > 0) {
       showHarrborToast(
         context,
         title: added == 0 ? 'Already in Photos' : 'Added ${PhotoActions.many(added)}',

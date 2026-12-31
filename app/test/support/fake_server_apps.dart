@@ -45,8 +45,8 @@ class FakeServerApps {
     'problem': '',
     'choices': [
       {'id': 'save', 'title': 'Save', 'about': 'As it is'},
-      {'id': 'upscale', 'title': 'Upscale', 'about': 'Keeps the full file', 'to': 'Foto Scale'},
-      {'id': 'upscale_reduce', 'title': 'Upscale and reduce size', 'to': 'Foto Scale'},
+      {'id': 'upscale', 'title': 'Upscale', 'about': 'Keeps the full file', 'to': 'Automation'},
+      {'id': 'upscale_reduce', 'title': 'Upscale and reduce size', 'to': 'Automation'},
     ],
     'albums': [
       {'id': 'a1', 'name': 'Trips'},

@@ -36,7 +36,7 @@ class FakeImmich:
         s = a["stack"]
         return {
             "id": i, "type": "IMAGE", "originalFileName": f"{i}.png", "width": a["width"], "height": a["width"], "thumbhash": "x",
-            "isFavorite": a["favourite"], "localDateTime": "2026-12-31T01:00:00.000Z", "exifInfo": {},
+            "isFavorite": a["favourite"], "isTrashed": a["trashed"], "localDateTime": "2026-12-31T01:00:00.000Z", "exifInfo": {},
             "tags": [{"value": t} for t in a["tags"]],
             "stack": {"id": s, "primaryAssetId": self.stacks[s], "assetCount": len(self.members(s))} if s else None}
 
@@ -77,7 +77,7 @@ class FakeImmich:
                 return httpx.Response(400)
             for i, a in self.assets.items():
                 if a.get("data") == data:
-                    return ok({"id": i, "status": "duplicate", "isTrashed": a["trashed"]})
+                    return ok({"id": i, "status": "duplicate"})
             new = self.add(30)
             self.assets[new] |= {"data": data, "name": name}
             return httpx.Response(201, json={"id": new, "status": "created"})

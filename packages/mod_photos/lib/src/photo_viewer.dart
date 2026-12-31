@@ -224,7 +224,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
   void _tapped(Alignment at) {
     if (_picture.isVideo) {
       setState(() => _playing = _picture.id);
-    } else if (_prefs.tapEdges && at.x.abs() > 0.6) {
+    } else if (_prefs.tapEdges && _atSide(at)) {
       _step(at.x < 0 ? -1 : 1);
     } else {
       setState(() => _bare = !_bare);
@@ -569,6 +569,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
                             hero: n == _index ? widget.hero(picture) : null,
                             isCurrent: n == _index,
                             onTap: _tapped,
+                            tapsAtSides: _prefs.tapEdges,
                             onStep: _step,
                           ),
                         );
@@ -786,6 +787,8 @@ Size magnifiedSize(BuildContext context, Size view, double ratio) =>
     applyBoxFit(BoxFit.contain, Size(ratio, 1), view).destination *
     (_twice * MediaQuery.devicePixelRatioOf(context));
 
+bool _atSide(Alignment at) => at.x.abs() > 0.6;
+
 ScaleState twiceTapped(ScaleState now) =>
     now == ScaleState.initial ? ScaleState.originalSize : ScaleState.initial;
 
@@ -829,8 +832,11 @@ class _PicturePage extends StatefulWidget {
     required this.isCurrent,
     required this.onTap,
     required this.onStep,
+    required this.tapsAtSides,
   });
 
+  /// Tapping quickly at the sides goes on quickly instead of zooming.
+  final bool tapsAtSides;
   final PhotoLibrary library;
   final String id;
   final String version;
@@ -950,6 +956,7 @@ class _PicturePageState extends State<_PicturePage> {
               minScale: const ScaleLevel(ref: ScaleReference.contained),
               scaleStateCycle: twiceTapped,
               onTap: (_, __, at, ____) => widget.onTap(at),
+              allowDoubleTap: (at) => !widget.tapsAtSides || !_atSide(at),
               onFling: (direction) {
                 if (direction == AxisDirection.left) widget.onStep(-1);
                 if (direction == AxisDirection.right) widget.onStep(1);

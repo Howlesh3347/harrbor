@@ -287,9 +287,10 @@ class ImmichLibrary:
         with file.open("rb") as f:
             answer = self._send("POST", "/assets", files={"assetData": (name, f, "application/octet-stream")},
                                 data={"fileCreatedAt": when, "fileModifiedAt": when}, timeout=900.0).json()
-        if answer.get("isTrashed"):
+        known = answer.get("status") == "duplicate"
+        if known and self._send("GET", f"/assets/{answer['id']}").json().get("isTrashed"):
             self.restore([answer["id"]], [])
-        return answer["id"], answer.get("status") != "duplicate"
+        return answer["id"], not known
 
     def _each(self, work: Callable[[str], Any], pictures: list[str]) -> list[Any]:
         with ThreadPoolExecutor(6) as together:

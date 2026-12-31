@@ -773,8 +773,11 @@ void main() {
     await settle(tester);
     expect(button('upload_bar'), findsNothing);
     expect(library.done, ['upload new.png "reduce" "a1"', 'upload known.png "reduce" "a1"']);
-    expect(find.text('Added 1 picture'), findsOneWidget);
-    expect(find.text('This kind of file is not a picture or video.'), findsOneWidget);
+    expect(find.text('1 picture not added'), findsOneWidget);
+    expect(
+      find.text('This kind of file is not a picture or video. The other 2 are in Photos.'),
+      findsOneWidget,
+    );
     await forget(tester);
   });
 
@@ -857,7 +860,8 @@ void main() {
     await tester.tapAt(const Offset(20, 420));
     await tester.pump(const Duration(milliseconds: 400));
     await settle(tester);
-    expect(find.textContaining('p2.png, '), findsOneWidget);
+    final shown = [for (final t in tester.widgetList<Text>(find.byType(Text))) t.data];
+    expect(find.textContaining('p2.png, '), findsOneWidget, reason: '$shown');
     await tester.tap(button('photo_delete'));
     await tester.pumpAndSettle();
     expect(library.done, isEmpty);
