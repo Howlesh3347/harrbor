@@ -42,12 +42,12 @@ def create_upscale_router(config: UpscaleConfig) -> APIRouter:
         try:
             reply = http.request(method, path, **kwargs)
         except httpx.HTTPError:
-            raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+            raise HTTPException(status_code=503, detail="Automation is not running on your server.")
         if reply.status_code >= 400:
             try:
                 detail = str(reply.json().get("error"))
             except ValueError:
-                detail = "Foto Scale needs an update for this."
+                detail = "Automation on your server needs an update for this."
             raise HTTPException(status_code=reply.status_code, detail=detail)
         return reply.json()
 
@@ -76,7 +76,7 @@ def create_upscale_router(config: UpscaleConfig) -> APIRouter:
         try:
             reply = http.send(request, stream=True)
         except httpx.HTTPError:
-            raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+            raise HTTPException(status_code=503, detail="Automation is not running on your server.")
         if reply.status_code != 200:
             reply.close()
             raise HTTPException(status_code=404, detail="Not one of yours.")

@@ -26,13 +26,7 @@ object Notifications {
 
     /** Opens Harrbor on [target], as `_openNoticeApp` in main.dart knows it. */
     fun opens(context: Context, target: String): PendingIntent {
-        // Pictures are looked at in Immich's own app where there is one.
-        val phoneApp = if (target == "immich") {
-            context.packageManager.getLaunchIntentForPackage("app.alextran.immich")
-        } else {
-            null
-        }
-        val open = phoneApp ?: Intent(context, MainActivity::class.java)
+        val open = Intent(context, MainActivity::class.java)
             .setAction("open:$target")
             .putExtra(NoticeJob.EXTRA_APP, target)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

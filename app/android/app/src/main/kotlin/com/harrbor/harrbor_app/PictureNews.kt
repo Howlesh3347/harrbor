@@ -8,7 +8,7 @@ import org.json.JSONObject
 
 /**
  * Notifications about pictures: those sent from this phone from the first
- * moment on, and every other one when Foto Scale is done with it.
+ * moment on, and every other one when Automation is done with it.
  */
 object PictureNews {
     /** Final states, after which there is nothing more to say. */
@@ -68,13 +68,13 @@ object PictureNews {
                 context,
                 Notifications.Kind.PICTURES,
                 SUMMARY,
-                if (done == news.size) "$done pictures are in Immich" else "${news.size} pictures sent",
+                if (done == news.size) "$done pictures are in Photos" else "${news.size} pictures sent",
                 when {
-                    failed > 0 -> "$done of ${news.size} are in Immich, $failed failed. Foto Scale shows them under Failed."
+                    failed > 0 -> "$done of ${news.size} are in Photos, $failed failed. They are in Automation, under Failed."
                     done == news.size -> "Tap to see them."
-                    else -> "$done of ${news.size} are in Immich."
+                    else -> "$done of ${news.size} are in Photos."
                 },
-                Notifications.opens(context, if (failed > 0) "foto-scale" else "immich"),
+                Notifications.opens(context, if (failed > 0) "harrbor:automation" else "harrbor:photos"),
                 preview(server, news.first()),
             )
         } else {
@@ -83,7 +83,7 @@ object PictureNews {
         return all.any { it.getInt("id") in followed && it.getString("state") !in ENDED + "waiting" }
     }
 
-    /** Pictures are left, nothing moved for the time set in Foto Scale, and it was not said that long either. */
+    /** Pictures are left, nothing moved for the time set in Automation, and it was not said that long either. */
     private fun isDue(left: JSONObject, reminded: Long): Boolean {
         val every = left.optLong("hours") * 3_600_000
         return every > 0 && left.optInt("waiting") + left.optInt("gigapixel") > 0 &&
@@ -105,8 +105,8 @@ object PictureNews {
             Notifications.Kind.PICTURES,
             LEFT,
             if (waiting + inside == 1) "1 picture is not upscaled yet" else "${waiting + inside} pictures are not upscaled yet",
-            "$parts. " + if (left.optBoolean("paused")) "Foto Scale is paused." else "Open Harrbor on your PC to go on.",
-            Notifications.opens(context, "foto-scale"),
+            "$parts. " + if (left.optBoolean("paused")) "Automation is paused." else "Open Harrbor on your PC to go on.",
+            Notifications.opens(context, "harrbor:automation"),
             again = true,
         )
     }
@@ -122,14 +122,14 @@ object PictureNews {
         val album = picture.optString("album").ifEmpty { "your library" }
         val upscaled = picture.optString("mode").startsWith("upscale")
         val (title, message) = when (picture.getString("state")) {
-            "queued" -> "Sending to Immich" to picture.optString("name")
+            "queued" -> "Adding to Photos" to picture.optString("name")
             "waiting" -> "Waiting for Gigapixel" to "The original is in $album. Harrbor on your PC upscales it."
             "upscaling" -> "Upscaling in Gigapixel" to picture.optString("name")
-            "upscaled" -> "Saving to Immich" to picture.optString("name")
+            "upscaled" -> "Saving to Photos" to picture.optString("name")
             "finished" ->
-                (if (upscaled) "Upscaled" else if (picture.optString("mode") == "reduce") "Size reduced" else "Saved in Immich") to
+                (if (upscaled) "Upscaled" else if (picture.optString("mode") == "reduce") "Size reduced" else "Added to Photos") to
                     "In $album."
-            else -> (if (upscaled) "Not upscaled" else "Something went wrong") to picture.optString("problem").ifEmpty { "Open Foto Scale to see why." }
+            else -> (if (upscaled) "Not upscaled" else "Something went wrong") to picture.optString("problem").ifEmpty { "Open it to see why." }
         }
         val state = picture.getString("state")
         Notifications.show(
@@ -138,7 +138,7 @@ object PictureNews {
             idOf(picture.getInt("id")),
             title,
             message,
-            Notifications.opens(context, if (state == "failed") "foto-scale" else "immich"),
+            Notifications.opens(context, if (state == "failed") "harrbor:automation" else "harrbor:photos"),
             preview(server, picture),
             working = state == "queued" || state == "upscaling" || state == "upscaled",
         )

@@ -3,6 +3,21 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-12-31
+
+### Added
+- Photos has a list of places at the left: Photos, Albums, Favourites, Videos, Search, Automation, Trash and Settings. It folds to icons on a PC and opens over the page on a phone.
+- Automation takes the place of Foto Scale, which is no longer an app of its own in Harrbor: what waits, is finished or failed with the steps of each picture, trying again, pausing, its settings and the browser extension.
+- Rules: everything new in an album is upscaled or reduced by itself.
+- Adding pictures and videos to Photos: files from this device, dropped onto the window on a PC, or a link to a picture or post. With an album and something to do at once. Large files go on where they stopped.
+- Search by file name, album, tag, date, camera and place.
+- Settings of Photos, after those of Aves: dates and order in the grid, what is shown on the pictures, buttons and facts in the viewer, tapping the sides, background, brightness, keeping the screen on, videos, slideshow, asking before deleting.
+- Slideshow, with mixed order, fading or a slow zoom.
+- Videos: their length in the grid, playing when opened, playing again, going on where you stopped, speed, twice as fast while holding, and swiping up and down for brightness and volume.
+
+### Changed
+- Notifications about pictures open Photos and Automation in Harrbor.
+
 ## [0.25.0] - 2026-12-31
 
 ### Added

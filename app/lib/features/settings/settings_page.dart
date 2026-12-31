@@ -25,7 +25,7 @@ const List<(String, String, SettingsPage?)> kSettingsIndex = [
   ('Wallpaper gallery', 'background photo picture upload add delete', SettingsPage.wallpaper),
   ('Wallpaper rotation', 'rotate schedule interval timer minutes change', SettingsPage.wallpaper),
   ('Wallpaper collection', 'folder group album select choose tick', SettingsPage.wallpaper),
-  ('Sign-in for server apps', 'password code two-factor 2fa browser immich foto scale wealthfolio runtipi', SettingsPage.apps),
+  ('Sign-in for server apps', 'password code two-factor 2fa browser immich wealthfolio runtipi', SettingsPage.apps),
   ('Adjust a wallpaper', 'crop frame zoom position fit phone desktop', SettingsPage.wallpaper),
   ('Dim and blur the wallpaper', 'dark brightness soft', null),
   ('Themes', 'look preset save clear frosted midnight', SettingsPage.themes),
@@ -42,7 +42,7 @@ const List<(String, String, SettingsPage?)> kSettingsIndex = [
   ('Arrange apps', 'order hide show sort reorder', null),
   ('Opening animation', 'boot intro launch start splash', null),
   ('Open apps in a window or full screen', 'fullscreen maximise size', SettingsPage.apps),
-  ('Upscale with Gigapixel', 'topaz foto scale upscaling wonder cloud render pictures', SettingsPage.apps),
+  ('Upscale with Gigapixel', 'topaz photos automation upscaling wonder cloud render pictures', SettingsPage.apps),
   ('Modules', 'files live usage enable disable remove', SettingsPage.apps),
   ('Your apps', 'add app launcher install apk desktop android', SettingsPage.apps),
   ('Sign in or out', 'login password session', SettingsPage.account),
@@ -97,27 +97,7 @@ class SettingsPageBody extends StatelessWidget {
 }
 
 /// A titled group of rows, spaced from the next one.
-class SettingsGroup extends StatelessWidget {
-  const SettingsGroup({super.key, this.title, required this.children, this.trailing});
-
-  final String? title;
-  final Widget? trailing;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title != null) HarrborSectionHeader(title: title!, trailing: trailing),
-          HarrborGroupedCard(children: children),
-        ],
-      ),
-    );
-  }
-}
+typedef SettingsGroup = HarrborGroup;
 
 /// Padding for controls placed directly in a [SettingsGroup].
 class SettingsBlock extends StatelessWidget {

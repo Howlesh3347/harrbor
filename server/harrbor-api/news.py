@@ -44,7 +44,7 @@ def create_news_router(config: NewsConfig) -> APIRouter:
             state = reply.json()
             jobs = state["jobs"]
         except (httpx.HTTPError, ValueError, KeyError):
-            raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+            raise HTTPException(status_code=503, detail="Automation is not running on your server.")
         found = []
         for job in jobs:
             news = since is not None and job["mode"] != "save" and (
@@ -75,7 +75,7 @@ def create_news_router(config: NewsConfig) -> APIRouter:
         try:
             reply = http.get(f"{config.foto_scale_url}/api/jobs/{job}/thumb")
         except httpx.HTTPError:
-            raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+            raise HTTPException(status_code=503, detail="Automation is not running on your server.")
         if reply.status_code != 200:
             raise HTTPException(status_code=404, detail="No preview.")
         return Response(reply.content, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})

@@ -5,7 +5,9 @@ import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'automation.dart';
 import 'library.dart';
+import 'photos_prefs.dart';
 
 /// A version of a picture, as something to send away.
 typedef PictureRef = ({String id, String version});
@@ -17,6 +19,7 @@ class PhotoActions {
     required this.context,
     required this.library,
     required this.refresh,
+    required this.prefs,
     this.outlet = const SendOut(),
   });
 
@@ -24,6 +27,7 @@ class PhotoActions {
   final PhotoLibrary library;
   final Future<void> Function() refresh;
   final SendOut outlet;
+  final PhotosPrefs prefs;
 
   bool get canShare => outlet.canShare;
 
@@ -62,7 +66,27 @@ class PhotoActions {
     return worked;
   }
 
-  Future<bool> trash(List<String> pictures, {bool whole = true}) => _try('Not deleted', () async {
+  Future<bool> trash(List<String> pictures, {bool whole = true}) async {
+    if (prefs.askDelete) {
+      final sure = await showHarrborDialog<bool>(
+        context: context,
+        title: 'Move to Trash?',
+        message: many(pictures.length),
+        actions: const [
+          HarrborDialogAction(label: 'Cancel', result: false),
+          HarrborDialogAction(
+            label: 'Move to Trash',
+            result: true,
+            variant: HarrborButtonVariant.destructive,
+          ),
+        ],
+      );
+      if (sure != true) return false;
+    }
+    return _trash(pictures, whole: whole);
+  }
+
+  Future<bool> _trash(List<String> pictures, {required bool whole}) => _try('Not deleted', () async {
         final gone = await library.trash(pictures, whole: whole);
         _say(
           'Moved to Trash',
@@ -197,16 +221,16 @@ class PhotoActions {
     return sure == true && await _try('Not deleted', () => library.deleteAlbum(album.id));
   }
 
-  /// Asks what Foto Scale should do and where the result goes.
-  Future<bool> fotoScale(List<String> pictures, {bool whole = true, Album? inside}) async {
+  /// Asks what Automation should do and where the result goes.
+  Future<bool> automate(List<String> pictures, {bool whole = true, Album? inside}) async {
     final Map<String, String> choices;
     final List<Album> albums;
     try {
-      (choices, albums) = await (library.fotoScale(), library.albums()).wait;
+      (choices, albums) = await (library.work(), library.albums()).wait;
     } on ParallelWaitError<Object?, (AsyncError?, AsyncError?)> catch (error) {
       final why = (error.errors.$1 ?? error.errors.$2)?.error;
       _say(
-        'Foto Scale is not available',
+        'Automation is not available',
         message: why is PhotosException ? why.message : '',
         icon: Icons.error_outline_rounded,
       );
@@ -219,20 +243,94 @@ class PhotoActions {
     );
     final send = await showHarrborDialog<bool>(
       context: context,
-      title: 'Send to Foto Scale',
+      title: 'Automate',
       message: whole && pictures.length == 1
           ? 'If it is a stack, the version that suits is used.'
           : null,
-      content: _FotoScaleChooser(choices: choices, albums: albums, order: order),
+      content: _WorkChooser(choices: choices, albums: albums, order: order),
       actions: const [
         HarrborDialogAction(label: 'Cancel', result: false),
-        HarrborDialogAction(label: 'Send', result: true, variant: HarrborButtonVariant.primary),
+        HarrborDialogAction(label: 'Start', result: true, variant: HarrborButtonVariant.primary),
       ],
     );
     if (send != true) return false;
-    return _try('Not sent', () async {
-      await library.sendToFotoScale(pictures, mode: order.mode, album: order.album, whole: whole);
-      _say('Sent to Foto Scale', message: many(pictures.length), icon: Icons.hd_outlined);
+    return _try('Not started', () async {
+      await library.sendToWork(pictures, mode: order.mode, album: order.album, whole: whole);
+      _say(
+        'Handed to Automation',
+        message: many(pictures.length),
+        icon: Icons.auto_awesome_outlined,
+      );
+    });
+  }
+
+  /// Asks what to do with new pictures, and in which album they go. Null: nothing.
+  /// The mode is empty for only adding them.
+  Future<({String mode, String album})?> askForNew({
+    required String title,
+    String? message,
+    Album? inside,
+  }) async {
+    var choices = const <String, String>{};
+    var albums = const <Album>[];
+    try {
+      albums = await library.albums();
+      choices = await library.work();
+    } on PhotosException {
+      // Adding says what is wrong, if something is.
+    }
+    if (!context.mounted) return null;
+    final here = albums.where((a) => a.id == inside?.id).firstOrNull;
+    final order = _Order('', here?.name ?? '');
+    final add = await showHarrborDialog<bool>(
+      context: context,
+      title: title,
+      message: message,
+      content: _WorkChooser(
+        choices: {'': 'Only add', ...choices},
+        albums: albums,
+        order: order,
+        albumTitle: 'Album',
+      ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(label: 'Add', result: true, variant: HarrborButtonVariant.primary),
+      ],
+    );
+    if (add != true) return null;
+    return (
+      mode: order.mode,
+      album: albums.where((a) => a.name == order.album).firstOrNull?.id ?? '',
+    );
+  }
+
+  /// A picture or post on the web.
+  Future<bool> addLink(Automation automation, {Album? inside}) async {
+    final text = TextEditingController();
+    final ok = await showHarrborDialog<bool>(
+      context: context,
+      title: 'Add from a link',
+      message: 'The address of a picture, or of a post on X or Pixiv.',
+      content: HarrborField(
+        key: const ValueKey('add_link'),
+        controller: text,
+        hint: 'https://',
+        autofocus: true,
+      ),
+      actions: const [
+        HarrborDialogAction(label: 'Cancel', result: false),
+        HarrborDialogAction(label: 'Next', result: true, variant: HarrborButtonVariant.primary),
+      ],
+    );
+    final url = text.text.trim();
+    // The dialog still shows the field while it closes.
+    unawaited(Future<void>.delayed(const Duration(milliseconds: 400), text.dispose));
+    if (ok != true || url.isEmpty || !context.mounted) return false;
+    final order = await askForNew(title: 'Add from a link', message: url, inside: inside);
+    if (order == null) return false;
+    return _try('Not added', () async {
+      await automation.addLink(url, mode: order.mode, album: order.album);
+      _say('Being added', message: 'It shows here in a moment.', icon: Icons.link_rounded);
     });
   }
 
@@ -291,18 +389,24 @@ class _Order {
   String album;
 }
 
-class _FotoScaleChooser extends StatefulWidget {
-  const _FotoScaleChooser({required this.choices, required this.albums, required this.order});
+class _WorkChooser extends StatefulWidget {
+  const _WorkChooser({
+    required this.choices,
+    required this.albums,
+    required this.order,
+    this.albumTitle = 'Album for the result',
+  });
 
   final Map<String, String> choices;
   final List<Album> albums;
   final _Order order;
+  final String albumTitle;
 
   @override
-  State<_FotoScaleChooser> createState() => _FotoScaleChooserState();
+  State<_WorkChooser> createState() => _WorkChooserState();
 }
 
-class _FotoScaleChooserState extends State<_FotoScaleChooser> {
+class _WorkChooserState extends State<_WorkChooser> {
   @override
   Widget build(BuildContext context) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -310,7 +414,7 @@ class _FotoScaleChooserState extends State<_FotoScaleChooser> {
           HarrborSettingsRow(
             title: 'What to do',
             trailing: HarrborSelect<String>(
-              key: const ValueKey('foto_scale_mode'),
+              key: const ValueKey('work_mode'),
               semanticLabel: 'What to do',
               options: [
                 for (final c in widget.choices.entries) HarrborOption(value: c.key, label: c.value),
@@ -320,10 +424,10 @@ class _FotoScaleChooserState extends State<_FotoScaleChooser> {
             ),
           ),
           HarrborSettingsRow(
-            title: 'Album for the result',
+            title: widget.albumTitle,
             trailing: HarrborSelect<String>(
-              key: const ValueKey('foto_scale_album'),
-              semanticLabel: 'Album for the result',
+              key: const ValueKey('work_album'),
+              semanticLabel: widget.albumTitle,
               options: [
                 const HarrborOption(value: '', label: 'None'),
                 for (final name in {for (final a in widget.albums) a.name})

@@ -1,6 +1,6 @@
 name: mod_photos
 description: Photos - your pictures in a grid and a viewer, from the server's library.
-version: 0.1.0
+version: 0.2.0
 publish_to: none
 
 environment:
@@ -11,6 +11,8 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  desktop_drop: ^0.8.1
+  file_picker: ^13.3.0
   aves_magnifier:
     path: ../aves_magnifier
   harrbor_core:

@@ -239,7 +239,7 @@ class _AppsPageState extends State<AppsPage> {
                 if (device == DeviceKind.desktop)
                   HarrborSettingsRow(
                     title: 'Upscale with Gigapixel on this PC',
-                    subtitle: 'What waits in Foto Scale, in the background.',
+                    subtitle: 'What waits in Photos, in the background.',
                     trailing: HarrborSelect<String>(
                       key: const ValueKey('apps_gigapixel'),
                       semanticLabel: 'Upscale with Gigapixel',

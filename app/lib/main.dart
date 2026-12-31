@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mod_photos/mod_photos.dart';
 
 import 'bootstrap.dart';
 import 'features/auth/sign_in_screen.dart';
@@ -360,7 +361,7 @@ class _HarrborShellState extends State<HarrborShell>
         onAsk: (question) => _askToUpscale(system, question),
         onDone: (count) {
           final many = count == 1 ? '1 picture is' : '$count pictures are';
-          _tell(system, title: '$many upscaled', message: 'In Immich now.', app: 'immich');
+          _tell(system, title: '$many upscaled', message: 'In Photos now.', app: 'harrbor:photos');
         },
       )..start();
     }
@@ -394,6 +395,10 @@ class _HarrborShellState extends State<HarrborShell>
     switch (urn) {
       case _upscaleNotice:
         return _upscale();
+      case 'harrbor:photos':
+        return _openPhotos(PhotosSection.all);
+      case 'harrbor:automation':
+        return _openPhotos(PhotosSection.automation);
       case 'harrbor:store':
         return _openStore();
       case 'harrbor:update':
@@ -554,6 +559,13 @@ class _HarrborShellState extends State<HarrborShell>
       await file.parent.create(recursive: true);
       await file.writeAsString(jsonEncode(_approvedLaunchers.toList()));
     } catch (_) {}
+  }
+
+  void _openPhotos(PhotosSection section) {
+    final photos = widget.runtime.registry.byId('mod_photos');
+    if (photos is! PhotosModule) return;
+    photos.section.value = section;
+    _openModule(photos.id);
   }
 
   void _openModule(String moduleId) {

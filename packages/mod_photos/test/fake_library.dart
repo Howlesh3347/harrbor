@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -17,6 +18,7 @@ class FakeLibrary implements PhotoLibrary {
           when: DateTime.utc(2026, 12, 30, 20).subtract(Duration(hours: 9 * n)),
           stack: n == 1 ? 2 : (n == 3 ? 3 : 1),
           isVideo: n == 5,
+          seconds: n == 5 ? 72 : 0,
           version: 'v',
         ),
     ];
@@ -108,7 +110,7 @@ class FakeLibrary implements PhotoLibrary {
   }
 
   @override
-  ({String url, Map<String, String> headers}) video(String id) => (url: id, headers: const {});
+  ({String url, Map<String, String> headers}) video(String id, {bool original = false}) => (url: id, headers: const {});
 
   @override
   Future<Trashed> trash(List<String> pictures, {bool whole = true}) async {
@@ -170,19 +172,46 @@ class FakeLibrary implements PhotoLibrary {
   Future<void> putOnTop(String picture) async => done.add('top $picture');
 
   @override
-  Future<Map<String, String>> fotoScale() async => {
+  Future<Map<String, String>> work() async => {
         'upscale_reduce': 'Upscale and reduce size',
         'reduce': 'Reduce size',
       };
 
   @override
-  Future<void> sendToFotoScale(
+  Future<void> sendToWork(
     List<String> pictures, {
     required String mode,
     String album = '',
     bool whole = true,
   }) async =>
-      done.add('foto scale $pictures $mode "$album" ${whole ? 'whole' : 'only'}');
+      done.add('work $pictures $mode "$album" ${whole ? 'whole' : 'only'}');
+
+  @override
+  Future<List<Picture>> search(String words) async {
+    asked.add('search $words');
+    return words == 'red' ? all.take(2).toList() : [];
+  }
+
+  /// What an upload waits for, and the names that do not work.
+  Completer<void>? holds;
+  Set<String> refused = {};
+
+  @override
+  Future<bool> upload(
+    File file, {
+    String mode = '',
+    String album = '',
+    void Function(double part)? onProgress,
+    bool Function()? isStopped,
+  }) async {
+    final name = file.uri.pathSegments.last;
+    onProgress?.call(0.5);
+    await holds?.future;
+    if (isStopped?.call() ?? false) throw const PhotosException('Stopped.');
+    if (refused.contains(name)) throw const PhotosException('This kind of file is not a picture or video.');
+    done.add('upload $name "$mode" "$album"');
+    return !name.startsWith('known');
+  }
 
   static const shapes = [0.75, 1.5, 0.66, 1.0, 0.75, 1.78, 0.8];
 
@@ -225,4 +254,116 @@ class FakeOutlet extends SendOut {
     sent.add('save ${_names(files)}');
     return 'Downloads';
   }
+}
+
+/// A queue with one of everything.
+class FakeAutomation implements Automation {
+  final List<String> done = [];
+  final Map<String, Object?> values = {
+    'upscale_model': 'Wonder 4',
+    'upscale_factor': 2,
+    'max_megapixels': 100,
+    'output_format': 'webp',
+    'webp_quality': 90,
+    'jpegli_distance': 1.2,
+    'stack_original': true,
+    'share_ask': false,
+    'share_mode': 'save',
+    'share_album': 'last',
+    'paused': false,
+    'remind_hours': 3,
+  };
+  List<WorkRule> _rules = [];
+  PhotosException? fails;
+
+  static Map<String, Object?> job(int id, String state, {String mode = 'upscale_reduce', Map<String, Object?> more = const {}}) => {
+        'id': id,
+        'name': 'picture $id.png',
+        'state': state,
+        'mode': mode,
+        'label': mode == 'reduce' ? 'Reduce size' : 'Upscale and reduce size',
+        'album': id.isEven ? 'A Scene to Remember' : '',
+        'note': '',
+        'error': '',
+        'thumb': true,
+        'read': true,
+        'picture': 'p$id',
+        ...more,
+      };
+
+  late final Map<WorkView, List<Map<String, Object?>>> jobs = {
+    WorkView.todo: [
+      job(2, 'upscaling', more: {'queued_there': true}),
+      job(3, 'waiting'),
+      job(4, 'queued', mode: 'reduce'),
+    ],
+    WorkView.finished: [
+      job(1, 'finished', more: {'from_mb': 88.9, 'to_mb': 3.0}),
+    ],
+    WorkView.failed: [
+      job(6, 'failed', more: {'error': 'Gigapixel did not take this picture.'}),
+    ],
+  };
+
+  @override
+  Future<WorkStatus> status(WorkView view, int page) async {
+    if (fails case final error?) throw error;
+    return WorkStatus.fromJson({
+      'view': view.name,
+      'page': page,
+      'pages': view == WorkView.finished ? 3 : 1,
+      'paused': values['paused'],
+      'counts': {for (final v in WorkView.values) v.name: jobs[v]!.length, 'waiting': 1},
+      'pc': {'here': false, 'seen': 0, 'problem': ''},
+      'jobs': jobs[view],
+    });
+  }
+
+  @override
+  Future<List<({DateTime at, String text})>> events(int job) async =>
+      [(at: DateTime(2026, 12, 30, 20, 5), text: 'Saved the original')];
+
+  @override
+  ImageProvider thumb(int job) => MemoryImage(FakeLibrary._drawn['p$job']!);
+
+  @override
+  Future<void> retry(int job) async => done.add('retry $job');
+
+  @override
+  Future<void> remove(int job) async {
+    done.add('remove $job');
+    for (final list in jobs.values) {
+      list.removeWhere((j) => j['id'] == job);
+    }
+  }
+
+  @override
+  Future<void> addLink(String url, {String mode = '', String album = ''}) async =>
+      done.add('link $url "$mode" "$album"');
+
+  @override
+  Future<WorkSettings> settings() async =>
+      (values: values, models: ['Wonder 4', 'Wonder 3'], factors: [2, 4, 6]);
+
+  @override
+  Future<WorkSettings> change(Map<String, Object?> values) async {
+    done.add('change $values');
+    this.values.addAll(values);
+    return settings();
+  }
+
+  @override
+  Future<List<WorkRule>> rules() async => _rules;
+
+  @override
+  Future<List<WorkRule>> addRule(String album, String mode) async {
+    done.add('rule $album $mode');
+    return _rules = [(id: 'r1', albumName: 'A Scene to Remember', label: 'Reduce size')];
+  }
+
+  @override
+  Future<List<WorkRule>> removeRule(String rule) async => _rules = [];
+
+  @override
+  Future<void> extension(String kind, File to) async => done.add('extension $kind');
 }

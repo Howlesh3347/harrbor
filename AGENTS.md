@@ -38,6 +38,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | App icon | `HarrborAppIcon`, logos through `HarrborLogo` | symbol, colour, logo; the rim and the highlight are always the same |
 | Window title | `HarrborWindowHeader` | subtitle, trailing controls; shows a back arrow inside `HarrborSubpage` |
 | Page inside a window | `HarrborSubpage` + `HarrborPage` | its content |
+| Group of rows | `HarrborGroup` | title, rows |
 | Row | `HarrborSettingsRow` | icon, value, control, `opensPage` |
 | Text beside a control | `HarrborTextAndControl` | moves the control below when space is short |
 | Slider | `HarrborSlider`, values listed in `LookSliders` | unit, range |
@@ -50,8 +51,12 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Log | `HarrborLogConsole` / `HarrborLogPanel` | height, title |
 | Search box | `HarrborSearchField` | width, hint |
 | Picture, grid of pictures | `LayeredPicture`, `PhotoGrid`, `PhotoViewer`, `CompareView` in `mod_photos`; zooming by `aves_magnifier` (from Aves, kept like the original) | `PhotoLibrary` is all the app knows of where pictures are kept, `Library` in `photos.py` the same on the server. Nothing else may name Immich |
+| Something new in Photos | a `PhotosSection` in `PhotosPanel` | icon, name, its page. Not a second app |
+| Work done by itself on pictures | `Automation`, `AutomationView` in `mod_photos`, `automation.py` on the server | the program behind it (Foto Scale) is named nowhere in the app |
+| Uploads into Photos | `Uploads`, `PhotoLibrary.upload` | what to do, album; in pieces, goes on after a break |
+| Setting of Photos | `PhotosPrefs`, `PhotosSettings` | key, usual value |
 | Something done with pictures | `PhotoActions` in `mod_photos`, the same from the grid, its menu and the viewer; server: the changes in `Library` | deleting can be undone; for good only from the trash, after asking |
-| Video and sound | `HarrborMediaView`, `HarrborMediaControls` in `harrbor_media` | address, sound only |
+| Video and sound | `HarrborMediaView`, `HarrborMediaControls` in `harrbor_media` | address, sound only, start, loop, buttons above |
 | Out of Harrbor: share, save | `SendOut` in `harrbor_core`, `SendOut.kt` | files, share or keep |
 | Message in Harrbor | `HarrborToastHost`, shown with `showHarrborToast` | icon, one action; can always be pushed away |
 | Dialog, message, controls | `showHarrborDialog`, `showHarrborToast`, `controls.dart` | their variants |

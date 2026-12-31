@@ -57,7 +57,7 @@ class PhotosTests(unittest.TestCase):
             n = len(ids)
             return httpx.Response(200, json={
                 "id": ids, "ratio": [0.75] * n, "fileCreatedAt": ["2026-12-30T20:00:00.000Z"] * n, "localOffsetHours": [5] * n,
-                "isImage": [i != C for i in ids], "isFavorite": [False] * n, "thumbhash": ["x"] * n,
+                "isImage": [i != C for i in ids], "isFavorite": [False] * n, "thumbhash": ["x"] * n, "duration": [4200 if i == C else None for i in ids],
                 "stack": [[ALBUM, "2"] if i == A else None for i in ids]})
         if path == "/albums":
             return httpx.Response(200, json=[{"id": ALBUM, "albumName": "Scenes", "assetCount": 2, "albumThumbnailAssetId": A}])
@@ -83,7 +83,7 @@ class PhotosTests(unittest.TestCase):
         rows = answer.json()["pictures"]
         self.assertEqual([r[0] for r in rows], [A, B, C])
         self.assertEqual(rows[0][1:6], [0.75, 1798678800, 0, 2, False])  # 31 December, 01:00 there
-        self.assertEqual(rows[2][3], 1)
+        self.assertEqual((rows[2][3], rows[2][7], rows[0][7]), (1, 4, 0))
         for tag in (answer.headers["etag"], "W/" + answer.headers["etag"]):
             self.assertEqual(self.api.get("/api/v1/library/pictures", headers={"if-none-match": tag}).status_code, 304)
         self.api.get("/api/v1/library/pictures", params={"album": ALBUM})

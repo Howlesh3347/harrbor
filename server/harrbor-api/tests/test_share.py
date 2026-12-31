@@ -42,7 +42,7 @@ class ShareTests(unittest.TestCase):
         self.choices = None
         self.assertEqual([c["id"] for c in self.api.get("/api/v1/share").json()["choices"]], ["send", "process"])
         self.ready = False
-        self.assertIn("Immich key", self.api.get("/api/v1/share").json()["problem"])
+        self.assertIn("needs a key", self.api.get("/api/v1/share").json()["problem"])
         self.down = True
         self.assertFalse(self.api.get("/api/v1/share").json()["ready"])
 

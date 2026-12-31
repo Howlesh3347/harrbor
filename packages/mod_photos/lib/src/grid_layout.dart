@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'library.dart';
+import 'photos_prefs.dart';
 
 const _months = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', //
@@ -50,13 +51,16 @@ class GridLayout {
     required double width,
     required double rowHeight,
     double gap = 2,
+    PhotoDates dates = PhotoDates.auto,
   }) {
     final rows = <GridRow>[];
     final rowOf = List<int>.filled(pictures.length, 0);
     var top = 0.0;
-    final byDay = rowHeight >= smallest;
+    final byDay = dates == PhotoDates.day || (dates == PhotoDates.auto && rowHeight >= smallest);
+    final dated = dates != PhotoDates.none;
     final dateHeight = byDay ? 44.0 : 36.0;
     bool together(DateTime a, DateTime b) =>
+        !dated ||
         a.year == b.year && a.month == b.month && (!byDay || a.day == b.day);
     // Very long pictures are cut in the grid, or one would fill a whole row.
     double shape(int n) => pictures[n].ratio.clamp(0.45, 2.6);
@@ -68,8 +72,10 @@ class GridLayout {
       while (end < pictures.length && together(pictures[end].when, when)) {
         end++;
       }
-      rows.add(GridRow.date(top, dateHeight, n, byDay ? dayOf(when) : monthOf(when)));
-      top += dateHeight;
+      if (dated) {
+        rows.add(GridRow.date(top, dateHeight, n, byDay ? dayOf(when) : monthOf(when)));
+        top += dateHeight;
+      }
       while (n < end) {
         // As many as bring the row closest to the wanted height.
         var sum = shape(n);

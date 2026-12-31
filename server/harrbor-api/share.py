@@ -44,14 +44,14 @@ def create_share_router(config: ShareConfig) -> APIRouter:
             reply.raise_for_status()
             return reply.json()
         except (httpx.HTTPError, ValueError):
-            raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+            raise HTTPException(status_code=503, detail="Automation is not running on your server.")
 
     @router.get("/share")
     def targets() -> dict[str, Any]:
         """Whether Foto Scale can take pictures now, and Immich's albums."""
         try:
             if not ask("/api/status").get("immich_ready"):
-                return {"ready": False, "problem": "Add an Immich key in Foto Scale's settings first.", "albums": []}
+                return {"ready": False, "problem": "Photos on your server needs a key first.", "albums": []}
             albums = ask("/api/albums")
         except HTTPException as error:
             return {"ready": False, "problem": error.detail, "albums": []}
@@ -64,7 +64,7 @@ def create_share_router(config: ShareConfig) -> APIRouter:
         return {
             "ready": True,
             "problem": "",
-            "choices": choices,
+            "choices": [{**c, **({"to": "Automation"} if c.get("to") else {})} for c in choices],
             # What the phone does without asking, set in Foto Scale. None: it asks.
             "direct": direct,
             "albums": [{"id": str(a["id"]), "name": str(a["name"])} for a in albums.get("albums") or []],
@@ -81,7 +81,7 @@ def create_share_router(config: ShareConfig) -> APIRouter:
             async for part in request.stream():
                 size += len(part)
                 if size > MAX_BYTES:
-                    raise HTTPException(status_code=413, detail="Foto Scale takes pictures up to 200 MB.")
+                    raise HTTPException(status_code=413, detail="Pictures from the share menu can have up to 200 MB.")
                 kept.write(part)
             if not size:
                 raise HTTPException(status_code=400, detail="The picture is empty.")
@@ -97,11 +97,11 @@ def create_share_router(config: ShareConfig) -> APIRouter:
             try:
                 reply = await run_in_threadpool(send)
             except httpx.HTTPError:
-                raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
+                raise HTTPException(status_code=503, detail="Automation is not running on your server.")
         if reply.status_code == 400:
-            raise HTTPException(status_code=400, detail="Foto Scale does not know this choice.")
+            raise HTTPException(status_code=400, detail="Automation does not know this choice.")
         if reply.status_code != 201:
-            raise HTTPException(status_code=502, detail="Foto Scale did not take this picture.")
+            raise HTTPException(status_code=502, detail="This picture was not taken.")
         config.log_event("share", "INFO", f"Picture sent to Foto Scale ({mode}).")
         return {"job": reply.json().get("job")}
 

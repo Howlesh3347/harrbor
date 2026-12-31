@@ -52,7 +52,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('share_save')));
     await tester.pumpAndSettle();
     expect(server.pictures, ['a.jpg save a1', 'b.png save a1']);
-    expect(inbox.closed, ['2 pictures sent to Immich']);
+    expect(inbox.closed, ['2 pictures sent to Photos']);
     expect(inbox.uses, ['save']);
     expect(inbox.jobs, [1, 2], reason: 'followed by their notifications');
     expect(inbox.answer, server.shareTargets, reason: 'kept for next time');
@@ -115,7 +115,7 @@ void main() {
   testWidgets('a choice made in the share menu itself starts at once', (tester) async {
     final inbox = await open(tester, FakeShareInbox([sharedFile('a.jpg')], chosen: 'save'));
     expect(server.pictures, ['a.jpg save ']);
-    expect(inbox.closed, ['1 picture sent to Immich']);
+    expect(inbox.closed, ['1 picture sent to Photos']);
   });
 
   testWidgets('a failed one is tried again, without sending others twice', (tester) async {
@@ -129,7 +129,7 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(server.pictures, ['a.jpg upscale ']);
-    expect(inbox.closed, ['1 picture sent to Foto Scale']);
+    expect(inbox.closed, ['1 picture sent to Automation']);
   });
 
   testWidgets('says why Immich cannot be chosen; other files only go to Files',
@@ -147,7 +147,7 @@ void main() {
       FakeShareInbox([sharedFile('report.pdf', type: 'application/pdf')]),
     );
     expect(find.text('1 file'), findsOneWidget);
-    expect(find.text('Immich'), findsNothing);
+    expect(find.text('Photos'), findsNothing);
     expect(find.byKey(const ValueKey('share_files')), findsOneWidget);
     // Beside the sheet is the other app: tapping there goes back to it.
     await tester.tapAt(const Offset(100, 60));

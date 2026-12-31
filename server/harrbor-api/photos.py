@@ -12,19 +12,21 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import threading
 import time
+import uuid
 import zipfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
 import pyvips
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
@@ -35,12 +37,17 @@ ID = r"^[0-9a-f-]{36}$"
 KEEP = {"Cache-Control": "private, max-age=31536000, immutable"}
 # The longest edge of what is made here. The rest comes from the library.
 TILE, LARGE, PART = 640, 4096, 1024
+PIECE = 16 * 1024 * 1024
+# The first part of the tags that Automation works with.
+WORK_TAGS = "Foto Scale"
+VIDEOS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp", ".mts", ".m2ts", ".wmv", ".flv", ".mpg", ".mpeg"}
 
 
 class Library(Protocol):
     def pictures(self, album: str | None) -> list[list[Any]]:
         """Newest first: id, width / height, when (local time as seconds), kind
-        (0 picture, 1 video), how many in its stack, favourite, version."""
+        (0 picture, 1 video), how many in its stack, favourite, version, and how
+        many seconds a video is long."""
 
     def albums(self) -> list[dict[str, Any]]:
         """id, name, count, cover, cover_version."""
@@ -55,10 +62,20 @@ class Library(Protocol):
 
     def original(self, picture: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]: ...
 
+    def playback(self, video: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]:
+        """A video as every device can play it, where that is another file."""
+
+    def texts(self) -> dict[str, str]:
+        """What can be searched for, by the picture that is shown: names of all
+        versions, albums, tags, camera, place and description."""
+
     # Changes. With `whole`, a picture stands for all of its versions.
 
     def trash(self, pictures: list[str], whole: bool) -> dict[str, Any]:
         """Can be taken back: what it answers is for `restore`."""
+
+    def add(self, file: Path, name: str, modified: float) -> tuple[str, bool]:
+        """A new file: its id, and whether it was not there before."""
 
     def restore(self, pictures: list[str], stacks: list[list[str]]) -> None: ...
 
@@ -84,13 +101,14 @@ class Library(Protocol):
     def put_on_top(self, picture: str) -> None: ...
 
     def tag(self, pictures: list[str], name: str, largest: bool | None) -> None:
-        """For Foto Scale. Of a stack the largest or the smallest; None: exactly these."""
+        """For Automation. Of a stack the largest or the smallest; None: exactly these."""
 
 
 # Instead of an album.
 FAVOURITES, TRASH = "favourites", "trash"
-# Foto Scale's choices and the names of their tags, see ORDERS in its config.py.
-FOTO_SCALE = {"upscale_reduce": "Upscale and reduce size", "upscale": "Upscale", "reduce": "Reduce size"}
+# What Automation can do and the names of the tags that start it, see ORDERS in
+# Foto Scale's config.py. Foto Scale is the program behind it.
+MODES = {"upscale_reduce": "Upscale and reduce size", "upscale": "Upscale", "reduce": "Reduce size"}
 
 
 def _seconds(moment: str, hours: float) -> int:
@@ -158,11 +176,13 @@ class ImmichLibrary:
         def month(start: str) -> list[list[Any]]:
             b = self._send("GET", "/timeline/bucket", params={**which, "timeBucket": start}).json()
             stacks = b.get("stack") or [None] * len(b["id"])
+            lengths = b.get("duration") or [0] * len(b["id"])
             return [
                 [
                     b["id"][n], round(b["ratio"][n] or 1, 4), _seconds(b["fileCreatedAt"][n], b["localOffsetHours"][n] or 0),
                     0 if b["isImage"][n] else 1, int(stacks[n][1]) if stacks[n] else 1, bool(b["isFavorite"][n]),
                     hashlib.sha1((b["thumbhash"][n] or "").encode()).hexdigest()[:8],
+                    round((lengths[n] or 0) / 1000),
                 ]
                 for n in range(len(b["id"]))
             ]
@@ -196,10 +216,13 @@ class ImmichLibrary:
             whole = self._send("GET", f"/stacks/{a['stack']['id']}").json()
             stack = [self._described(x) for x in whole["assets"]]
             stack.sort(key=lambda x: x["id"] != whole["primaryAssetId"])
+        tags = [t["value"] for t in a.get("tags") or []]
+        work = [t.split("/")[1] for t in tags if t.startswith(f"{WORK_TAGS}/")]
         camera = " ".join(x for x in (exif.get("make"), exif.get("model")) if x)
         return {
             **self._described(a), "when": _seconds(a["localDateTime"], 0), "camera": camera, "about": exif.get("description") or "",
-            "favourite": bool(a.get("isFavorite")), "tags": [t["value"] for t in a.get("tags") or []],
+            "favourite": bool(a.get("isFavorite")), "tags": [t for t in tags if t.split("/")[0] != WORK_TAGS],
+            "work": next((w for w in ("Failed", "Waiting", "Finished") if w in work), ""),
             "place": ", ".join(x for x in (exif.get("city"), exif.get("country")) if x), "albums": inside, "stack": stack,
         }
 
@@ -214,7 +237,13 @@ class ImmichLibrary:
         return self._image(picture, "preview")
 
     def original(self, picture: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]:
-        answer = self._send("GET", f"/assets/{picture}/original", stream=True, headers={"Accept-Encoding": "identity", **({"Range": part} if part else {})})
+        return self._file_of(f"/assets/{picture}/original", part)
+
+    def playback(self, video: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]:
+        return self._file_of(f"/assets/{video}/video/playback", part)
+
+    def _file_of(self, path: str, part: str | None) -> tuple[int, dict[str, str], Iterator[bytes]]:
+        answer = self._send("GET", path, stream=True, headers={"Accept-Encoding": "identity", **({"Range": part} if part else {})})
 
         def body() -> Iterator[bytes]:
             try:
@@ -225,7 +254,42 @@ class ImmichLibrary:
         told = {n: answer.headers[n] for n in ("content-type", "content-length", "content-range", "accept-ranges") if n in answer.headers}
         return answer.status_code, told, body()
 
+    def texts(self) -> dict[str, str]:
+        top, found = {}, {}
+        for stack in self._send("GET", "/stacks").json():
+            for a in stack["assets"]:
+                top[a["id"]] = stack["primaryAssetId"]
+
+        def note(picture: str, *words: Any) -> None:
+            found.setdefault(top.get(picture, picture), []).extend(str(w) for w in words if w)
+
+        page: int | None = 1
+        while page:
+            part = self._send("POST", "/search/metadata", json={"withExif": True, "size": 1000, "page": page}).json()["assets"]
+            for a in part["items"]:
+                exif = a.get("exifInfo") or {}
+                note(a["id"], a["originalFileName"], *(exif.get(k) for k in ("description", "make", "model", "lensModel", "city", "state", "country")))
+            page = int(part["nextPage"]) if part.get("nextPage") else None
+        for album in self.albums():
+            for row in self.pictures(album["id"]):
+                note(row[0], album["name"])
+        for tag in self._send("GET", "/tags").json():
+            if not tag["value"].startswith(WORK_TAGS):
+                answer = self._send("POST", "/search/metadata", json={"tagIds": [tag["id"]], "size": 1000}).json()
+                for a in answer["assets"]["items"]:
+                    note(a["id"], tag["value"])
+        return {picture: "\n".join(words) for picture, words in found.items()}
+
     # Changes.
+
+    def add(self, file: Path, name: str, modified: float) -> tuple[str, bool]:
+        when = datetime.fromtimestamp(modified, UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        with file.open("rb") as f:
+            answer = self._send("POST", "/assets", files={"assetData": (name, f, "application/octet-stream")},
+                                data={"fileCreatedAt": when, "fileModifiedAt": when}, timeout=900.0).json()
+        if answer.get("isTrashed"):
+            self.restore([answer["id"]], [])
+        return answer["id"], answer.get("status") != "duplicate"
 
     def _each(self, work: Callable[[str], Any], pictures: list[str]) -> list[Any]:
         with ThreadPoolExecutor(6) as together:
@@ -342,8 +406,6 @@ class PhotosConfig:
     library: Library
     cache_dir: Path
     cache_bytes: int = 3 * 1024**3
-    foto_scale: Callable[[str], dict[str, Any]] | None = None
-    """Asks Foto Scale something, such as "/api/choices"."""
     ahead_every: float = 0
     """Seconds between looks for new pictures, to have their tiles ready."""
 
@@ -441,6 +503,13 @@ class Pictures(BaseModel):
     stacks: list[list[str]] = Field(default_factory=list)
     name: str = Field(default="", max_length=200)
     mode: str = ""
+    album: str = ""
+
+
+class Upload(BaseModel):
+    name: str = Field(min_length=1, max_length=250)
+    size: int = Field(gt=0, le=20 * 1024**3)
+    modified: float = Field(gt=0)
 
 
 def create_photos_router(config: PhotosConfig) -> APIRouter:
@@ -485,7 +554,7 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
                 pictures = library.pictures(None)
                 # First what the grid shows, then what looking closely needs.
                 for edge, make in ((TILE, tile), (LARGE, large)):
-                    for picture, _, _, video, *_, version in pictures:
+                    for picture, _, _, video, _, _, version, _ in pictures:
                         if video and edge == LARGE:
                             continue
                         if not made.has(f"{picture}-{version}", edge):
@@ -514,6 +583,94 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
     @router.get("/albums")
     def albums(if_none_match: str | None = Header(default=None)) -> Response:
         return packed("albums", lambda: {"albums": library.albums()}, if_none_match)
+
+    texts: dict[str, Any] = {"at": 0.0}
+
+    @router.get("/search")
+    def search(q: str, if_none_match: str | None = Header(default=None)) -> Response:
+        """Pictures with every word in their names, albums, dates and so on."""
+        words = q.lower().split()[:12]
+
+        def found() -> dict[str, Any]:
+            if time.monotonic() - texts["at"] > 60 or "all" not in texts:
+                texts.update(all={i: t.lower() for i, t in library.texts().items()}, at=time.monotonic())
+            rows = []
+            for row in library.pictures(None) if words else []:
+                day = datetime.fromtimestamp(row[2], UTC)
+                about = f"{texts['all'].get(row[0], '')}\n{day:%A %-d %B %Y %b %Y-%m-%d}\n{'video' if row[3] else 'picture'}".lower()
+                if all(w in about for w in words):
+                    rows.append(row)
+            return {"pictures": rows}
+
+        return packed(f"search {' '.join(words)}", found, if_none_match)
+
+    # New files, in pieces: a large one goes on where it stopped, and no piece is
+    # too large for Cloudflare.
+
+    def waiting(upload: str) -> tuple[Path, dict[str, Any]]:
+        file = config.cache_dir / "uploads" / checked(upload)
+        try:
+            return file, json.loads(file.with_name(f"{upload}-about").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise HTTPException(status_code=404, detail="This upload is not known any more. Start it again.")
+
+    @router.post("/uploads", status_code=201)
+    def start(asked: Upload) -> dict[str, Any]:
+        folder = config.cache_dir / "uploads"
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.iterdir():
+            if time.time() - old.stat().st_mtime > 2 * 86400:
+                old.unlink(missing_ok=True)
+        if shutil.disk_usage(folder).free < asked.size + 5 * 1024**3:
+            raise HTTPException(status_code=507, detail="There is not enough room on the server for this file.")
+        upload = str(uuid.uuid4())
+        (folder / upload).touch()
+        (folder / f"{upload}-about").write_text(asked.model_dump_json(), encoding="utf-8")
+        return {"id": upload, "piece": PIECE}
+
+    @router.get("/uploads/{upload}")
+    def at(upload: str) -> dict[str, int]:
+        return {"at": waiting(upload)[0].stat().st_size}
+
+    @router.put("/uploads/{upload}")
+    async def piece(upload: str, offset: int, request: Request) -> dict[str, int]:
+        file, about = waiting(upload)
+        if offset != file.stat().st_size:
+            raise HTTPException(status_code=409, detail="Another piece is expected.")
+        with file.open("ab") as f:
+            try:
+                async for part in request.stream():
+                    if f.tell() + len(part) > about["size"]:
+                        raise HTTPException(status_code=413, detail="This is more than the file was said to have.")
+                    f.write(part)
+            except BaseException:
+                f.truncate(offset)
+                raise
+        return {"at": file.stat().st_size}
+
+    @router.post("/uploads/{upload}/done")
+    def done(upload: str, asked: Pictures) -> dict[str, Any]:
+        file, about = waiting(upload)
+        if file.stat().st_size != about["size"]:
+            raise HTTPException(status_code=409, detail="The file is not complete.")
+        if asked.mode and asked.mode not in MODES:
+            raise HTTPException(status_code=400, detail="Automation does not know this choice.")
+        album = next((a for a in library.albums() if a["id"] == asked.album), None)
+        name = "".join(c for c in about["name"] if c.isprintable() and c not in "/\\")
+        try:
+            picture, new = library.add(file, name, about["modified"])
+        except HTTPException as error:
+            if error.status_code == 404:
+                raise HTTPException(status_code=415, detail="This kind of file is not a picture or video.")
+            raise
+        file.unlink(missing_ok=True)
+        file.with_name(f"{upload}-about").unlink(missing_ok=True)
+        if album:
+            library.put_in_album(album["id"], [picture], True)
+        if asked.mode and Path(name).suffix.lower() not in VIDEOS:
+            order([picture], asked.mode, album["name"] if album else "", None)
+        texts.pop("all", None)
+        return after({"picture": picture, "new": new})
 
     @router.get("/pictures/{picture}")
     def one(picture: str) -> dict[str, Any]:
@@ -559,6 +716,11 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
         except (OSError, ValueError):
             raise HTTPException(status_code=422, detail="This kind of picture cannot be made into a JPEG.")
         return FileResponse(path, media_type="image/jpeg")
+
+    @router.get("/pictures/{picture}/file/playback")
+    def playback(picture: str, range: str | None = Header(default=None)) -> StreamingResponse:
+        status, told, body = library.playback(checked(picture), range)
+        return StreamingResponse(body, status_code=status, headers={**told, "Cache-Control": "private, no-transform"})
 
     @router.get("/pictures/{picture}/file/original")
     def original(picture: str, range: str | None = Header(default=None)) -> StreamingResponse:
@@ -625,32 +787,25 @@ def create_photos_router(config: PhotosConfig) -> APIRouter:
     def top(picture: str) -> dict[str, Any]:
         return after(library.put_on_top(checked(picture)))
 
-    # Foto Scale takes up what gets one of its tags. "save" is for pictures from outside.
+    def order(pictures: list[str], mode: str, album: str, largest: bool | None) -> None:
+        """Automation takes up what gets one of its tags."""
+        tag = f"{WORK_TAGS}/{MODES[mode]}"
+        library.tag(pictures, f"{tag}/{album.replace('/', '-').strip()}" if album.strip() else tag, largest)
 
-    def orders() -> dict[str, Any]:
-        if config.foto_scale is None:
-            raise HTTPException(status_code=404, detail="Foto Scale is not installed.")
-        settings = config.foto_scale("/api/settings")["settings"]
-        if not settings.get("from_immich", True):
-            raise HTTPException(status_code=409, detail="Switch on work from tags in Foto Scale's settings first.")
-        return {
-            "root": settings["tag_root"],
-            "choices": [{"id": i, "label": label} for i, label in FOTO_SCALE.items()],
-        }
+    @router.get("/work")
+    def work() -> dict[str, Any]:
+        return {"choices": [{"id": i, "label": label} for i, label in MODES.items()]}
 
-    @router.get("/foto-scale")
-    def foto_scale() -> dict[str, Any]:
-        return orders()
-
-    @router.post("/foto-scale")
+    @router.post("/work")
     def send(asked: Pictures) -> dict[str, Any]:
-        if asked.mode not in FOTO_SCALE:
-            raise HTTPException(status_code=400, detail="Foto Scale does not know this choice.")
-        tag = f"{orders()['root']}/{FOTO_SCALE[asked.mode]}"
-        if asked.name.strip():
-            tag += "/" + asked.name.replace("/", "-").strip()
+        if asked.mode not in MODES:
+            raise HTTPException(status_code=400, detail="Automation does not know this choice.")
         # Of a stack: enlarging starts with the original, making smaller with the large one.
-        library.tag(these(asked), tag, (asked.mode == "reduce") if asked.whole else None)
+        order(these(asked), asked.mode, asked.name, (asked.mode == "reduce") if asked.whole else None)
         return after()
+
+    # Harrbor before 0.26 asks here.
+    router.add_api_route("/foto-scale", work, methods=["GET"])
+    router.add_api_route("/foto-scale", send, methods=["POST"])
 
     return router

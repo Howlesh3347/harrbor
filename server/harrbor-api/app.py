@@ -2036,30 +2036,33 @@ app.include_router(
 # --- Photos ---
 
 
-def ask_foto_scale(path: str) -> dict[str, Any]:
-    import httpx
-
-    url = os.environ.get("HARRBOR_FOTO_SCALE_URL", "http://foto-scale_harrbor-foto-scale-1:8765")
-    try:
-        return httpx.get(url + path, timeout=10.0).raise_for_status().json()
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(status_code=503, detail="Foto Scale is not answering.")
-
-
 from photos import ImmichLibrary, PhotosConfig, create_photos_router  # noqa: E402
 
+from automation import AutomationConfig, create_automation_router  # noqa: E402
+
+_pictures = ImmichLibrary(
+    url=os.environ.get("HARRBOR_IMMICH_URL", "http://immich_migrated-immich-1:2283"),
+    sign_in=immich_sign_in.own_session,
+    session_file=sign_in.config.data_dir / "immich_session",
+)
 app.include_router(
     create_photos_router(
         PhotosConfig(
             require_auth=require_auth,
-            library=ImmichLibrary(
-                url=os.environ.get("HARRBOR_IMMICH_URL", "http://immich_migrated-immich-1:2283"),
-                sign_in=immich_sign_in.own_session,
-                session_file=sign_in.config.data_dir / "immich_session",
-            ),
+            library=_pictures,
             cache_dir=sign_in.config.data_dir / "photos",
-            foto_scale=ask_foto_scale,
             ahead_every=float(os.environ.get("HARRBOR_PHOTOS_AHEAD", "0")),
+        )
+    )
+)
+app.include_router(
+    create_automation_router(
+        AutomationConfig(
+            require_auth=require_auth,
+            library=_pictures,
+            file=sign_in.config.data_dir / "automation.json",
+            worker_url=os.environ.get("HARRBOR_FOTO_SCALE_URL", "http://foto-scale_harrbor-foto-scale-1:8765"),
+            every=60 if os.environ.get("HARRBOR_PHOTOS_AHEAD") else 0,
         )
     )
 )

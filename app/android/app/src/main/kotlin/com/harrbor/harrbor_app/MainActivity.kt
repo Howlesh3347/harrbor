@@ -152,6 +152,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         openedApp = takeApp(intent)
         SendOut.listen(this, flutterEngine.dartExecutor.binaryMessenger)
+        ScreenHold.listen(this, flutterEngine.dartExecutor.binaryMessenger)
         notices = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.harrbor.harrbor_app/notices",

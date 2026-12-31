@@ -8,6 +8,7 @@ export 'src/module_contract.dart';
 export 'src/module_registry.dart';
 export 'src/poller.dart';
 export 'src/safe_file.dart';
+export 'src/screen_hold.dart';
 export 'src/send_out.dart';
 export 'src/server_apps.dart';
 export 'src/setting_keys.dart';

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
+import 'umbrel_primitives.dart';
 
 /// Small tracked uppercase label placed above grouped settings cards.
 class HarrborSectionHeader extends StatelessWidget {
@@ -98,6 +99,29 @@ class HarrborSearchField extends StatelessWidget {
   }
 }
 
+/// A group of rows in one card, with an optional name above it.
+class HarrborGroup extends StatelessWidget {
+  const HarrborGroup({super.key, this.title, required this.children, this.trailing});
+
+  final String? title;
+  final Widget? trailing;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null) HarrborSectionHeader(title: title!, trailing: trailing),
+          HarrborGroupedCard(children: children),
+        ],
+      ),
+    );
+  }
+}
+
 /// Compact sidebar navigation item with elevated active fill.
 class HarrborSidebarNavItem extends StatelessWidget {
   const HarrborSidebarNavItem({
@@ -107,6 +131,7 @@ class HarrborSidebarNavItem extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.badgeCount,
+    this.compact = false,
   });
 
   final IconData icon;
@@ -115,9 +140,42 @@ class HarrborSidebarNavItem extends StatelessWidget {
   final VoidCallback onTap;
   final int? badgeCount;
 
+  /// Only the icon, for a folded sidebar. The name shows under the mouse.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final t = HarrborTheme.tokensOf(context);
+    final picture = Icon(icon, size: 18, color: selected ? t.brandLightest : t.textSecondary);
+    if (compact) {
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: label,
+          excludeSemantics: true,
+          child: Material(
+            color: selected ? t.buttonFill : Colors.transparent,
+            borderRadius: BorderRadius.circular(t.radiusMd),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(t.radiusMd),
+              onTap: onTap,
+              child: SizedBox.square(
+                dimension: 42,
+                child: Badge(
+                  isLabelVisible: (badgeCount ?? 0) > 0,
+                  backgroundColor: t.accent,
+                  smallSize: 7,
+                  alignment: const Alignment(0.55, -0.55),
+                  child: Center(child: picture),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -132,11 +190,7 @@ class HarrborSidebarNavItem extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? t.brandLightest : t.textSecondary,
-              ),
+              picture,
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

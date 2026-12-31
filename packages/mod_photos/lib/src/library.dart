@@ -2,12 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:harrbor_core/harrbor_core.dart';
+
+import 'server_calls.dart';
+
+export 'server_calls.dart' show PhotosException;
 
 /// A picture as the grid needs it. One with a [stack] above 1 stands for all of
 /// its versions.
@@ -21,6 +26,7 @@ class Picture {
     this.stack = 1,
     this.favourite = false,
     this.version = '',
+    this.seconds = 0,
   });
 
   /// From the short form of the server: see `photos.py`.
@@ -32,6 +38,7 @@ class Picture {
         stack: row[4]! as int,
         favourite: row[5] == true,
         version: row[6]! as String,
+        seconds: row.length > 7 ? (row[7]! as num).toInt() : 0,
       );
 
   Picture withFavourite(bool on) => Picture(
@@ -42,6 +49,7 @@ class Picture {
         stack: stack,
         favourite: on,
         version: version,
+        seconds: seconds,
       );
 
   final String id;
@@ -57,6 +65,18 @@ class Picture {
 
   /// Another one when the picture itself changed.
   final String version;
+
+  /// How long a video is.
+  final int seconds;
+
+  /// "0:07", "12:30" or "1:02:03".
+  String get length {
+    String two(int n) => '$n'.padLeft(2, '0');
+    final minutes = seconds ~/ 60;
+    return minutes < 60
+        ? '$minutes:${two(seconds % 60)}'
+        : '${minutes ~/ 60}:${two(minutes % 60)}:${two(seconds % 60)}';
+  }
 }
 
 @immutable
@@ -125,6 +145,7 @@ class PictureDetails {
         about = '${j['about'] ?? ''}',
         place = '${j['place'] ?? ''}',
         favourite = j['favourite'] == true,
+        work = '${j['work'] ?? ''}',
         tags = [for (final t in j['tags'] as List? ?? const []) '$t'],
         albums = [for (final a in j['albums'] as List? ?? const []) '$a'],
         stack = [
@@ -139,6 +160,9 @@ class PictureDetails {
   final String place;
   final List<String> albums;
   final bool favourite;
+
+  /// How far Automation is with it: "Waiting", "Finished", "Failed" or empty.
+  final String work;
   final List<String> tags;
 
   /// All versions, the one on top first. Empty for a single picture.
@@ -188,6 +212,9 @@ abstract class PhotoLibrary {
   /// Newest first.
   Future<List<Picture>> pictures({String? album});
   Future<List<Album>> albums();
+
+  /// Pictures with every word of [words] in their name, albums, tags, date and so on.
+  Future<List<Picture>> search(String words);
   Future<PictureDetails> details(String id);
   /// [part] is the column and row of a [PictureSize.part].
   Future<Uint8List> image(String id, String version, PictureSize size, {(int, int)? part});
@@ -195,8 +222,18 @@ abstract class PhotoLibrary {
   /// The file itself, or a JPEG of up to [largePixels] that every app can show.
   Future<void> download(String id, String version, File to, {bool jpeg = false});
 
-  /// Where a video can be played from.
-  ({String url, Map<String, String> headers}) video(String id);
+  /// Where a video can be played from: a copy every device can play if there is
+  /// one, or the [original].
+  ({String url, Map<String, String> headers}) video(String id, {bool original = false});
+
+  /// Whether it was not there before. [mode] is what Automation does with it.
+  Future<bool> upload(
+    File file, {
+    String mode = '',
+    String album = '',
+    void Function(double part)? onProgress,
+    bool Function()? isStopped,
+  });
 
   // Changes. A picture stands for all of its versions, unless [whole] is false.
 
@@ -220,9 +257,9 @@ abstract class PhotoLibrary {
   Future<void> unstack(String picture, {bool only = false});
   Future<void> putOnTop(String picture);
 
-  /// What Foto Scale can do, by its name for it.
-  Future<Map<String, String>> fotoScale();
-  Future<void> sendToFotoScale(
+  /// What Automation can do with a picture, by its name for it.
+  Future<Map<String, String>> work();
+  Future<void> sendToWork(
     List<String> pictures, {
     required String mode,
     String album = '',
@@ -230,24 +267,15 @@ abstract class PhotoLibrary {
   });
 }
 
-class PhotosException implements Exception {
-  const PhotosException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
 /// The library on the server, with everything seen kept on this device.
 class ServerPhotoLibrary implements PhotoLibrary {
-  ServerPhotoLibrary(this.connection, {Directory? folder, this.maxBytes = 2 * 1024 * 1024 * 1024})
+  ServerPhotoLibrary(this.server, {Directory? folder, this.maxBytes = 2 * 1024 * 1024 * 1024})
       : folder = folder ??
             Directory('${Directory.systemTemp.path}${Platform.pathSeparator}harrbor-photos') {
     unawaited(_trim());
   }
 
-  final HarrborConnectionController connection;
+  final ServerCalls server;
   final Directory folder;
   final int maxBytes;
 
@@ -255,55 +283,14 @@ class ServerPhotoLibrary implements PhotoLibrary {
   final Map<String, PictureDetails> _details = {};
   List<Album>? _albums;
 
-  // One client, so a grid of pictures shares a few open connections.
-  late final HttpClient _http = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 8)
-    ..idleTimeout = const Duration(seconds: 40)
-    ..maxConnectionsPerHost = 16;
   final _tiles = _NewestFirst(10);
 
   File _file(String name) => File('${folder.path}${Platform.pathSeparator}$name');
 
-  Future<HttpClientResponse> _get(
-    String path, {
-    String? etag,
-    String method = 'GET',
-    Map<String, Object?>? body,
-  }) async {
-    final config = connection.config;
-    try {
-      final request = await _http.openUrl(
-        method,
-        Uri.parse('${config.normalizedBaseUrl}/api/v1/library/$path'),
-      );
-      connection.authHeaders.forEach(request.headers.set);
-      if (etag != null) request.headers.set(HttpHeaders.ifNoneMatchHeader, etag);
-      if (body != null) {
-        request.headers.contentType = ContentType.json;
-        request.add(utf8.encode(jsonEncode(body)));
-      }
-      final response = await request.close().timeout(const Duration(seconds: 40));
-      if (response.statusCode < 400) return response;
-      final said = await response.transform(utf8.decoder).join();
-      String? why;
-      try {
-        why = (jsonDecode(said) as Map)['detail'] as String?;
-      } catch (_) {
-        // Not from Harrbor's server.
-      }
-      throw PhotosException(why ?? 'Your server did not answer. Try again.');
-    } on PhotosException {
-      rethrow;
-    } catch (_) {
-      throw const PhotosException('Your server did not answer. Try again.');
-    }
-  }
+  Future<HttpClientResponse> _get(String path, {String? etag}) =>
+      server.open('library/$path', etag: etag);
 
-  static Future<Uint8List> _bytes(HttpClientResponse response) async {
-    final all = BytesBuilder(copy: false);
-    await response.forEach(all.add);
-    return all.takeBytes();
-  }
+  static Future<Uint8List> _bytes(HttpClientResponse response) => ServerCalls.bytes(response);
 
   /// The last answer to [path], from this device.
   Future<Map<String, Object?>?> _kept(String name) async {
@@ -407,19 +394,88 @@ class ServerPhotoLibrary implements PhotoLibrary {
   }
 
   @override
-  ({String url, Map<String, String> headers}) video(String id) => (
-        url: '${connection.config.normalizedBaseUrl}/api/v1/library/pictures/$id/file/original',
-        headers: connection.authHeaders,
+  ({String url, Map<String, String> headers}) video(String id, {bool original = false}) => (
+        url: '${server.connection.config.normalizedBaseUrl}/api/v1/library/pictures/$id/file/'
+            '${original ? 'original' : 'playback'}',
+        headers: server.connection.authHeaders,
       );
 
+  @override
+  Future<List<Picture>> search(String words) async {
+    final name = 'search $words';
+    final before = _pictures[name];
+    final response = await _get('search?q=${Uri.encodeQueryComponent(words)}', etag: _found?.$2 == name ? _found!.$1 : null);
+    if (response.statusCode == HttpStatus.notModified && before != null) {
+      await response.drain<void>();
+      return before;
+    }
+    final answer = jsonDecode(utf8.decode(await _bytes(response))) as Map<String, Object?>;
+    // Only the last one is kept.
+    _pictures.removeWhere((key, _) => key.startsWith('search '));
+    _found = (response.headers.value(HttpHeaders.etagHeader) ?? '', name);
+    return _pictures[name] = _read(answer);
+  }
+
+  (String, String)? _found;
+
+  @override
+  Future<bool> upload(
+    File file, {
+    String mode = '',
+    String album = '',
+    void Function(double part)? onProgress,
+    bool Function()? isStopped,
+  }) async {
+    final about = await file.stat();
+    final started = await _do('uploads', {
+      'name': file.uri.pathSegments.last,
+      'size': about.size,
+      'modified': about.modified.millisecondsSinceEpoch / 1000,
+    });
+    final path = 'uploads/${started['id']}';
+    final piece = started['piece']! as int;
+    var at = 0, failed = 0;
+    while (at < about.size) {
+      if (isStopped?.call() ?? false) throw const PhotosException('Stopped.');
+      try {
+        final answer = await server.json(
+          'library/$path?offset=$at',
+          method: 'PUT',
+          piece: (file: file, from: at, to: math.min(at + piece, about.size)),
+          patience: const Duration(minutes: 5),
+        );
+        at = answer['at']! as int;
+        failed = 0;
+      } on PhotosException {
+        if (++failed > 5) rethrow;
+        // Goes on where it stopped, once the connection is back.
+        await Future<void>.delayed(Duration(seconds: 2 * failed));
+        try {
+          at = (await server.json('library/$path'))['at']! as int;
+        } on PhotosException {
+          // The next round says so.
+        }
+      }
+      onProgress?.call(at / about.size);
+    }
+    final done = await _do(
+      '$path/done',
+      {'mode': mode, 'album': album},
+      patience: const Duration(minutes: 15),
+    );
+    return done['new'] == true;
+  }
+
   Future<Map<String, Object?>> _do(
-    String path, [
-    Map<String, Object?> body = const {},
+    String path,
+    Map<String, Object?> body, {
     String method = 'POST',
-  ]) async {
-    final answer = await _bytes(await _get(path, method: method, body: body));
+    Duration patience = const Duration(seconds: 40),
+  }) async {
+    final answer =
+        await server.json('library/$path', method: method, body: body, patience: patience);
     _details.clear();
-    return jsonDecode(utf8.decode(answer)) as Map<String, Object?>;
+    return answer;
   }
 
   @override
@@ -447,10 +503,10 @@ class ServerPhotoLibrary implements PhotoLibrary {
       _do('albums', {'name': name, 'pictures': pictures});
 
   @override
-  Future<void> renameAlbum(String album, String name) => _do('albums/$album', {'name': name}, 'PUT');
+  Future<void> renameAlbum(String album, String name) => _do('albums/$album', {'name': name}, method: 'PUT');
 
   @override
-  Future<void> deleteAlbum(String album) => _do('albums/$album', const {}, 'DELETE');
+  Future<void> deleteAlbum(String album) => _do('albums/$album', const {}, method: 'DELETE');
 
   @override
   Future<void> putInAlbum(String album, List<String> pictures, {bool inside = true}) =>
@@ -464,22 +520,22 @@ class ServerPhotoLibrary implements PhotoLibrary {
       _do('pictures/$picture/unstack', {'whole': !only});
 
   @override
-  Future<void> putOnTop(String picture) => _do('pictures/$picture/top');
+  Future<void> putOnTop(String picture) => _do('pictures/$picture/top', const {});
 
   @override
-  Future<Map<String, String>> fotoScale() async {
-    final answer = jsonDecode(utf8.decode(await _bytes(await _get('foto-scale')))) as Map;
-    return {for (final c in (answer['choices'] as List).cast<Map>()) '${c['id']}': '${c['label']}'};
-  }
+  Future<Map<String, String>> work() async => {
+        for (final c in ((await server.json('library/work'))['choices']! as List).cast<Map>())
+          '${c['id']}': '${c['label']}',
+      };
 
   @override
-  Future<void> sendToFotoScale(
+  Future<void> sendToWork(
     List<String> pictures, {
     required String mode,
     String album = '',
     bool whole = true,
   }) =>
-      _do('foto-scale', {'pictures': pictures, 'mode': mode, 'name': album, 'whole': whole});
+      _do('work', {'pictures': pictures, 'mode': mode, 'name': album, 'whole': whole});
 
   Future<void> _keep(File file, Uint8List bytes) async {
     try {

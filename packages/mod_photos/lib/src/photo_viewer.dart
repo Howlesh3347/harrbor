@@ -5,6 +5,7 @@ import 'package:aves_magnifier/aves_magnifier.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:harrbor_media/harrbor_media.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,9 @@ import 'grid_layout.dart';
 import 'library.dart';
 import 'photo_actions.dart';
 import 'photo_grid.dart';
+import 'photos_prefs.dart';
 import 'sharp_parts.dart';
+import 'slideshow.dart';
 
 /// Opens [pictures] at [index] over the whole window, and keeps to them when they
 /// change. [onShown] hears of every picture you go to.
@@ -49,6 +52,9 @@ Future<void> openPhotoViewer(
 const double _twice = 3;
 const double closest = 14;
 
+/// Where videos were stopped, until Harrbor is closed.
+final Map<String, Duration> stoppedAt = {};
+
 class PhotoViewer extends StatefulWidget {
   const PhotoViewer({
     super.key,
@@ -80,7 +86,10 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
   late int _index = widget.index;
   final _focus = FocusNode();
 
-  bool _bare = false;
+  late bool _bare = !_prefs.showButtons;
+
+  /// The video that plays, by its picture. It has buttons of its own.
+  String? _playing;
   bool _info = false;
 
   /// Pulled down by a finger, to close.
@@ -96,6 +105,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
 
   PhotoLibrary get _library => widget.actions.library;
   PhotoActions get _do => widget.actions;
+  PhotosPrefs get _prefs => widget.actions.prefs;
   late List<Picture> _pictures = widget.pictures.value;
 
   /// Pictures that may take the place of the one shown, when that is gone.
@@ -113,8 +123,14 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
     super.initState();
     _back.addListener(() => _pulled.value = _from * (1 - Curves.easeOutCubic.transform(_back.value)));
     widget.pictures.addListener(_changed);
+    _hold();
+    if (_prefs.videoAuto && _picture.isVideo && !_inTrash) _playing = _picture.id;
     unawaited(_load());
   }
+
+  void _hold([double? brightness]) => unawaited(
+        ScreenHold.keep(awake: _prefs.awake, brightness: brightness ?? (_prefs.bright ? 1 : null)),
+      );
 
   /// The list is another one: stays at the same picture, or what came of it.
   void _changed() {
@@ -159,6 +175,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
   @override
   void dispose() {
     _later?.cancel();
+    unawaited(ScreenHold.keep());
     widget.pictures.removeListener(_changed);
     _pages.dispose();
     _focus.dispose();
@@ -188,7 +205,10 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
   }
 
   void _shown(int index) {
-    setState(() => _index = index);
+    setState(() {
+      _index = index;
+      _playing = _prefs.videoAuto && _picture.isVideo && !_inTrash ? _picture.id : null;
+    });
     widget.onShown?.call(index);
     unawaited(_load());
   }
@@ -198,6 +218,64 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
     if (to < 0 || to >= _pictures.length) return;
     unawaited(
       _pages.animateToPage(to, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic),
+    );
+  }
+
+  void _tapped(Alignment at) {
+    if (_picture.isVideo) {
+      setState(() => _playing = _picture.id);
+    } else if (_prefs.tapEdges && at.x.abs() > 0.6) {
+      _step(at.x < 0 ? -1 : 1);
+    } else {
+      setState(() => _bare = !_bare);
+    }
+  }
+
+  /// Plays in place of the picture, with the player's own buttons.
+  Widget _video(Picture picture) {
+    final video = _library.video(picture.id, original: _prefs.videoOriginal);
+    return HarrborMediaView(
+      key: ValueKey('video_${picture.id}'),
+      url: video.url,
+      headers: video.headers,
+      start: _prefs.videoResume ? stoppedAt[picture.id] ?? Duration.zero : Duration.zero,
+      muted: _prefs.videoMuted,
+      loop: switch (_prefs.videoLoop) {
+        VideoLoop.never => false,
+        VideoLoop.short => picture.seconds > 0 && picture.seconds <= 30,
+        VideoLoop.always => true,
+      },
+      leading: [
+        HarrborIconButton(
+          key: const ValueKey('video_back'),
+          icon: Icons.arrow_back_rounded,
+          label: 'Back',
+          onPressed: _close,
+        ),
+      ],
+      trailing: [
+        const SizedBox(width: 8),
+        HarrborIconButton(
+          key: const ValueKey('video_stop'),
+          icon: Icons.more_horiz_rounded,
+          label: 'Share, delete and more',
+          onPressed: () => setState(() {
+            _playing = null;
+            _bare = false;
+          }),
+        ),
+      ],
+      onVolumeSwipe: _prefs.videoSwipe,
+      onBrightness: _prefs.videoSwipe ? _hold : null,
+      onSwipe: _step,
+      onLeft: (at, length) {
+        // Not for one that is as good as over, or has hardly begun.
+        if (at.inSeconds > 5 && length - at > const Duration(seconds: 5)) {
+          stoppedAt[picture.id] = at;
+        } else {
+          stoppedAt.remove(picture.id);
+        }
+      },
     );
   }
 
@@ -286,13 +364,27 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
         context,
         position: box.localToGlobal(box.size.bottomLeft(Offset.zero)),
         items: [
+          HarrborMenuItem(
+            label: 'Slideshow',
+            icon: Icons.slideshow_rounded,
+            onSelected: () => unawaited(
+              openSlideshow(
+                context,
+                library: _library,
+                prefs: _prefs,
+                pictures: _pictures,
+                start: _picture.id,
+              ).then((_) => _hold()),
+            ),
+          ),
           if (_do.canShare)
             HarrborMenuItem(
               label: 'Save to this phone',
               icon: Icons.download_rounded,
               onSelected: () => unawaited(_do.send([shown], keep: true)),
             ),
-          HarrborMenuItem(
+          if (!_picture.isVideo)
+            HarrborMenuItem(
             label: _do.canShare ? 'Share as a smaller JPEG' : 'Save as a smaller JPEG',
             icon: Icons.photo_size_select_large_rounded,
             onSelected: () => unawaited(_do.send([shown], jpeg: true)),
@@ -368,13 +460,13 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
                 onPressed: () => unawaited(_do.addToAlbum([_picture.id])),
               ),
               HarrborIconButton(
-                key: const ValueKey('photo_foto_scale'),
-                icon: Icons.hd_outlined,
-                label: 'Send to Foto Scale',
+                key: const ValueKey('photo_automate'),
+                icon: Icons.auto_awesome_outlined,
+                label: 'Automate',
                 onPressed: _picture.isVideo
                     ? null
                     : () => unawaited(
-                          _do.fotoScale(
+                          _do.automate(
                             [shown.id],
                             // A version you chose yourself is the one meant.
                             whole: !_chosen.containsKey(_picture.id),
@@ -417,7 +509,11 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
               child: ValueListenableBuilder<double>(
                 valueListenable: _pulled,
                 builder: (_, pulled, __) => ColoredBox(
-                  color: Colors.black.withValues(alpha: 1 - (pulled.abs() / 500).clamp(0.0, 0.7)),
+                  color: switch (_prefs.background) {
+                    ViewerBackground.black => Colors.black,
+                    ViewerBackground.white => Colors.white,
+                    ViewerBackground.harrbor => HarrborTheme.tokensOf(context).canvas,
+                  }.withValues(alpha: 1 - (pulled.abs() / 500).clamp(0.0, 0.7)),
                 ),
               ),
             ),
@@ -459,6 +555,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
                         final picture = _pictures[n];
                         final file = n == _index ? _shownFile() : null;
                         final version = _chosen[picture.id];
+                        if (picture.id == _playing) return _video(picture);
                         return Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           child: _PicturePage(
@@ -471,7 +568,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
                             isVideo: picture.isVideo,
                             hero: n == _index ? widget.hero(picture) : null,
                             isCurrent: n == _index,
-                            onTap: () => setState(() => _bare = !_bare),
+                            onTap: _tapped,
                             onStep: _step,
                           ),
                         );
@@ -482,7 +579,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
               ),
             ),
             _Controls(
-              visible: !_bare,
+              visible: !_bare && _playing == null,
               opening: widget.opening,
               pulled: _pulled,
               top: _topBar(details),
@@ -527,11 +624,28 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              '${shortDayOf(_picture.when)}, ${timeOf(_picture.when)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${shortDayOf(_picture.when)}, ${timeOf(_picture.when)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (_prefs.showFacts)
+                  if (_shownFile() case final file?)
+                    Text(
+                      '${file.name}, ${file.facts}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.white.withAlpha(190), fontSize: 12),
+                    ),
+              ],
             ),
           ),
           if (_picture.stack > 1)
@@ -727,7 +841,7 @@ class _PicturePage extends StatefulWidget {
   final bool isVideo;
   final Object? hero;
   final bool isCurrent;
-  final VoidCallback onTap;
+  final ValueChanged<Alignment> onTap;
   final ValueChanged<int> onStep;
 
   @override
@@ -738,7 +852,6 @@ class _PicturePageState extends State<_PicturePage> {
   final _zoom = AvesMagnifierController();
   late final StreamSubscription<MagnifierState> _watch;
   bool _close = false;
-  bool _plays = false;
 
   @override
   void initState() {
@@ -761,7 +874,6 @@ class _PicturePageState extends State<_PicturePage> {
         _zoom.update(position: Offset.zero, scale: whole, source: ChangeSource.internal);
       }
       _close = false;
-      _plays = false;
     }
   }
 
@@ -776,10 +888,6 @@ class _PicturePageState extends State<_PicturePage> {
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, space) {
           final view = space.biggest;
-          if (_plays) {
-            final video = widget.library.video(widget.id);
-            return HarrborMediaView(url: video.url, headers: video.headers);
-          }
           final size = magnifiedSize(context, view, widget.ratio);
           Widget picture = LayeredPicture(
             library: widget.library,
@@ -841,8 +949,7 @@ class _PicturePageState extends State<_PicturePage> {
               maxScale: const ScaleLevel(ref: ScaleReference.contained, factor: closest),
               minScale: const ScaleLevel(ref: ScaleReference.contained),
               scaleStateCycle: twiceTapped,
-              onTap: (_, __, ___, ____) =>
-                  widget.isVideo ? setState(() => _plays = true) : widget.onTap(),
+              onTap: (_, __, at, ____) => widget.onTap(at),
               onFling: (direction) {
                 if (direction == AxisDirection.left) widget.onStep(-1);
                 if (direction == AxisDirection.right) widget.onStep(1);
@@ -997,6 +1104,12 @@ class _InfoPanel extends StatelessWidget {
                   children: [
                     line(Icons.image_outlined, file.name, file.facts),
                     line(Icons.schedule_rounded, dayOf(d.when), timeOf(d.when)),
+                    if (d.work.isNotEmpty)
+                      line(Icons.auto_awesome_outlined, switch (d.work) {
+                        'Waiting' => 'Waits in Automation',
+                        'Failed' => 'Automation did not work',
+                        _ => 'Done by Automation',
+                      }),
                     for (final tag in d.tags) line(Icons.sell_outlined, tag),
                     if (d.albums.isNotEmpty)
                       line(Icons.photo_album_outlined, d.albums.join(', ')),

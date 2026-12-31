@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'grid_layout.dart';
 import 'library.dart';
+import 'photos_prefs.dart';
 
 /// The sizes of the grid, as the height of a row.
 List<double> gridSizes(double width) => width < 600
@@ -16,6 +17,28 @@ List<double> gridSizes(double width) => width < 600
     : const [100, 160, 235, 330, 470, 680];
 
 int defaultGridSize(double width) => width < 600 ? 3 : 2;
+
+/// What is shown on and between the pictures.
+@immutable
+class GridLook {
+  const GridLook({
+    this.dates = PhotoDates.auto,
+    this.count = true,
+    this.heart = true,
+    this.length = true,
+  });
+
+  GridLook.of(PhotosPrefs prefs)
+      : dates = prefs.dates,
+        count = prefs.showCount,
+        heart = prefs.showHeart,
+        length = prefs.showLength;
+
+  final PhotoDates dates;
+  final bool count;
+  final bool heart;
+  final bool length;
+}
 
 /// Pictures by date. Two fingers, or Ctrl and the mouse wheel, change their
 /// size; the picture under them stays where it is.
@@ -33,6 +56,7 @@ class PhotoGrid extends StatefulWidget {
     this.selected = const {},
     this.onSelect,
     this.onMenu,
+    this.look = const GridLook(),
   });
 
   final PhotoLibrary library;
@@ -54,6 +78,8 @@ class PhotoGrid extends StatefulWidget {
   /// On a PC: Ctrl and Shift with a click.
   final Set<String> selected;
   final ValueChanged<Set<String>>? onSelect;
+
+  final GridLook look;
 
   /// Right-click on a picture.
   final void Function(Picture picture, Offset position)? onMenu;
@@ -207,7 +233,10 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
   @override
   void didUpdateWidget(PhotoGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.pictures, widget.pictures)) _layout = null;
+    if (!identical(oldWidget.pictures, widget.pictures) ||
+        oldWidget.look.dates != widget.look.dates) {
+      _layout = null;
+    }
   }
 
   @override
@@ -220,7 +249,12 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
   }
 
   GridLayout _laidOut() =>
-      _layout ??= GridLayout(widget.pictures, width: _width, rowHeight: _sizes[_now]);
+      _layout ??= GridLayout(
+        widget.pictures,
+        width: _width,
+        rowHeight: _sizes[_now],
+        dates: widget.look.dates,
+      );
 
   /// Brings a picture on screen, if it is not. For coming back from the viewer.
   void show(int index) {
@@ -442,6 +476,7 @@ class PhotoGridState extends State<PhotoGrid> with SingleTickerProviderStateMixi
                 library: widget.library,
                 picture: widget.pictures[row.first + n],
                 hero: widget.hero(widget.pictures[row.first + n]),
+                look: widget.look,
                 chosen: widget.selected.isEmpty
                     ? null
                     : widget.selected.contains(widget.pictures[row.first + n].id),
@@ -463,7 +498,10 @@ class PictureTile extends StatelessWidget {
     required this.hero,
     required this.onTap,
     this.chosen,
+    this.look = const GridLook(),
   });
+
+  final GridLook look;
 
   /// Null while nothing is being chosen.
   final bool? chosen;
@@ -512,7 +550,7 @@ class PictureTile extends StatelessWidget {
                       left: small ? 3 : 6,
                       child: _Chosen(chosen, small: small),
                     ),
-                  if (picture.favourite && !small)
+                  if (picture.favourite && !small && look.heart)
                     const Positioned(
                       left: 7,
                       bottom: 7,
@@ -523,18 +561,19 @@ class PictureTile extends StatelessWidget {
                         shadows: [Shadow(blurRadius: 5)],
                       ),
                     ),
-                  if (picture.stack > 1)
+                  if (picture.stack > 1 && look.count)
                     Positioned(
                       top: small ? 3 : 6,
                       right: small ? 3 : 6,
                       child: _Count(picture.stack, small: small),
                     ),
                   if (picture.isVideo)
-                    Center(
-                      child: Icon(
-                        Icons.play_circle_fill_rounded,
-                        size: small ? 20 : 34,
-                        color: Colors.white.withAlpha(220),
+                    Positioned(
+                      right: small ? 3 : 6,
+                      bottom: small ? 3 : 6,
+                      child: _Length(
+                        look.length && !small && picture.seconds > 0 ? picture.length : null,
+                        small: small,
                       ),
                     ),
                 ],
@@ -567,6 +606,38 @@ class _Chosen extends StatelessWidget {
           : null,
     );
   }
+}
+
+/// Marks a video, with how long it is.
+class _Length extends StatelessWidget {
+  const _Length(this.text, {required this.small});
+
+  final String? text;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: small ? 16 : 20,
+        padding: EdgeInsets.only(left: 3, right: text == null ? 3 : 7),
+        decoration: ShapeDecoration(color: Colors.black.withAlpha(140), shape: const StadiumBorder()),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.play_arrow_rounded, size: small ? 12 : 15, color: Colors.white),
+            if (text case final text?)
+              Text(
+                text,
+                textScaler: TextScaler.noScaling,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11.5,
+                  height: 1,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
+        ),
+      );
 }
 
 class _Count extends StatelessWidget {

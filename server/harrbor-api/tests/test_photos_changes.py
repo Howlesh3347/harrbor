@@ -46,7 +46,7 @@ class FakeImmich:
     def __call__(self, request):
         path = request.url.path.removeprefix("/api").strip("/").split("/")
         asked = dict(request.url.params)
-        body = json.loads(request.content) if request.content else {}
+        body = json.loads(request.content) if "json" in request.headers.get("content-type", "") else {}
         method = request.method
         ok = lambda answer=None: httpx.Response(200, json=answer)  # noqa: E731
         if path[:2] == ["timeline", "buckets"]:
@@ -66,8 +66,28 @@ class FakeImmich:
             n = len(rows)
             return ok({"id": rows, "ratio": [1] * n, "fileCreatedAt": ["2026-12-30T20:00:00.000Z"] * n, "localOffsetHours": [5] * n,
                        "isImage": [True] * n, "isFavorite": [self.assets[i]["favourite"] for i in rows], "thumbhash": ["x"] * n,
+                       "duration": [self.assets[i].get("ms") for i in rows],
                        "stack": [[self.assets[i]["stack"], str(len(self.members(self.assets[i]["stack"])))] if self.assets[i]["stack"] else None
                                  for i in rows]})
+        if path == ["assets"] and method == "POST":
+            file = next(p for p in request.content.split(b"\r\n--") if b'filename="' in p)
+            name = file.split(b'filename="')[1].split(b'"')[0].decode()
+            data = file.split(b"\r\n\r\n", 1)[1]
+            if name.endswith(".txt"):
+                return httpx.Response(400)
+            for i, a in self.assets.items():
+                if a.get("data") == data:
+                    return ok({"id": i, "status": "duplicate", "isTrashed": a["trashed"]})
+            new = self.add(30)
+            self.assets[new] |= {"data": data, "name": name}
+            return httpx.Response(201, json={"id": new, "status": "created"})
+        if path == ["search", "metadata"]:
+            items = [self.told(i) | {"originalFileName": a.get("name", i)} for i, a in self.assets.items() if not a["trashed"]]
+            return ok({"assets": {"items": items, "nextPage": None}})
+        if path == ["stacks"] and method == "GET":
+            return ok([{"id": s, "primaryAssetId": p, "assets": [self.told(i) for i in self.members(s)]} for s, p in self.stacks.items()])
+        if path == ["tags"] and method == "GET":
+            return ok([])
         if path[0] == "assets" and method == "GET":
             return ok(self.told(path[1])) if path[1] in self.assets else httpx.Response(400)
         if path == ["assets"] and method == "DELETE":
@@ -150,8 +170,7 @@ class Changes(unittest.TestCase):
             transport=None if REAL else httpx.MockTransport(self.fake))
         app = FastAPI()
         app.include_router(photos.create_photos_router(photos.PhotosConfig(
-            require_auth=lambda: None, cache_dir=Path(folder.name) / "made", library=self.library,
-            foto_scale=lambda path: {"settings": {"tag_root": "Foto Scale", "from_immich": True}})))
+            require_auth=lambda: None, cache_dir=Path(folder.name) / "made", library=self.library)))
         self.http = TestClient(app)
         # 40 pixels the original, 80 the enlarged one.
         self.a, self.b, self.c, self.d = (self.add(w) for w in (40, 80, 60, 50))
@@ -272,16 +291,61 @@ class Changes(unittest.TestCase):
         self.do("favourite", pictures=[self.c], on=False)
         self.assertEqual(self.shown("favourites"), {})
 
-    def test_foto_scale_gets_the_right_version(self):
+    def test_automation_gets_the_right_version(self):
         self.do("stacks", pictures=[self.a, self.b])
-        self.do("foto-scale", pictures=[self.b], mode="upscale_reduce", name="A/B")
-        self.do("foto-scale", pictures=[self.b], mode="reduce")
-        self.do("foto-scale", pictures=[self.b], mode="upscale", whole=False)
-        tags = lambda p: sorted(self.http.get(f"/api/v1/library/pictures/{p}").json()["tags"])  # noqa: E731
+        self.do("work", pictures=[self.b], mode="upscale_reduce", name="A/B")
+        self.do("work", pictures=[self.b], mode="reduce")
+        self.do("work", pictures=[self.b], mode="upscale", whole=False)
+        tags = lambda p: sorted(t["value"] for t in self.library._send("GET", f"/assets/{p}").json()["tags"])  # noqa: E731
+        self.assertEqual(self.http.get(f"/api/v1/library/pictures/{self.b}").json()["tags"], [], "not among yours")
         self.assertEqual(tags(self.a), ["Foto Scale/Upscale and reduce size/A-B"], "the original is enlarged")
         self.assertEqual(tags(self.b), ["Foto Scale/Reduce size", "Foto Scale/Upscale"])
-        self.do("foto-scale", expect=400, pictures=[self.b], mode="save")
+        self.do("work", expect=400, pictures=[self.b], mode="save")
         self.do("trash", expect=400)
+
+    def upload(self, name, data, expect=200, **done):
+        started = self.http.post("/api/v1/library/uploads", json={"name": name, "size": len(data), "modified": 1798700000}).json()["id"]
+        path = f"/api/v1/library/uploads/{started}"
+        half = len(data) // 2
+        self.assertEqual(self.http.put(path, params={"offset": 0}, content=data[:half]).json()["at"], half)
+        self.assertEqual(self.http.post(f"{path}/done", json={}).status_code, 409, "not complete")
+        self.assertEqual(self.http.put(path, params={"offset": 0}, content=data[:half]).status_code, 409, "that piece is there")
+        self.assertEqual(self.http.get(path).json()["at"], half)
+        self.assertEqual(self.http.put(path, params={"offset": half}, content=data[half:] + b"more").status_code, 413)
+        self.assertEqual(self.http.put(path, params={"offset": half}, content=data[half:]).json()["at"], len(data))
+        answer = self.http.post(f"{path}/done", json=done)
+        self.assertEqual(answer.status_code, expect, answer.text)
+        return answer.json()
+
+    def test_uploads(self):
+        out = io.BytesIO()
+        Image.frombytes("RGB", (70, 70), random.randbytes(70 * 70 * 3)).save(out, "PNG")
+        album = self.do("albums", name="New", pictures=[])["id"]
+        told = self.upload("../a blue door.png", out.getvalue(), album=album, mode="upscale")
+        self.e = told["picture"]
+        self.addCleanup(lambda: REAL and self.exists(self.e) and self.library._send("DELETE", "/assets", json={"ids": [self.e], "force": True}))
+        self.assertTrue(told["new"])
+        self.assertEqual(self.shown(album), {self.e: 1})
+        self.assertIn("Foto Scale/Upscale/New", [t["value"] for t in self.library._send("GET", f"/assets/{self.e}").json()["tags"]])
+        self.assertIn(self.e, self.found("blue door"))
+        self.do("trash", pictures=[self.e])
+        again = self.upload("same.png", out.getvalue())
+        self.assertEqual((again["picture"], again["new"]), (self.e, False), "the same file is not there twice")
+        self.assertIn(self.e, self.shown(), "and out of the trash again")
+        self.upload("notes.txt", b"not a picture at all", expect=415)
+        self.http.delete(f"/api/v1/library/albums/{album}")
+
+    def found(self, words):
+        return [r[0] for r in self.http.get("/api/v1/library/search", params={"q": words}).json()["pictures"]]
+
+    def test_search(self):
+        self.do("stacks", pictures=[self.a, self.b])
+        album = self.do("albums", name="Red Lanterns", pictures=[self.b])["id"]
+        self.assertEqual(self.found("lanterns RED"), [self.b], "a stack once")
+        self.assertEqual(self.found("lanterns blue"), [])
+        self.assertEqual(set(self.found("december 2026")), {self.b, self.c, self.d})
+        self.assertEqual(self.found("  "), [])
+        self.http.delete(f"/api/v1/library/albums/{album}")
 
 
 if __name__ == "__main__":

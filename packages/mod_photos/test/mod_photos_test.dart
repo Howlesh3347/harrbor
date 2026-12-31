@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:harrbor_design/testing.dart';
+import 'package:harrbor_media/harrbor_media.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mod_photos/mod_photos.dart';
 
@@ -13,6 +17,9 @@ void main() {
   late FakeLibrary library;
   late SettingsStore settings;
   late FakeOutlet outlet;
+  late FakeAutomation automation;
+  late PhotosModule module;
+  List<File> picked = const [];
 
   /// Pictures are decoded in real time, which a test has to wait for.
   Future<void> settle(WidgetTester tester) async {
@@ -32,7 +39,12 @@ void main() {
     outlet = FakeOutlet(device == DeviceKind.android);
     final messages = HarrborNotificationController();
     addTearDown(messages.dispose);
-    final module = PhotosModule(library: library, outlet: outlet);
+    module = PhotosModule(
+      library: library,
+      automation: automation,
+      outlet: outlet,
+      pickFiles: ({required bool phone}) async => picked,
+    );
     final host = ModuleHost(
       deviceKind: device,
       settings: settings,
@@ -56,11 +68,23 @@ void main() {
     await settle(tester);
   }
 
-  setUpAll(loadHarrborTestFonts);
+  setUpAll(() async {
+    await loadHarrborTestFonts();
+    HarrborMediaView.standIn = (view) => Material(
+          child: Column(
+            children: [
+              Row(children: [...view.leading, ...view.trailing]),
+              Text('plays ${view.url}${view.loop ? ' again and again' : ''}'),
+            ],
+          ),
+        );
+  });
 
   setUp(() {
     PaintingBinding.instance.imageCache.clear();
     library = FakeLibrary();
+    automation = FakeAutomation();
+    picked = const [];
     settings = SettingsStore();
   });
 
@@ -308,6 +332,16 @@ void main() {
 
   Finder button(String key) => find.byKey(ValueKey(key));
 
+  /// To another place, through the list that a phone opens first.
+  Future<void> go(WidgetTester tester, PhotosSection section) async {
+    if (button('photos_places').evaluate().isNotEmpty) {
+      await tester.tap(button('photos_places'));
+      await settle(tester);
+    }
+    await tester.tap(button('section_${section.name}'));
+    await settle(tester);
+  }
+
   testWidgets('every pixel of a large picture, only where you look', (tester) async {
     await open(tester);
     await tester.tap(tile(3));
@@ -480,19 +514,19 @@ void main() {
     await forget(tester);
   });
 
-  testWidgets('Foto Scale: what to do and where it goes', (tester) async {
+  testWidgets('Automate: what to do and where it goes', (tester) async {
     await open(tester);
     await tester.longPress(tile(1));
     await tester.pumpAndSettle();
-    await tester.tap(button('chosen_foto_scale'));
+    await tester.tap(button('chosen_automate'));
     await tester.pumpAndSettle();
-    await tester.tap(button('foto_scale_album'));
+    await tester.tap(button('work_album'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('A Scene to Remember').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Send'));
+    await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
-    expect(library.done, ['foto scale [p1] upscale_reduce "A Scene to Remember" whole']);
+    expect(library.done, ['work [p1] upscale_reduce "A Scene to Remember" whole']);
     await forget(tester);
   });
 
@@ -521,8 +555,7 @@ void main() {
     await tester.tap(button('photo_back'));
     await settle(tester);
 
-    await tester.tap(find.text('Albums'));
-    await settle(tester);
+    await go(tester, PhotosSection.albums);
     await tester.longPress(button('open_album_a2'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rename'));
@@ -541,7 +574,7 @@ void main() {
     await forget(tester);
   });
 
-  testWidgets('favourites and the trash are beside the albums', (tester) async {
+  testWidgets('the trash, and back out of it', (tester) async {
     await open(tester);
     await tester.tap(tile(2));
     await settle(tester);
@@ -553,11 +586,7 @@ void main() {
     await forget(tester);
     await tester.tap(button('photo_back'));
     await settle(tester);
-    await tester.tap(find.text('Albums'));
-    await settle(tester);
-    await tester.ensureVisible(button('open_album_trash'));
-    await tester.tap(button('open_album_trash'));
-    await settle(tester);
+    await go(tester, PhotosSection.trash);
     await tester.longPress(tile(2));
     await tester.pumpAndSettle();
     await tester.tap(button('chosen_delete'));
@@ -594,8 +623,7 @@ void main() {
 
   testWidgets('albums, and back', (tester) async {
     await open(tester);
-    await tester.tap(find.text('Albums'));
-    await settle(tester);
+    await go(tester, PhotosSection.albums);
     await tester.tap(find.byKey(const ValueKey('open_album_a1')));
     await settle(tester);
     expect(library.asked, contains('pictures a1'));
@@ -614,6 +642,277 @@ void main() {
     await tester.tap(find.text('Try again'));
     await settle(tester);
     expect(tile(0), findsOneWidget);
+  });
+
+  testWidgets('places: a list over the page on a phone', (tester) async {
+    await open(tester);
+    await tester.tap(button('photos_places'));
+    await settle(tester);
+    expect(button('section_automation').hitTestable(), findsOneWidget);
+    await tester.tapAt(const Offset(370, 400));
+    await settle(tester);
+    expect(button('section_automation').hitTestable(), findsNothing);
+    expect(button('photo_pages'), findsNothing, reason: 'the picture there was not opened');
+    await go(tester, PhotosSection.videos);
+    expect(tile(5), findsOneWidget);
+    expect(tile(0), findsNothing);
+    expect(find.text('1:12'), findsOneWidget);
+  });
+
+  testWidgets('places: folded to icons on a PC, and that is kept', (tester) async {
+    await open(tester, size: const Size(1200, 800));
+    expect(find.text('Automation'), findsOneWidget);
+    final before = tester.getTopLeft(tile(0)).dx;
+    await tester.tap(button('panel_fold'));
+    await settle(tester);
+    expect(find.text('Automation'), findsNothing);
+    expect(tester.getTopLeft(tile(0)).dx, lessThan(before - 100));
+    expect(PhotosPrefs(settings, DeviceKind.desktop).panelOpen, isFalse);
+    await go(tester, PhotosSection.favourites);
+    expect(find.text('No favourites yet'), findsOneWidget);
+    module.section.value = PhotosSection.automation;
+    await settle(tester);
+    expect(button('job_2'), findsOneWidget, reason: 'as from a notification');
+  });
+
+  testWidgets('automation: how far each picture is', (tester) async {
+    await open(tester);
+    await go(tester, PhotosSection.automation);
+    expect(find.text("In Gigapixel's queue"), findsOneWidget);
+    expect(find.text('Waiting to upscale'), findsOneWidget);
+    expect(find.text('Reading'), findsOneWidget);
+    expect(find.textContaining('1 picture waits for Gigapixel'), findsOneWidget);
+    await tester.tap(find.text('Finished 1'));
+    await settle(tester);
+    expect(find.text('Reduced from 88.9 MB to 3.0 MB'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Next page'));
+    await tester.tap(find.byTooltip('Next page'));
+    await settle(tester);
+    expect(find.text('2 of 3'), findsOneWidget);
+    await tester.tap(find.text('Failed 1'));
+    await settle(tester);
+    expect(find.text('Not upscaled'), findsOneWidget);
+    await tester.tap(button('retry_6'));
+    await settle(tester);
+    await tester.tap(button('remove_6'));
+    await settle(tester);
+    await tester.tap(button('work_pause'));
+    await settle(tester);
+    expect(automation.done, ['retry 6', 'remove 6', 'change {paused: true}']);
+    expect(find.text('Nothing failed'), findsOneWidget);
+    expect(find.text('Resume'), findsOneWidget);
+    await tester.tap(find.text('To do 3'));
+    await settle(tester);
+    await tester.tap(button('job_3'));
+    await settle(tester);
+    expect(find.text('Saved the original'), findsOneWidget);
+    await tester.tap(find.text('Open picture'));
+    await settle(tester);
+    expect(pageOf(3), findsOneWidget);
+  });
+
+  testWidgets('automation: says so when it cannot be reached', (tester) async {
+    automation.fails = const PhotosException('Automation is not running on your server.');
+    await open(tester);
+    await go(tester, PhotosSection.automation);
+    expect(find.text('Automation is not running on your server.'), findsOneWidget);
+  });
+
+  testWidgets('automation: its settings, and a rule for an album', (tester) async {
+    await open(tester, size: const Size(1200, 1600));
+    await go(tester, PhotosSection.automation);
+    await tester.tap(button('work_settings'));
+    await settle(tester);
+    await tester.tap(button('work_stack_original'));
+    await settle(tester);
+    await tester.tap(button('work_upscale_factor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4 times').last);
+    await settle(tester);
+    expect(automation.done, ['change {stack_original: false}', 'change {upscale_factor: 4}']);
+    await tester.tap(button('rule_add'));
+    await tester.pumpAndSettle();
+    await tester.tap(button('rule_mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reduce size').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add rule').last);
+    await settle(tester);
+    expect(automation.done.last, 'rule a1 reduce');
+    expect(find.text('Reduce size, for everything new'), findsOneWidget);
+    await tester.tap(button('rule_r1'));
+    await settle(tester);
+    expect(find.text('No rules yet'), findsOneWidget);
+    await tester.tap(button('page_back'));
+    await settle(tester);
+    expect(button('job_2'), findsOneWidget);
+  });
+
+  testWidgets('adds files, with an album and something to do', (tester) async {
+    picked = [File('/tmp/new.png'), File('/tmp/known.png'), File('/tmp/notes.txt')];
+    library.refused = {'notes.txt'};
+    final hold = library.holds = Completer<void>();
+    await open(tester);
+    await tester.tap(button('photos_add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('From this phone'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add 3 files'), findsOneWidget);
+    await tester.tap(button('work_mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reduce size').last);
+    await tester.pumpAndSettle();
+    await tester.tap(button('work_album'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A Scene to Remember').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add').last);
+    await settle(tester);
+    expect(find.text('Adding 1 of 3, new.png'), findsOneWidget);
+    hold.complete();
+    await settle(tester);
+    expect(button('upload_bar'), findsNothing);
+    expect(library.done, ['upload new.png "reduce" "a1"', 'upload known.png "reduce" "a1"']);
+    expect(find.text('Added 1 picture'), findsOneWidget);
+    expect(find.text('This kind of file is not a picture or video.'), findsOneWidget);
+    await forget(tester);
+  });
+
+  testWidgets('an upload can be stopped, and a link goes to Automation', (tester) async {
+    picked = [File('/tmp/a.png'), File('/tmp/b.png')];
+    final hold = library.holds = Completer<void>();
+    await open(tester);
+    await tester.tap(button('photos_add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('From this phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add').last);
+    await settle(tester);
+    await tester.tap(button('upload_stop'));
+    hold.complete();
+    await settle(tester);
+    expect(button('upload_bar'), findsNothing);
+    expect(library.done, isEmpty);
+    await tester.tap(button('photos_add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('From a link'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'https://x.com/a/status/1');
+    await tester.tap(find.text('Next'));
+    await settle(tester);
+    await tester.tap(find.text('Add').last);
+    await settle(tester);
+    expect(automation.done, ['link https://x.com/a/status/1 "" ""']);
+    await forget(tester);
+  });
+
+  testWidgets('search', (tester) async {
+    await open(tester);
+    await tester.tap(button('photos_search'));
+    await settle(tester);
+    expect(find.text('Find pictures'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'red');
+    await settle(tester);
+    await settle(tester);
+    expect(tile(1), findsOneWidget);
+    expect(tile(2), findsNothing);
+    await tester.enterText(find.byType(EditableText), 'blue');
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('Nothing found'), findsOneWidget);
+    expect(library.asked.where((a) => a.startsWith('search')), ['search red', 'search blue']);
+  });
+
+  testWidgets('settings change the grid', (tester) async {
+    await open(tester, size: const Size(1200, 1800));
+    expect(find.text('Wed, 30 December 2026'), findsOneWidget);
+    await go(tester, PhotosSection.settings);
+    await tester.tap(button('photos_dates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Month').last);
+    await tester.pumpAndSettle();
+    await tester.tap(button('photos_order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Oldest first').last);
+    await tester.pumpAndSettle();
+    await go(tester, PhotosSection.all);
+    expect(find.text('December 2026'), findsOneWidget);
+    expect(tile(59), findsOneWidget);
+    expect(tester.getTopLeft(tile(59)).dy, lessThan(tester.getTopLeft(tile(50)).dy));
+  });
+
+  testWidgets('settings change the viewer: sides, facts, asking first', (tester) async {
+    await open(tester);
+    PhotosPrefs(settings, DeviceKind.android)
+      ..tapEdges = true
+      ..showFacts = true
+      ..askDelete = true;
+    await tester.tap(tile(2));
+    await settle(tester);
+    expect(find.textContaining('p2.png, '), findsOneWidget);
+    await tester.tapAt(const Offset(370, 420));
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(find.textContaining('p3.png, '), findsOneWidget);
+    await tester.tapAt(const Offset(20, 420));
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(find.textContaining('p2.png, '), findsOneWidget);
+    await tester.tap(button('photo_delete'));
+    await tester.pumpAndSettle();
+    expect(library.done, isEmpty);
+    await tester.tap(find.text('Move to Trash').last);
+    await settle(tester);
+    expect(library.done, ['trash [p2] whole']);
+    await forget(tester);
+  });
+
+  testWidgets('a video plays when it is opened, and its buttons are one tap away', (tester) async {
+    await open(tester);
+    PhotosPrefs(settings, DeviceKind.android).videoLoop = VideoLoop.always;
+    await tester.tap(tile(4));
+    await settle(tester);
+    expect(find.textContaining('plays'), findsNothing);
+    await tester.fling(pages, const Offset(-300, 0), 1500);
+    await settle(tester);
+    expect(find.text('plays p5 again and again'), findsOneWidget);
+    expect(button('photo_delete').hitTestable(), findsNothing);
+    await tester.tap(button('video_stop'));
+    await settle(tester);
+    expect(find.textContaining('plays'), findsNothing);
+    expect(button('photo_delete').hitTestable(), findsOneWidget);
+    await tester.tapAt(const Offset(195, 420));
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    await tester.tap(button('video_back'));
+    await settle(tester);
+    expect(tile(5), findsOneWidget);
+  });
+
+  testWidgets('a slideshow goes on by itself, without the videos', (tester) async {
+    await open(tester);
+    await tester.tap(tile(4));
+    await settle(tester);
+    await tester.tap(button('photo_more'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Slideshow'));
+    await settle(tester);
+    Finder slide(int n) => find.byWidgetPredicate(
+          (w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('slide_p${n}_'),
+        );
+    expect(slide(4), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    await settle(tester);
+    expect(slide(6), findsOneWidget, reason: 'the fifth is a video');
+    await tester.tapAt(const Offset(195, 420));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(button('slides_play'));
+    await tester.pump(const Duration(seconds: 12));
+    expect(slide(6), findsOneWidget, reason: 'paused');
+    await tester.tap(button('slides_back'));
+    await settle(tester);
+    expect(pageOf(4), findsOneWidget);
   });
 
   for (final golden in [HarrborGoldenSize.phone, HarrborGoldenSize.desktop]) {
@@ -639,16 +938,30 @@ void main() {
       await settle(tester);
       await tester.tap(find.byKey(const ValueKey('photo_back')));
       await settle(tester);
-      await tester.tap(find.text('Albums'));
-      await settle(tester);
+      await go(tester, PhotosSection.albums);
       await matches('albums');
-      await tester.tap(find.text('All'));
-      await settle(tester);
+      await go(tester, PhotosSection.all);
       await tester.longPress(tile(0));
       await tester.pumpAndSettle();
       await tester.tap(tile(1));
       await tester.pumpAndSettle();
       await matches('chosen');
+      await tester.tap(button('chosen_done'));
+      await tester.pumpAndSettle();
+      if (golden == HarrborGoldenSize.phone) {
+        await tester.tap(button('photos_places'));
+        await settle(tester);
+        await matches('places');
+        await tester.tap(button('panel_fold'));
+        await settle(tester);
+      }
+      await go(tester, PhotosSection.automation);
+      await matches('automation');
+      await tester.tap(button('work_settings'));
+      await settle(tester);
+      await matches('automation_settings');
+      await go(tester, PhotosSection.settings);
+      await matches('settings');
     });
   }
 }

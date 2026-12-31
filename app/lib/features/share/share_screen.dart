@@ -9,7 +9,7 @@ import '../../services/share_inbox.dart';
 import '../settings/settings_page.dart';
 
 /// Where to put what was shared from another app on the phone. What can be done
-/// with a picture comes from the server, so it changes with Foto Scale.
+/// with a picture comes from the server, so it changes with Automation in Photos.
 class ShareScreen extends StatefulWidget {
   const ShareScreen({
     super.key,
@@ -43,7 +43,7 @@ class ShareScreen extends StatefulWidget {
   final ValueChanged<bool>? onSending;
   final ValueChanged<String>? onUsed;
 
-  /// The numbers they got in Foto Scale.
+  /// The numbers they got in Automation.
   final ValueChanged<List<int>>? onSent;
 
   /// Everything was sent; says where.
@@ -84,7 +84,7 @@ class _ShareScreenState extends State<ShareScreen> {
           HarrborOption(value: '${a['id']}', label: '${a['name']}'),
       ];
 
-  /// None once the album is no longer in Immich.
+  /// None once the album is gone.
   String get _albumNow => _albums.any((a) => a.value == _album) ? _album : '';
 
   @override
@@ -103,7 +103,7 @@ class _ShareScreenState extends State<ShareScreen> {
       setState(() => _targets = got);
       final chosen = _ways.where((w) => w['id'] == widget.choice).firstOrNull;
       if (chosen != null && got['ready'] == true && _send == null) {
-        _toImmich(chosen);
+        _toPhotos(chosen);
       }
     } catch (_) {
       if (mounted) {
@@ -162,13 +162,13 @@ class _ShareScreenState extends State<ShareScreen> {
     return n == 1 ? '1 $one' : '$n ${one}s';
   }
 
-  void _toImmich(Map<Object?, Object?> way) {
+  void _toPhotos(Map<Object?, Object?> way) {
     final id = '${way['id']}';
     final album = _albumNow;
     widget.onUsed?.call(id);
     widget.onAlbum?.call(_album);
     unawaited(_start(
-      '${way['to'] ?? 'Immich'}',
+      '${way['to'] ?? 'Photos'}',
       (f, _) async {
         final job = await widget.client.sharePicture(
           f.file,
@@ -261,7 +261,7 @@ class _ShareScreenState extends State<ShareScreen> {
     return [
       if (_pictures)
         SettingsGroup(
-          title: 'Immich',
+          title: 'Photos',
           children: [
             if (ready && albums.isNotEmpty)
               HarrborSettingsRow(
@@ -284,7 +284,7 @@ class _ShareScreenState extends State<ShareScreen> {
                   title: '${way['title']}',
                   subtitle: way['about'] as String?,
                   opensPage: true,
-                  onTap: () => _toImmich(way),
+                  onTap: () => _toPhotos(way),
                 )
             else
               HarrborSettingsRow(

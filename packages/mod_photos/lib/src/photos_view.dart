@@ -1,47 +1,109 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'automation.dart';
+import 'automation_view.dart';
 import 'library.dart';
 import 'photo_actions.dart';
 import 'photo_grid.dart';
 import 'photo_viewer.dart';
+import 'photos_panel.dart';
+import 'photos_prefs.dart';
+import 'photos_settings.dart';
+import 'slideshow.dart';
+import 'uploads.dart';
 
-/// Photos: all pictures, or the albums and the pictures in one.
+/// Photos: a list of places at the side, and the one that is chosen.
 class PhotosView extends StatefulWidget {
   const PhotosView({
     super.key,
     required this.library,
+    required this.automation,
+    required this.uploads,
+    required this.section,
     required this.connection,
     required this.settings,
     required this.device,
     this.outlet = const SendOut(),
+    this.pickFiles = pickPhotoFiles,
   });
 
   final PhotoLibrary library;
+  final Automation automation;
+
+  /// Goes on while Photos is closed.
+  final Uploads uploads;
+
+  /// Can be changed from outside, by a notification for example.
+  final ValueNotifier<PhotosSection> section;
   final HarrborConnectionController connection;
   final SettingsStore settings;
   final DeviceKind device;
   final SendOut outlet;
+  final Future<List<File>> Function({required bool phone}) pickFiles;
 
-  static const String sizeKey = 'photos.grid_size';
+  /// From this width on the places are always there.
+  static const double wide = 760;
 
   @override
   State<PhotosView> createState() => _PhotosViewState();
 }
 
+/// Lets you choose pictures and videos on this device.
+Future<List<File>> pickPhotoFiles({required bool phone}) async {
+  final picked = await FilePicker.pickFiles(
+    dialogTitle: 'Add to Photos',
+    // Windows' own filter leaves out AVIF, HEIC and RAW.
+    type: phone ? FileType.media : FileType.any,
+  );
+  return [
+    for (final f in picked)
+      if (f.path case final path?) File(path),
+  ];
+}
+
 class _PhotosViewState extends State<PhotosView> {
-  bool _albumsPage = false;
+  late final prefs = PhotosPrefs(widget.settings, widget.device);
+  late final _feed = WorkFeed(widget.automation);
+  late final StreamSubscription<UploadResult> _results;
   Album? _album;
+  bool _workSettings = false;
+  bool _drawer = false;
+  bool _dragged = false;
   bool _wasConnected = false;
+
+  /// Counts up to ask for everything again.
+  final _again = ValueNotifier<int>(0);
+
+  PhotosSection get _section => widget.section.value;
+
+  late final _do = PhotoActions(
+    context: context,
+    library: widget.library,
+    refresh: _refresh,
+    outlet: widget.outlet,
+    prefs: prefs,
+  );
+
+  Future<void> _refresh() async {
+    if (mounted) _again.value++;
+    await _feed.refresh();
+  }
 
   @override
   void initState() {
     super.initState();
     _wasConnected = widget.connection.isConnected;
     widget.connection.addListener(_connected);
+    widget.section.addListener(_moved);
+    _results = widget.uploads.results.listen(_uploaded);
+    _feed.watch(often: false);
     // Room for the pictures around the one you look at, so nothing is decoded twice.
     final cache = PaintingBinding.instance.imageCache;
     final room = (widget.device == DeviceKind.desktop ? 500 : 256) << 20;
@@ -50,83 +112,535 @@ class _PhotosViewState extends State<PhotosView> {
 
   @override
   void dispose() {
+    unawaited(_results.cancel());
+    widget.section.removeListener(_moved);
     widget.connection.removeListener(_connected);
+    _feed.dispose();
+    _again.dispose();
     super.dispose();
   }
 
   /// Asks again once the server can be reached.
   void _connected() {
     final now = widget.connection.isConnected;
-    if (now && !_wasConnected && mounted) setState(() {});
+    if (now && !_wasConnected && mounted) unawaited(_refresh());
     _wasConnected = now;
   }
 
-  int? get _size {
-    final size = widget.settings.resolve<int>(PhotosView.sizeKey, device: widget.device, fallback: -1);
-    return size < 0 ? null : size;
+  void _moved() => setState(() {
+        _album = null;
+        _workSettings = false;
+        _drawer = false;
+      });
+
+  void _go(PhotosSection section) {
+    // Pressed again it goes back to the start of the place.
+    if (section == _section) return _moved();
+    widget.section.value = section;
+  }
+
+  void _uploaded(UploadResult result) {
+    if (!mounted) return;
+    unawaited(_refresh());
+    final (:added, :known, :failed, :problem) = result;
+    if (failed.isNotEmpty) {
+      showHarrborToast(
+        context,
+        title: '${PhotoActions.many(failed.length)} not added',
+        message: problem,
+        icon: Icons.error_outline_rounded,
+        actionLabel: 'Try again',
+        onAction: () => widget.uploads.add(failed),
+      );
+    }
+    if (added + known > 0) {
+      showHarrborToast(
+        context,
+        title: added == 0 ? 'Already in Photos' : 'Added ${PhotoActions.many(added)}',
+        message: known > 0 && added > 0
+            ? '${PhotoActions.many(known)} ${known == 1 ? 'was' : 'were'} already there.'
+            : '',
+      );
+    }
+  }
+
+  Future<void> _addFiles([List<File>? files]) async {
+    final chosen =
+        files ?? await widget.pickFiles(phone: widget.device == DeviceKind.android);
+    if (chosen.isEmpty || !mounted) return;
+    final order = await _do.askForNew(
+      title: 'Add ${chosen.length == 1 ? '1 file' : '${chosen.length} files'}',
+      message: chosen.length == 1 ? chosen.single.uri.pathSegments.last : null,
+      inside: _album,
+    );
+    if (order == null) return;
+    widget.uploads.add([
+      for (final file in chosen) Upload(file, mode: order.mode, album: order.album),
+    ]);
+  }
+
+  void _add(BuildContext button) {
+    final box = button.findRenderObject()! as RenderBox;
+    unawaited(
+      showHarrborMenu(
+        context,
+        position: box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+        items: [
+          HarrborMenuItem(
+            label: 'From this ${widget.device == DeviceKind.android ? 'phone' : 'PC'}',
+            icon: Icons.upload_rounded,
+            onSelected: () => unawaited(_addFiles()),
+          ),
+          HarrborMenuItem(
+            label: 'From a link',
+            icon: Icons.link_rounded,
+            onSelected: () => unawaited(_do.addLink(widget.automation, inside: _album)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Opens a picture that Automation worked on.
+  Future<void> _openPicture(String id) async {
+    try {
+      final all = arranged(await widget.library.pictures(), prefs);
+      var at = all.indexWhere((p) => p.id == id);
+      if (at < 0) {
+        final stack = {for (final f in (await widget.library.details(id)).stack) f.id};
+        at = all.indexWhere((p) => stack.contains(p.id));
+      }
+      if (!mounted) return;
+      if (at < 0) throw const PhotosException('It is not in Photos any more.');
+      final shown = ValueNotifier(all);
+      await openPhotoViewer(
+        context,
+        actions: _do,
+        pictures: shown,
+        index: at,
+        hero: (p) => 'work ${p.id}',
+      );
+      shown.dispose();
+    } on PhotosException catch (error) {
+      if (!mounted) return;
+      showHarrborToast(
+        context,
+        title: 'Not opened',
+        message: error.message,
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
+  Widget _header(String title, {Widget? trailing, bool page = false, required bool wide}) =>
+      _Header(
+        title: title,
+        trailing: trailing,
+        onPlaces: wide || page ? null : () => setState(() => _drawer = true),
+      );
+
+  Widget _tools({required bool wide}) => Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          if (!wide)
+            HarrborIconButton(
+              key: const ValueKey('photos_search'),
+              icon: Icons.search_rounded,
+              label: 'Search',
+              onPressed: () => _go(PhotosSection.search),
+            ),
+          Builder(
+            builder: (button) => HarrborIconButton(
+              key: const ValueKey('photos_add'),
+              icon: Icons.add_rounded,
+              label: 'Add',
+              onPressed: () => _add(button),
+            ),
+          ),
+        ],
+      );
+
+  Widget _place({required bool wide}) {
+    Widget pictures({Album? album, bool videos = false}) => _Pictures(
+          key: ValueKey('pictures_${_section.name}'),
+          owner: this,
+          album: album,
+          videos: videos,
+          header: _header(
+            _section.label,
+            wide: wide,
+            trailing: album == Album.trash ? null : _tools(wide: wide),
+          ),
+        );
+    switch (_section) {
+      case PhotosSection.all:
+        return pictures();
+      case PhotosSection.favourites:
+        return pictures(album: Album.favourites);
+      case PhotosSection.videos:
+        return pictures(videos: true);
+      case PhotosSection.trash:
+        return pictures(album: Album.trash);
+      case PhotosSection.search:
+        return _Search(owner: this, header: (field) => _header('Search', wide: wide, trailing: field));
+      case PhotosSection.settings:
+        return PhotosSettings(prefs: prefs, header: _header('Settings', wide: wide));
+      case PhotosSection.albums:
+        final album = _album;
+        if (album == null) {
+          return _Albums(
+            owner: this,
+            header: _header('Albums', wide: wide, trailing: _tools(wide: wide)),
+            onOpen: (album) => setState(() => _album = album),
+          );
+        }
+        return HarrborSubpage(
+          onBack: () => setState(() => _album = null),
+          child: _Pictures(
+            key: ValueKey('album_${album.id}'),
+            owner: this,
+            album: album,
+            header: _header(album.name, wide: wide, page: true, trailing: _tools(wide: true)),
+          ),
+        );
+      case PhotosSection.automation:
+        if (_workSettings) {
+          return HarrborSubpage(
+            onBack: () => setState(() => _workSettings = false),
+            child: AutomationSettings(
+              automation: widget.automation,
+              library: widget.library,
+              outlet: widget.outlet,
+              header: _header('Automation settings', wide: wide, page: true),
+            ),
+          );
+        }
+        return AutomationView(
+          feed: _feed,
+          header: (trailing) => _header('Automation', wide: wide, trailing: trailing),
+          onAdd: _add,
+          onSettings: () => setState(() => _workSettings = true),
+          onPicture: (id) => unawaited(_openPicture(id)),
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final album = _album;
-    final pages = HarrborSegmented<bool>(
-      options: const [
-        HarrborOption(value: false, label: 'All'),
-        HarrborOption(value: true, label: 'Albums'),
-      ],
-      value: _albumsPage,
-      onChanged: (albums) => setState(() => _albumsPage = albums),
-    );
-    final Widget page;
-    if (album != null) {
-      page = HarrborSubpage(
-        onBack: () => setState(() => _album = null),
-        child: _Pictures(
-          key: ValueKey('album_${album.id}'),
-          owner: this,
-          album: album,
-          header: _Header(title: album.name),
-        ),
-      );
-    } else if (_albumsPage) {
-      page = _Albums(
-        owner: this,
-        header: _Header(title: 'Photos', trailing: pages),
-        onOpen: (album) => setState(() => _album = album),
-      );
-    } else {
-      page = _Pictures(
-        key: const ValueKey('all_pictures'),
-        owner: this,
-        header: _Header(title: 'Photos', trailing: pages),
-      );
-    }
+    final t = HarrborTheme.tokensOf(context);
     return HarrborBackHandler(
       onBack: () {
-        if (_album == null) return false;
-        setState(() => _album = null);
+        if (_drawer) {
+          setState(() => _drawer = false);
+        } else if (_album != null || _workSettings) {
+          _moved();
+        } else if (_section != PhotosSection.all) {
+          widget.section.value = PhotosSection.all;
+        } else {
+          return false;
+        }
         return true;
       },
-      child: page,
+      child: LayoutBuilder(
+        builder: (context, space) {
+          final wide = space.maxWidth >= PhotosView.wide;
+          Widget panel({required bool open, required VoidCallback onFold}) => ListenableBuilder(
+                listenable: _feed,
+                builder: (context, _) => PhotosPanel(
+                  section: _section,
+                  onSection: _go,
+                  open: open,
+                  onFold: onFold,
+                  work: _feed.open,
+                ),
+              );
+          final page = Column(
+            children: [
+              Expanded(child: _place(wide: wide)),
+              _UploadBar(uploads: widget.uploads),
+            ],
+          );
+          final Widget body;
+          if (wide) {
+            body = Row(
+              children: [
+                panel(
+                  open: prefs.panelOpen,
+                  onFold: () => setState(() => prefs.panelOpen = !prefs.panelOpen),
+                ),
+                VerticalDivider(width: 0.5, thickness: 0.5, color: t.borderSubtle),
+                Expanded(child: page),
+              ],
+            );
+          } else {
+            body = Stack(
+              children: [
+                Positioned.fill(child: page),
+                if (_drawer)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      key: const ValueKey('places_outside'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _drawer = false),
+                    ),
+                  ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    ignoring: !_drawer,
+                    child: ExcludeSemantics(
+                      excluding: !_drawer,
+                      child: AnimatedSlide(
+                        offset: _drawer ? Offset.zero : const Offset(-1.05, 0),
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        child: GestureDetector(
+                          onHorizontalDragEnd: (d) {
+                            if ((d.primaryVelocity ?? 0) < -150) setState(() => _drawer = false);
+                          },
+                          child: Material(
+                            key: const ValueKey('places'),
+                            color: t.menuFill.withAlpha(255),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.horizontal(
+                                right: Radius.circular(t.radiusWindow),
+                              ),
+                              side: BorderSide(color: t.glassBorder),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                bottom: MediaQuery.paddingOf(context).bottom,
+                              ),
+                              child: panel(
+                                open: true,
+                                onFold: () => setState(() => _drawer = false),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+          if (widget.device != DeviceKind.desktop) return body;
+          return DropTarget(
+            onDragEntered: (_) => setState(() => _dragged = true),
+            onDragExited: (_) => setState(() => _dragged = false),
+            onDragDone: (details) {
+              setState(() => _dragged = false);
+              final files = [
+                for (final item in details.files)
+                  if (FileSystemEntity.isFileSync(item.path)) File(item.path),
+              ];
+              if (files.isNotEmpty) unawaited(_addFiles(files));
+            },
+            child: Stack(
+              children: [
+                Positioned.fill(child: body),
+                if (_dragged)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: t.brandLightest, width: 2),
+                          borderRadius: BorderRadius.circular(t.radiusWindow),
+                        ),
+                        child: Center(
+                          child: HarrborStatusBadge(
+                            label: _album == null ? 'Drop to add' : 'Drop to add to ${_album!.name}',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.title, this.trailing});
+  const _Header({required this.title, this.trailing, this.onPlaces});
 
   final String title;
   final Widget? trailing;
+
+  /// Opens the list of places, where that is not always there.
+  final VoidCallback? onPlaces;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, space) => Padding(
           padding: HarrborWindow.contentPadding(space.maxWidth).copyWith(bottom: 14),
-          child: SizedBox(
-            width: double.infinity,
-            child: HarrborWindowHeader(title: title, trailing: trailing),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (onPlaces != null) ...[
+                HarrborIconButton(
+                  key: const ValueKey('photos_places'),
+                  icon: Icons.menu_rounded,
+                  label: 'Places',
+                  onPressed: onPlaces,
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(child: HarrborWindowHeader(title: title, trailing: trailing)),
+            ],
           ),
         ),
+      );
+}
+
+/// How far the uploads are, below everything else in Photos.
+class _UploadBar extends StatelessWidget {
+  const _UploadBar({required this.uploads});
+
+  final Uploads uploads;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: uploads,
+        builder: (context, _) {
+          final now = uploads.now;
+          if (now == null) return const SizedBox.shrink();
+          final t = HarrborTheme.tokensOf(context);
+          final count = uploads.total == 1 ? '' : '${uploads.done + 1} of ${uploads.total}, ';
+          return Padding(
+            key: const ValueKey('upload_bar'),
+            padding: EdgeInsets.fromLTRB(18, 8, 10, 8 + MediaQuery.paddingOf(context).bottom),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        // All of it is there: the server puts it in its place.
+                        now.part >= 1 ? 'Finishing $count${now.name}' : 'Adding $count${now.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: t.textSecondary, fontSize: 13),
+                      ),
+                      const SizedBox(height: 7),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: uploads.part,
+                          minHeight: 4,
+                          color: t.accent,
+                          backgroundColor: t.meterTrack,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                HarrborIconButton(
+                  key: const ValueKey('upload_stop'),
+                  icon: Icons.close_rounded,
+                  label: 'Stop',
+                  onPressed: uploads.stop,
+                ),
+              ],
+            ),
+          );
+        },
+      );
+}
+
+/// Pictures in the order that is set, and only the videos if [videos]. The same
+/// list again for the same question, so nothing is laid out anew.
+List<Picture> arranged(List<Picture> all, PhotosPrefs prefs, {bool videos = false}) {
+  if (!videos && !prefs.oldestFirst) return all;
+  final known = _arranged[all];
+  if (known != null && known.oldest == prefs.oldestFirst && known.videos == videos) {
+    return known.pictures;
+  }
+  var pictures = [for (final p in all) if (!videos || p.isVideo) p];
+  if (prefs.oldestFirst) pictures = pictures.reversed.toList();
+  _arranged[all] = (oldest: prefs.oldestFirst, videos: videos, pictures: pictures);
+  return pictures;
+}
+
+final _arranged = Expando<({bool oldest, bool videos, List<Picture> pictures})>();
+
+class _Search extends StatefulWidget {
+  const _Search({required this.owner, required this.header});
+
+  final _PhotosViewState owner;
+  final Widget Function(Widget field) header;
+
+  @override
+  State<_Search> createState() => _SearchState();
+}
+
+class _SearchState extends State<_Search> {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  Timer? _typing;
+  String _words = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _typing?.cancel();
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          widget.header(
+            SizedBox(
+              width: 320,
+              child: HarrborSearchField(
+                controller: _text,
+                focusNode: _focus,
+                hintText: 'Name, album, tag, date or camera',
+                onChanged: (words) {
+                  _typing?.cancel();
+                  _typing = Timer(const Duration(milliseconds: 300), () {
+                    if (mounted) setState(() => _words = words.trim());
+                  });
+                },
+              ),
+            ),
+          ),
+          Expanded(
+            child: _words.isEmpty
+                ? const HarrborEmptyState(
+                    icon: Icons.search_rounded,
+                    title: 'Find pictures',
+                    message: 'For example a file name, an album and a month: '
+                        'wallpapers december 2026.',
+                  )
+                : _Pictures(
+                    key: ValueKey('search_$_words'),
+                    owner: widget.owner,
+                    words: _words,
+                    header: const SizedBox.shrink(),
+                  ),
+          ),
+        ],
       );
 }
 
@@ -139,10 +653,16 @@ mixin _Asks<T extends StatefulWidget, R> on State<T> {
   Future<R?> kept();
   Future<R> ask();
 
+  /// Says that something changed.
+  Listenable get news;
+
+  void _heard() => unawaited(refresh());
+
   @override
   void initState() {
     super.initState();
     unawaited(_start());
+    news.addListener(_heard);
     // Costs next to nothing while nothing changes, see `ETag` in photos.py.
     _again = Timer.periodic(const Duration(seconds: 30), (_) {
       if (WidgetsBinding.instance.lifecycleState case null || AppLifecycleState.resumed) {
@@ -153,6 +673,7 @@ mixin _Asks<T extends StatefulWidget, R> on State<T> {
 
   @override
   void dispose() {
+    news.removeListener(_heard);
     _again?.cancel();
     super.dispose();
   }
@@ -201,11 +722,22 @@ mixin _Asks<T extends StatefulWidget, R> on State<T> {
 }
 
 class _Pictures extends StatefulWidget {
-  const _Pictures({super.key, required this.owner, required this.header, this.album});
+  const _Pictures({
+    super.key,
+    required this.owner,
+    required this.header,
+    this.album,
+    this.videos = false,
+    this.words = '',
+  });
 
   final _PhotosViewState owner;
   final Widget header;
   final Album? album;
+  final bool videos;
+
+  /// Searches for them.
+  final String words;
 
   @override
   State<_Pictures> createState() => _PicturesState();
@@ -223,14 +755,21 @@ class _PicturesState extends State<_Pictures> with _Asks<_Pictures, List<Picture
     library: _library,
     refresh: refresh,
     outlet: widget.owner.widget.outlet,
+    prefs: _prefs,
   );
+
+  @override
+  late final Listenable news = widget.owner._again;
+
+  PhotosPrefs get _prefs => widget.owner.prefs;
+  List<Picture> get _pictures => arranged(answer!, _prefs, videos: widget.videos);
 
   Album? get _album => widget.album;
   bool get _inTrash => _album == Album.trash;
 
   @override
   void arrived(List<Picture> now) {
-    _shown.value = now;
+    _shown.value = _pictures;
     final there = {for (final p in now) p.id};
     if (!there.containsAll(_chosen)) setState(() => _chosen = _chosen.intersection(there));
   }
@@ -246,22 +785,22 @@ class _PicturesState extends State<_Pictures> with _Asks<_Pictures, List<Picture
   /// Does something with what is chosen, and is done choosing when it worked.
   Future<void> _with(Future<bool> Function(List<String> pictures) work) async {
     // In the order they are shown.
-    final pictures = [for (final p in answer!) if (_chosen.contains(p.id)) p.id];
+    final pictures = [for (final p in _pictures) if (_chosen.contains(p.id)) p.id];
     if (pictures.isNotEmpty && await work(pictures) && mounted) _choose(const {});
   }
 
   List<PictureRef> _refs(List<String> pictures) => [
-        for (final p in answer!)
+        for (final p in _pictures)
           if (pictures.contains(p.id)) (id: p.id, version: p.version),
       ];
 
   List<_Deed> _deeds() {
     final album = _album;
     final one = _chosen.length == 1
-        ? answer!.where((p) => p.id == _chosen.first).firstOrNull
+        ? _pictures.where((p) => p.id == _chosen.first).firstOrNull
         : null;
     final allFavourite =
-        answer!.where((p) => _chosen.contains(p.id)).every((p) => p.favourite);
+        _pictures.where((p) => _chosen.contains(p.id)).every((p) => p.favourite);
     if (_inTrash) {
       return [
         _Deed('restore', 'Restore', Icons.restore_from_trash_outlined, () => _with(_do.restore)),
@@ -283,10 +822,10 @@ class _PicturesState extends State<_Pictures> with _Asks<_Pictures, List<Picture
       ),
       _Deed('album', 'Add to album', Icons.add_photo_alternate_outlined, () => _with(_do.addToAlbum)),
       _Deed(
-        'foto_scale',
-        'Send to Foto Scale',
-        Icons.hd_outlined,
-        () => _with((p) => _do.fotoScale(p, inside: album)),
+        'automate',
+        'Automate',
+        Icons.auto_awesome_outlined,
+        () => _with((p) => _do.automate(p, inside: album)),
       ),
       if (_chosen.length > 1)
         _Deed('stack', 'Stack', Icons.filter_none_rounded, () => _with(_do.stack)),
@@ -302,6 +841,21 @@ class _PicturesState extends State<_Pictures> with _Asks<_Pictures, List<Picture
         allFavourite ? 'Not a favourite' : 'Favourite',
         allFavourite ? Icons.heart_broken_outlined : Icons.favorite_border_rounded,
         () => _with((p) => _do.favourite(p, on: !allFavourite)),
+        rare: true,
+      ),
+      _Deed(
+        'slides',
+        'Slideshow',
+        Icons.slideshow_rounded,
+        () => _with((chosen) async {
+          await openSlideshow(
+            context,
+            library: _library,
+            prefs: _prefs,
+            pictures: [for (final p in _pictures) if (chosen.contains(p.id)) p],
+          );
+          return false;
+        }),
         rare: true,
       ),
       if (_do.canShare)
@@ -347,7 +901,7 @@ class _PicturesState extends State<_Pictures> with _Asks<_Pictures, List<Picture
               HarrborMenuItem(
                 label: 'Choose all',
                 icon: Icons.select_all_rounded,
-                onSelected: () => _choose({for (final p in answer!) p.id}),
+                onSelected: () => _choose({for (final p in _pictures) p.id}),
               ),
           ],
         ),
@@ -356,16 +910,19 @@ class _PicturesState extends State<_Pictures> with _Asks<_Pictures, List<Picture
   PhotoLibrary get _library => widget.owner.widget.library;
 
   @override
-  Future<List<Picture>?> kept() => _library.keptPictures(album: widget.album?.id);
+  Future<List<Picture>?> kept() async =>
+      widget.words.isEmpty ? _library.keptPictures(album: widget.album?.id) : null;
 
   @override
-  Future<List<Picture>> ask() => _library.pictures(album: widget.album?.id);
+  Future<List<Picture>> ask() => widget.words.isEmpty
+      ? _library.pictures(album: widget.album?.id)
+      : _library.search(widget.words);
 
-  Object _hero(Picture picture) => 'picture ${widget.album?.id} ${picture.id}';
+  Object _hero(Picture picture) => 'picture ${widget.album?.id} ${widget.words} ${picture.id}';
 
   @override
   Widget build(BuildContext context) {
-    final pictures = answer;
+    final pictures = answer == null ? null : _pictures;
     if (pictures == null || pictures.isEmpty) {
       return waiting(
         widget.header,
@@ -374,18 +931,21 @@ class _PicturesState extends State<_Pictures> with _Asks<_Pictures, List<Picture
             ? 'The trash is empty'
             : _album == Album.favourites
                 ? 'No favourites yet'
-                : 'No pictures yet',
+                : widget.words.isNotEmpty
+                    ? 'Nothing found'
+                    : widget.videos
+                        ? 'No videos yet'
+                        : 'No pictures yet',
       );
     }
-    final photos = widget.owner.widget;
     final grid = PhotoGrid(
       key: _grid,
       library: _library,
       pictures: pictures,
       header: widget.header,
-      size: widget.owner._size,
-      onSize: (size) =>
-          photos.settings.setDeviceOverride<int>(PhotosView.sizeKey, photos.device, size),
+      size: _prefs.gridSize,
+      onSize: (size) => _prefs.gridSize = size,
+      look: GridLook.of(_prefs),
       hero: _hero,
       onRefresh: refresh,
       selected: _chosen,
@@ -543,10 +1103,17 @@ class _Albums extends StatefulWidget {
 
 class _AlbumsState extends State<_Albums> with _Asks<_Albums, List<Album>> {
   PhotoLibrary get _library => widget.owner.widget.library;
-  late final _do = PhotoActions(context: context, library: _library, refresh: refresh);
+  late final _do = PhotoActions(
+    context: context,
+    library: _library,
+    refresh: refresh,
+    prefs: widget.owner.prefs,
+  );
+
+  @override
+  late final Listenable news = widget.owner._again;
 
   void _menu(Album album, Offset position) {
-    if (!album.isYours) return;
     unawaited(
       showHarrborMenu(
         context,
@@ -579,7 +1146,7 @@ class _AlbumsState extends State<_Albums> with _Asks<_Albums, List<Album>> {
     final yours = answer;
     if (yours == null) return waiting(widget.header, empty: false, nothing: '');
     // The last one, null, makes a new one.
-    final albums = <Album?>[...yours, null, Album.favourites, Album.trash];
+    final albums = <Album?>[...yours, null];
     final t = HarrborTheme.tokensOf(context);
     return RefreshIndicator(
       onRefresh: refresh,
@@ -618,12 +1185,9 @@ class _AlbumsState extends State<_Albums> with _Asks<_Albums, List<Album>> {
                                   color: t.surfaceSubtle,
                                   child: Center(
                                     child: Icon(
-                                      switch (album) {
-                                        null => Icons.add_rounded,
-                                        Album.favourites => Icons.favorite_border_rounded,
-                                        Album.trash => Icons.delete_outline_rounded,
-                                        _ => Icons.photo_album_outlined,
-                                      },
+                                      album == null
+                                          ? Icons.add_rounded
+                                          : Icons.photo_album_outlined,
                                       color: t.textMuted,
                                     ),
                                   ),
@@ -650,7 +1214,7 @@ class _AlbumsState extends State<_Albums> with _Asks<_Albums, List<Album>> {
                         ),
                       ),
                       Text(
-                        album != null && album.isYours ? PhotoActions.many(album.count) : '',
+                        album != null ? PhotoActions.many(album.count) : '',
                         style: TextStyle(color: t.textMuted, fontSize: 12.5),
                       ),
                     ],

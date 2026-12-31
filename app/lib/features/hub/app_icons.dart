@@ -148,7 +148,8 @@ List<HubItem> hubItems({
         supported: a.isSupportedOn(look.device),
       ),
     for (final a in serverApps)
-      if (a.url.isNotEmpty)
+      // The program behind Automation in Photos, which has all it can do.
+      if (a.url.isNotEmpty && !a.urn.startsWith('foto-scale:'))
         make(
           '${HubItem.serverPrefix}${a.urn}',
           a.name,

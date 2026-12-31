@@ -9,7 +9,7 @@ import android.widget.Toast
 import kotlin.concurrent.thread
 
 /**
- * Harrbor in Android's share menu. Pictures are sent at once, the way Foto Scale's
+ * Harrbor in Android's share menu. Pictures are sent at once, the way Automation's
  * settings say, and nothing opens. Whatever needs a question goes on to
  * [ShareSheetActivity].
  */
@@ -41,7 +41,7 @@ class ShareActivity : Activity() {
                     ask()
                 } else {
                     if (kept > 0) SendJob.start(this)
-                    val where = plan.albumName.ifEmpty { "Immich" }
+                    val where = plan.albumName.ifEmpty { "Photos" }
                     val what = if (kept == 1) "1 picture" else "$kept pictures"
                     say(if (kept == 0) "These pictures could not be read." else "Sending $what to $where")
                 }

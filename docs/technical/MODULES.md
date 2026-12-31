@@ -20,7 +20,5 @@ Defined in `packages/harrbor_core/lib/src/module_contract.dart`:
 | Package | Class | Protected | Key Components |
 | :--- | :--- | :--- | :--- |
 | `mod_system` | `SystemModule` | Yes | `SystemDataSource`, `PreviewSystemDataSource`, bento gauges, log console, backup & Umbrel watcher |
-| `mod_photos` | `PhotosModule` | No | `PhotoLibrary` (all it knows about where pictures are kept), `ServerPhotoLibrary` (Harrbor's server, keeps what was seen on the device), `GridLayout`, `PhotoGrid`, `PhotoViewer`, `CompareView`, `SharpParts` (every pixel), `PhotoActions`; zooming by `aves_magnifier`. Server: `photos.py`, whose `Library` is Immich today |
+| `mod_photos` | `PhotosModule` | No | `PhotoLibrary` (all it knows about where pictures are kept), `ServerPhotoLibrary` (Harrbor's server, keeps what was seen on the device), `GridLayout`, `PhotoGrid`, `PhotoViewer`, `CompareView`, `SharpParts` (every pixel), `PhotoActions`, `PhotosPanel` (the places), `Automation` with `ServerAutomation` and `AutomationView` (upscaling and reducing), `Uploads`, `Slideshow`, `PhotosPrefs`; zooming by `aves_magnifier`. Server: `photos.py`, whose `Library` is Immich today, and `automation.py`, which has the rules for albums and passes the rest to Foto Scale |
 | `mod_files` | `FilesModule` | No | `DriveRepository`, `SignedOutDriveRepository` (nothing shown until sign-in), `SampleDriveRepository` (tests only), viewers, uploads, search, Trash, 3-column desktop / mobile sheet, read-only work root |
-| `mod_photos` | `PhotosModule` | No | `PhotoLibrarySource`, `SampleImmichPhotoSource`, zoom density grid, swipe viewer, compare slider |
-| `mod_fotosuper` | `FotoSuperModule` | No | `FotoQueueController`, `GigapixelModel`, `GigapixelScale`, `WorkerStartupMode`, retry/clear actions |

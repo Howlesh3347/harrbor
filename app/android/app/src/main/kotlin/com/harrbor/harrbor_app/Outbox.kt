@@ -34,7 +34,7 @@ object Outbox {
     }
 
     /**
-     * How to send without asking. Null when Foto Scale says to ask, when it is not
+     * How to send without asking. Null when Automation is set to ask, when it is not
      * known yet, or for a choice that is not offered.
      */
     fun plan(context: Context, chosen: String?): Plan? = try {
@@ -129,7 +129,7 @@ class SendJob : JobService() {
         NOTICE,
         title,
         message,
-        Notifications.opens(this, "immich"),
+        Notifications.opens(this, "harrbor:photos"),
         working = working,
     )
 
@@ -138,7 +138,7 @@ class SendJob : JobService() {
         val jobs = mutableListOf<Int>()
         val refused = mutableListOf<String>()
         val asked = HarrborServer.of(this) ?: return true
-        // What was changed in Foto Scale a moment ago counts.
+        // What was changed in Automation a moment ago counts.
         Outbox.refresh(this, asked)
         try {
             var sent = 0
@@ -149,7 +149,7 @@ class SendJob : JobService() {
                 // Signed out: they go along after the next sign-in.
                 val server = HarrborServer.of(this) ?: break
                 val total = sent + waiting.size
-                say("Sending to Immich", if (total == 1) "1 picture" else "${sent + 1} of $total", working = true)
+                say("Adding to Photos", if (total == 1) "1 picture" else "${sent + 1} of $total", working = true)
                 val place = waiting.first()
                 val about = JSONObject(File(place, "about.json").readText())
                 val now = Outbox.plan(this, about.optString("chosen").ifEmpty { null })
@@ -179,7 +179,7 @@ class SendJob : JobService() {
         if (refused.isNotEmpty()) {
             say(
                 if (refused.size == 1) "1 picture was not sent" else "${refused.size} pictures were not sent",
-                "Foto Scale cannot take ${refused.joinToString()}.",
+                "Photos cannot take ${refused.joinToString()}.",
             )
         }
         return true

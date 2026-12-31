@@ -37,7 +37,7 @@ void main() {
       final connection = HarrborConnectionController(
         initialConfig: HarrborServerConfig(baseUrl: 'http://127.0.0.1:${server.port}', apiToken: 't'),
       );
-      ServerPhotoLibrary make() => ServerPhotoLibrary(connection, folder: folder);
+      ServerPhotoLibrary make() => ServerPhotoLibrary(ServerCalls(connection), folder: folder);
       expect(await make().keptPictures(), isNull);
       expect((await make().pictures()).single.stack, 2);
       expect((await make().pictures()).single.id, 'a', reason: 'unchanged, so the kept one');
@@ -51,5 +51,63 @@ void main() {
         make().pictures(),
         throwsA(isA<PhotosException>().having((e) => e.message, 'message', 'Restarting.')),
       );
+  });
+
+  test('uploads in pieces, and goes on where it stopped', () async {
+    final folder = await Directory.systemTemp.createTemp('photos-test');
+    addTearDown(() => folder.delete(recursive: true));
+    final file = File('${folder.path}/a b.png')..writeAsBytesSync([for (var n = 0; n < 25; n++) n]);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final got = <int>[];
+    final said = <String>[];
+    var breaks = true;
+    server.listen((request) async {
+      final body = [for (final part in await request.toList()) ...part];
+      final path = request.uri.path.split('/library/').last;
+      said.add('${request.method} $path');
+      Object answer = {'at': got.length};
+      if (path == 'uploads') {
+        expect((jsonDecode(utf8.decode(body)) as Map)['name'], 'a b.png');
+        answer = {'id': 'u', 'piece': 10};
+      } else if (request.method == 'PUT') {
+        expect(request.uri.queryParameters['offset'], '${got.length}');
+        if (got.length == 10 && breaks) {
+          breaks = false;
+          // Half of it arrived.
+          got.addAll(body.take(4));
+          request.response.statusCode = 502;
+        } else {
+          got.addAll(body);
+        }
+        answer = {'at': got.length};
+      } else if (path == 'uploads/u/done') {
+        expect(jsonDecode(utf8.decode(body)), {'mode': 'upscale', 'album': 'a1'});
+        answer = {'picture': 'p', 'new': true};
+      }
+      request.response.write(jsonEncode(answer));
+      await request.response.close();
+    });
+    final library = ServerPhotoLibrary(
+      ServerCalls(
+        HarrborConnectionController(
+          initialConfig: HarrborServerConfig(baseUrl: 'http://127.0.0.1:${server.port}', apiToken: 't'),
+        ),
+      ),
+      folder: folder,
+    );
+    final parts = <double>[];
+    expect(await library.upload(file, mode: 'upscale', album: 'a1', onProgress: parts.add), isTrue);
+    expect(got, [for (var n = 0; n < 25; n++) n]);
+    expect(parts.last, 1);
+    expect(said, [
+      'POST uploads',
+      'PUT uploads/u',
+      'PUT uploads/u',
+      'GET uploads/u',
+      'PUT uploads/u',
+      'PUT uploads/u',
+      'POST uploads/u/done',
+    ]);
   });
 }
