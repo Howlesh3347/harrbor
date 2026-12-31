@@ -860,8 +860,7 @@ void main() {
     await tester.tapAt(const Offset(20, 420));
     await tester.pump(const Duration(milliseconds: 400));
     await settle(tester);
-    final shown = [for (final t in tester.widgetList<Text>(find.byType(Text))) t.data];
-    expect(find.textContaining('p2.png, '), findsOneWidget, reason: '$shown');
+    expect(find.textContaining('p2.png, '), findsOneWidget);
     await tester.tap(button('photo_delete'));
     await tester.pumpAndSettle();
     expect(library.done, isEmpty);
@@ -964,6 +963,8 @@ void main() {
       await tester.tap(button('work_settings'));
       await settle(tester);
       await matches('automation_settings');
+      await tester.tap(button('page_back'));
+      await settle(tester);
       await go(tester, PhotosSection.settings);
       await matches('settings');
     });

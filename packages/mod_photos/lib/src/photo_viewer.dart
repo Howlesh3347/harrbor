@@ -225,7 +225,7 @@ class _PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderStat
     if (_picture.isVideo) {
       setState(() => _playing = _picture.id);
     } else if (_prefs.tapEdges && _atSide(at)) {
-      _step(at.x < 0 ? -1 : 1);
+      _step(at.x < 0.5 ? -1 : 1);
     } else {
       setState(() => _bare = !_bare);
     }
@@ -787,7 +787,8 @@ Size magnifiedSize(BuildContext context, Size view, double ratio) =>
     applyBoxFit(BoxFit.contain, Size(ratio, 1), view).destination *
     (_twice * MediaQuery.devicePixelRatioOf(context));
 
-bool _atSide(Alignment at) => at.x.abs() > 0.6;
+/// [at] counts from 0 to 1 from the top left, unlike other alignments.
+bool _atSide(Alignment at) => at.x < 0.2 || at.x > 0.8;
 
 ScaleState twiceTapped(ScaleState now) =>
     now == ScaleState.initial ? ScaleState.originalSize : ScaleState.initial;
