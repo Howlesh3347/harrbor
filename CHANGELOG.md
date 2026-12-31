@@ -3,6 +3,11 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Removed
+- The server's address of the old upscaling app.
+
 ## [0.28.0] - 2026-12-31
 
 ### Changed

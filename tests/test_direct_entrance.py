@@ -13,7 +13,6 @@ for names, body in re.findall(r"^([a-z][^{\n]*?)\s*\{\n(.*?)^\}", caddy, re.M | 
         sites[name] = re.findall(r"reverse_proxy (\S+)", body)
 ROUTER = ["https://runtipi-reverse-proxy:443"]
 assert sites == {
-    "foto-scale.harrbor.com": ROUTER,
     "wealthfolio.harrbor.com": ROUTER,
     "api.harrbor.com": ["harrbor-api:8080"],
 }, f"only Harrbor itself may be reached without the Runtipi sign-in: {sites}"

@@ -180,7 +180,7 @@ class ForTheWorker(Base):
         self.assertEqual(self.got, [])
         self.assertEqual(post({"X-Harrbor-Token": "hp_bad"}).status_code, 401)
         self.assertEqual([g[1] for g in self.got], ["/api/ext/ping"], "the picture is not taken")
-        self.assertEqual(post({"X-Foto-Scale-Token": "hp_good"}).status_code, 200, "the extension from before")
+        self.assertEqual(post({"X-Harrbor-Token": "hp_good"}).status_code, 200)
         self.assertEqual(self.got[-1], ("POST", "/api/ext/capture", "hp_good", b"picture"))
         self.assertEqual(self.http.get("/api/ext/settings", headers={"X-Harrbor-Token": "hp_good"}).status_code, 404)
 

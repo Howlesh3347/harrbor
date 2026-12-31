@@ -6,7 +6,7 @@ certificates are made and renewed by themselves.
 | Name | Goes to | Sign-in |
 |---|---|---|
 | `api` | Harrbor's own API | Harrbor's |
-| `foto-scale`, `wealthfolio` | Runtipi's router | Runtipi's |
+| `wealthfolio` | Runtipi's router | Runtipi's |
 
 - Only port 443, only these names. Everything else stays behind the Cloudflare
   tunnel, with no open ports.
@@ -16,7 +16,7 @@ certificates are made and renewed by themselves.
   (the certificates; another owner stops them), set the DNS records first, then
   `docker compose up -d`.
 - Add an app: its DNS record first, then its name in `Caddyfile` beside
-  `foto-scale`, then `docker compose restart`. An app may skip the router only
+  `wealthfolio`, then `docker compose restart`. An app may skip the router only
   when it has a strong sign-in of its own. Remove `Cf-*` headers for an app that
   reads them: here anyone could send them.
 - Take a name back: delete its DNS record (the tunnel takes over) and its name here.

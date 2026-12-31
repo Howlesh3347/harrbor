@@ -155,7 +155,7 @@ def create_worker_router(config: WorkerConfig) -> APIRouter:
 
     @router.api_route("/api/ext/{path:path}", methods=["GET", "POST"])
     async def extension(request: Request, path: str) -> Response:
-        given = request.headers.get("x-harrbor-token") or request.headers.get("x-foto-scale-token") or ""
+        given = request.headers.get("x-harrbor-token") or ""
         if not re.fullmatch(r"(ping|albums|capture|jobs|jobs/\d+/thumb)", path) or not given:
             raise HTTPException(status_code=404 if given else 401, detail="Not for you.")
         if int(request.headers.get("content-length") or 0) > MAX_FROM_BROWSER:

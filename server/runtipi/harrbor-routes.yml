@@ -1,8 +1,6 @@
 # Copy to traefik/dynamic/.
 # harrbor-retired-worker: replaces the background script the previous dashboard
 #   left in browsers with one that removes itself (harrbor-api).
-# photos-extension: browser extensions from before Photos had its own. They have
-#   a token instead of a Harrbor sign-in; harrbor-api passes them on.
 # runtipi-page: Runtipi's own page can install and remove everything, so the
 #   Harrbor password and code come before its own sign-in.
 http:
@@ -13,13 +11,6 @@ http:
         - web
       middlewares:
         - harrbor-retired-worker
-      service: harrbor-api
-    photos-extension:
-      rule: "Host(`foto-scale.harrbor.com`) && PathPrefix(`/api/ext/`)"
-      priority: 1000
-      entryPoints:
-        - websecure
-      tls: {}
       service: harrbor-api
     runtipi-page:
       rule: "Host(`harrbor.com`) || Host(`runtipi.harrbor.com`)"

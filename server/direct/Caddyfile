@@ -20,7 +20,7 @@
 
 # Through Runtipi's router, never straight to the app: the router asks for the
 # Runtipi sign-in. It takes no forwarded details from here, so none can be faked.
-foto-scale.harrbor.com, wealthfolio.harrbor.com {
+wealthfolio.harrbor.com {
 	import certificate
 	encode zstd gzip
 	reverse_proxy https://runtipi-reverse-proxy:443 {
