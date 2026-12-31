@@ -3,6 +3,11 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] - 2026-12-31
+
+### Added
+- Sign in with a recovery code when the phone with your authenticator app is not at hand: Use a recovery code, below the 6 digits. Each code works once.
+
 ## [0.29.0] - 2026-12-31
 
 ### Added

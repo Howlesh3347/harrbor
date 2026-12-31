@@ -256,6 +256,33 @@ void main() {
         await tester.pumpAndSettle();
         await _expectGolden('sign_in', size);
       });
+
+      testWidgets('sign in with a recovery code', (tester) async {
+        tester.view.physicalSize = size.size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final runtime = bootstrapHarrbor(deviceKind: DeviceKind.desktop);
+        addTearDown(runtime.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: HarrborTheme.dark(),
+            home: Scaffold(
+              body: SignInScreen(
+                runtime: runtime,
+                brandMarkId: 'umbrella',
+                wallpaperId: 'midnight_anchor',
+                initialForceTwoFactor: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _expectGolden('sign_in_code', size);
+        await tester.tap(find.byKey(const ValueKey('signin_use_recovery')));
+        await tester.pumpAndSettle();
+        await _expectGolden('sign_in_recovery', size);
+      });
     });
   }
 }

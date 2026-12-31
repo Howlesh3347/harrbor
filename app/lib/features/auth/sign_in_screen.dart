@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../bootstrap.dart';
 
-enum _SignInMode { checking, setup, password, twoFactor }
+enum _SignInMode { checking, setup, password, twoFactor, recovery }
 
-/// The way into Harrbor: password, then a 6-digit code when that is turned on.
+/// The way into Harrbor: password, then a 6-digit code when that is turned on,
+/// or one of the saved recovery codes.
 /// A new server asks for its first password here.
 class SignInScreen extends StatefulWidget {
   const SignInScreen({
@@ -35,6 +36,7 @@ class _SignInScreenState extends State<SignInScreen> {
   late final TextEditingController _urlController;
   late final TextEditingController _passwordController;
   late final TextEditingController _bootstrapTokenController;
+  late final TextEditingController _recoveryController;
   late final List<TextEditingController> _otpControllers;
   late final List<FocusNode> _otpFocusNodes;
   bool _showServerField = false;
@@ -52,6 +54,7 @@ class _SignInScreenState extends State<SignInScreen> {
     _bootstrapTokenController = TextEditingController(
       text: widget.runtime.connection.config.apiToken,
     );
+    _recoveryController = TextEditingController();
     _otpControllers = List.generate(6, (_) => TextEditingController());
     _otpFocusNodes = List.generate(6, (_) => FocusNode());
 
@@ -67,6 +70,7 @@ class _SignInScreenState extends State<SignInScreen> {
     _urlController.dispose();
     _passwordController.dispose();
     _bootstrapTokenController.dispose();
+    _recoveryController.dispose();
     for (final c in _otpControllers) {
       c.dispose();
     }
@@ -188,6 +192,20 @@ class _SignInScreenState extends State<SignInScreen> {
   Future<void> _submitOtp() async {
     final code = _otpControllers.map((c) => c.text.trim()).join();
     if (code.length != 6) return;
+    await _submitCode(code);
+  }
+
+  /// Letters and digits, whatever stands between them.
+  Future<void> _submitRecovery() async {
+    final code = _recoveryController.text.replaceAll(RegExp('[^A-Za-z0-9]'), '');
+    if (code.length != 8) {
+      setState(() => _error = 'A recovery code has 8 letters and digits.');
+      return;
+    }
+    await _submitCode(code);
+  }
+
+  Future<void> _submitCode(String code) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -206,13 +224,18 @@ class _SignInScreenState extends State<SignInScreen> {
       for (final c in _otpControllers) {
         c.clear();
       }
-      _otpFocusNodes.first.requestFocus();
+      if (_mode == _SignInMode.twoFactor) _otpFocusNodes.first.requestFocus();
       setState(() {
         _busy = false;
         _error = err.toString().replaceFirst('HttpException: ', '');
       });
     }
   }
+
+  void _show(_SignInMode mode) => setState(() {
+        _mode = mode;
+        _error = null;
+      });
 
   void _onOtpChanged(int index, String value) {
     final digits = value.replaceAll(RegExp(r'\D'), '');
@@ -272,6 +295,7 @@ class _SignInScreenState extends State<SignInScreen> {
                         _SignInMode.setup => 'Create password',
                         _SignInMode.password => 'Welcome back',
                         _SignInMode.twoFactor => 'Authenticate',
+                        _SignInMode.recovery => 'Recovery code',
                       },
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -292,6 +316,8 @@ class _SignInScreenState extends State<SignInScreen> {
                           'Enter your password to sign in to Harrbor',
                         _SignInMode.twoFactor =>
                           'Enter the 2FA code displayed in your authenticator app',
+                        _SignInMode.recovery =>
+                          'Enter one of the codes you saved when you turned 2FA on. Each works once.',
                       },
                       textAlign: TextAlign.center,
                       style: TextStyle(
@@ -308,6 +334,8 @@ class _SignInScreenState extends State<SignInScreen> {
                       )
                     else if (_mode == _SignInMode.twoFactor)
                       _buildOtpBoxes(t)
+                    else if (_mode == _SignInMode.recovery)
+                      _buildRecovery()
                     else
                       _buildPasswordForm(t),
                     if (_error != null) ...[
@@ -322,16 +350,24 @@ class _SignInScreenState extends State<SignInScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (_mode == _SignInMode.twoFactor)
+                        if (_mode == _SignInMode.twoFactor) ...[
                           HarrborButton(
                             label: 'Back',
                             variant: HarrborButtonVariant.ghost,
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() {
-                                      _mode = _SignInMode.password;
-                                      _error = null;
-                                    }),
+                            onPressed: _busy ? null : () => _show(_SignInMode.password),
+                          ),
+                          const SizedBox(width: 8),
+                          HarrborButton(
+                            key: const ValueKey('signin_use_recovery'),
+                            label: 'Use a recovery code',
+                            variant: HarrborButtonVariant.ghost,
+                            onPressed: _busy ? null : () => _show(_SignInMode.recovery),
+                          ),
+                        ] else if (_mode == _SignInMode.recovery)
+                          HarrborButton(
+                            label: 'Back',
+                            variant: HarrborButtonVariant.ghost,
+                            onPressed: _busy ? null : () => _show(_SignInMode.twoFactor),
                           )
                         else
                           HarrborButton(
@@ -389,39 +425,56 @@ class _SignInScreenState extends State<SignInScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            Material(
-              color: Colors.white,
-              shape: const CircleBorder(),
-              child: InkWell(
-                key: const ValueKey('signin_submit_btn'),
-                customBorder: const CircleBorder(),
-                onTap: _busy
-                    ? null
-                    : (isSetup ? _submitSetup : _submitPassword),
-                child: SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: _busy
-                      ? const Padding(
-                          padding: EdgeInsets.all(14),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.black,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.arrow_forward_rounded,
-                          color: Colors.black,
-                          size: 22,
-                        ),
-                ),
-              ),
-            ),
+            _submitButton(isSetup ? _submitSetup : _submitPassword),
           ],
         ),
       ],
     );
   }
+
+  Widget _buildRecovery() => Row(
+        children: [
+          Expanded(
+            child: _PillInput(
+              key: const ValueKey('signin_recovery_field'),
+              controller: _recoveryController,
+              hintText: 'XXXX-XXXX',
+              obscure: false,
+              autofocus: true,
+              onSubmitted: (_) => _submitRecovery(),
+            ),
+          ),
+          const SizedBox(width: 10),
+          _submitButton(_submitRecovery),
+        ],
+      );
+
+  Widget _submitButton(VoidCallback submit) => Material(
+        color: Colors.white,
+        shape: const CircleBorder(),
+        child: InkWell(
+          key: const ValueKey('signin_submit_btn'),
+          customBorder: const CircleBorder(),
+          onTap: _busy ? null : submit,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: _busy
+                ? const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.black,
+                    ),
+                  )
+                : const Icon(
+                    Icons.arrow_forward_rounded,
+                    color: Colors.black,
+                    size: 22,
+                  ),
+          ),
+        ),
+      );
 
   Widget _buildOtpBoxes(HarrborThemeTokens t) {
     return Row(
@@ -522,12 +575,14 @@ class _PillInput extends StatelessWidget {
     required this.controller,
     required this.hintText,
     required this.obscure,
+    this.autofocus = false,
     this.onSubmitted,
   });
 
   final TextEditingController controller;
   final String hintText;
   final bool obscure;
+  final bool autofocus;
   final ValueChanged<String>? onSubmitted;
 
   @override
@@ -535,6 +590,7 @@ class _PillInput extends StatelessWidget {
     return TextField(
       controller: controller,
       obscureText: obscure,
+      autofocus: autofocus,
       onSubmitted: onSubmitted,
       style: const TextStyle(
         color: Colors.white,
