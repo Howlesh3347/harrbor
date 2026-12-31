@@ -68,6 +68,10 @@ CREATE TABLE IF NOT EXISTS tags (
 # The one that stands for its stack: the first that is not in the trash.
 TOP = """p.trashed IS NULL AND (p.stack IS NULL OR NOT EXISTS (
     SELECT 1 FROM pictures q WHERE q.stack = p.stack AND q.trashed IS NULL AND q.position < p.position))"""
+TOP_INSIDE = """p.trashed IS NULL AND (p.stack IS NULL OR NOT EXISTS (
+    SELECT 1 FROM pictures q JOIN inside j ON j.picture = q.id AND j.album = i.album
+    WHERE q.stack = p.stack AND q.trashed IS NULL AND q.position < p.position))"""
+"""Of a stack, the highest one that is in the album: the one on top may not be."""
 ROW = """p.id, p.width, p.height, p.taken, p.video, CASE WHEN p.stack IS NULL OR p.trashed IS NOT NULL THEN 1 ELSE (
     SELECT COUNT(*) FROM pictures q WHERE q.stack = p.stack AND q.trashed IS NULL) END AS count, p.favourite, p.version, p.seconds"""
 
@@ -191,7 +195,7 @@ class OwnLibrary:
             rows = self.ask(f"SELECT {ROW} FROM pictures p WHERE {TOP} AND p.favourite{order}")
         elif album:
             self._album(album)
-            rows = self.ask(f"SELECT {ROW} FROM pictures p WHERE {TOP} AND p.id IN (SELECT picture FROM inside WHERE album = ?){order}", album)
+            rows = self.ask(f"SELECT {ROW} FROM inside i JOIN pictures p ON p.id = i.picture WHERE i.album = ? AND {TOP_INSIDE}{order}", album)
         else:
             rows = self.ask(f"SELECT {ROW} FROM pictures p WHERE {TOP}{order}")
         return [[r["id"], round(r["width"] / r["height"], 4) if r["height"] else 1, r["taken"], r["video"], r["count"],
@@ -201,7 +205,7 @@ class OwnLibrary:
         rows = self.ask(f"""
             SELECT a.id, a.name, (SELECT COUNT(*) FROM inside i JOIN pictures p ON p.id = i.picture
                                   WHERE i.album = a.id AND p.trashed IS NULL) AS count,
-                   (SELECT p.id FROM inside i JOIN pictures p ON p.id = i.picture WHERE i.album = a.id AND {TOP}
+                   (SELECT p.id FROM inside i JOIN pictures p ON p.id = i.picture WHERE i.album = a.id AND {TOP_INSIDE}
                     ORDER BY p.taken DESC, p.added DESC, p.id LIMIT 1) AS cover
             FROM albums a ORDER BY a.made DESC, a.id""")
         return [{"id": r["id"], "name": r["name"], "count": r["count"], "cover": r["cover"] or ""} for r in rows]

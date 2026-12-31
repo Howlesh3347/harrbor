@@ -450,14 +450,14 @@ class ImmichLibrary:
             page = int(part["nextPage"]) if part.get("nextPage") else None
 
     def albums_whole(self) -> list[dict[str, Any]]:
-        return [{"id": a["id"], "name": a["albumName"], "made": _seconds(a["createdAt"], 0), "pictures": list(self._found(albumIds=[a["id"]]))}
+        return [{"id": a["id"], "name": a["albumName"], "made": _seconds(a["createdAt"], 0), "pictures": list(self._found(albumIds=[a["id"]], withDeleted=True))}
                 for a in self._send("GET", "/albums").json()]
 
     def tags_whole(self) -> dict[str, list[str]]:
         found: dict[str, list[str]] = {}
         for tag in self._send("GET", "/tags").json():
             if not tag["value"].startswith(OLD_WORK_TAGS):
-                for picture in self._found(tagIds=[tag["id"]]):
+                for picture in self._found(tagIds=[tag["id"]], withDeleted=True):
                     found.setdefault(picture, []).append(tag["value"])
         return found
 

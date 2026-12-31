@@ -61,7 +61,8 @@ class FakeImmich:
                     continue
                 if "albumId" in asked and i not in self.albums[asked["albumId"]]["assets"]:
                     continue
-                if asked.get("withStacked") and a["stack"] and self.stacks[a["stack"]] != i:
+                if asked.get("withStacked") and a["stack"] and self.stacks[a["stack"]] != i and (
+                        "albumId" not in asked or self.stacks[a["stack"]] in self.albums[asked["albumId"]]["assets"]):
                     continue
                 rows.append(i)
             n = len(rows)

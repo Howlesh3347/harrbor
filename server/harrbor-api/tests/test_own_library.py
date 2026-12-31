@@ -196,6 +196,8 @@ class TakingOver(Base):
         self.immich.trash([self.d], True)
         self.fake.tags |= {"Mine": "t1", "Foto Scale/Finished": "t2"}
         self.fake.assets[self.a]["tags"] = ["Mine", "Foto Scale/Finished"]
+        self.lower = self.immich.add_album("Lower", [])
+        self.fake.albums[self.lower]["assets"] = {self.a, self.d}  # below another one, and in the trash
 
     def same(self):
         return library_copy.compare(self.immich, self.library)
@@ -205,6 +207,9 @@ class TakingOver(Base):
         self.assertEqual(self.same(), [])
         self.assertEqual(sorted(self.library.pictures(None)), sorted(self.immich.pictures(None)))  # all taken in the same second
         self.assertEqual(self.library.picture(self.a)["tags"], ["Mine"])
+        self.assertEqual([r[0] for r in self.library.pictures(self.lower)], [self.a])
+        self.library.restore([self.d], [])
+        self.assertEqual({r[0] for r in self.library.pictures(self.lower)}, {self.a, self.d}, "back in its album")
         self.assertEqual(len(self.files()), 4)
         self.assertEqual({(self.drive / f).read_bytes() for f in self.files()}, {a["data"] for a in self.fake.assets.values()})
         self.assertEqual(self.copy.run(), 0, "nothing twice")
