@@ -86,46 +86,6 @@ class HarrborApiV3Tests(unittest.TestCase):
             quota = api.files_quota()
             self.assertTrue(quota["mounted"])
 
-            # Photos upload + auto WebP thumbnail + dedupe + stacking (when Pillow available)
-            if api.Image is not None:
-                buf = io.BytesIO()
-                api.Image.new("RGB", (600, 400), color=(20, 40, 80)).save(buf, format="PNG")
-                raw_png = buf.getvalue()
-
-                up = asyncio.run(
-                    api.upload_photo(
-                        file=UploadFile(filename="sample.png", file=io.BytesIO(raw_png)),
-                        title="Sample",
-                        stack_with_id="",
-                        upscaled_label="Wonder 4 · 6x",
-                        compress_webp=True,
-                    )
-                )
-                self.assertTrue(up["ok"])
-                self.assertFalse(up["duplicate"])
-                self.assertTrue(
-                    (root / "Personal-Harrbor" / "Photos" / "_thumbs" / f"{up['id']}.webp").exists()
-                )
-
-                dup = asyncio.run(
-                    api.upload_photo(
-                        file=UploadFile(filename="sample_dup.png", file=io.BytesIO(raw_png)),
-                        title="Sample Dup",
-                        stack_with_id="",
-                        upscaled_label="Wonder 4 · 6x",
-                        compress_webp=True,
-                    )
-                )
-                self.assertTrue(dup["duplicate"])
-                self.assertEqual(dup["id"], up["id"])
-
-            # Foto Scale queue lifecycle
-            job = api.create_foto_job({"file_name": "ridge.png", "action": "cloudUpscale"})
-            self.assertEqual(api.list_foto_jobs()["pending_count"], 1)
-            api.update_foto_job(job["id"], {"status": "completed", "progress": 1.0})
-            self.assertEqual(api.list_foto_jobs()["pending_count"], 0)
-            self.assertEqual(api.clear_completed_foto_jobs()["removed"], 1)
-
             # Look wallpapers listing, accent extraction, and upload
             if api.Image is not None:
                 wp_buf = io.BytesIO()
@@ -183,11 +143,6 @@ class HarrborApiV3Tests(unittest.TestCase):
 
             with self.assertRaises(HTTPException):
                 api.auth_login({"password": "wrong-password"}, _FakeRequest())
-
-            # Verify legacy media endpoints are disabled by default
-            with self.assertRaises(HTTPException) as disabled_ctx:
-                api.require_legacy_media()
-            self.assertEqual(disabled_ctx.exception.status_code, 410)
 
             enroll = api.auth_enroll_2fa()
             self.assertTrue(enroll["otpauth_uri"].startswith("otpauth://totp/"))

@@ -179,6 +179,9 @@ abstract class Automation {
 
   /// The browser extension: "chrome" or "firefox".
   Future<void> extension(String kind, File to);
+
+  /// What the extension asks for once, to belong to this server.
+  Future<String> connection();
 }
 
 class ServerAutomation implements Automation {
@@ -248,4 +251,7 @@ class ServerAutomation implements Automation {
     final response = await _server.open('automation/extension/$kind');
     await to.writeAsBytes(await ServerCalls.bytes(response));
   }
+
+  @override
+  Future<String> connection() async => '${(await _ask('/connection'))['code']}';
 }

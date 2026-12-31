@@ -18,7 +18,7 @@ class UpscaleTests(unittest.TestCase):
         self.folder = Path(tmp.name) / "up"
         self.calls, self.got, self.old, self.down = [], [], False, False
 
-        def foto_scale(request):
+        def worker(request):
             if self.down:
                 raise httpx.ConnectError("no")
             path = request.url.path
@@ -36,7 +36,7 @@ class UpscaleTests(unittest.TestCase):
 
         app = FastAPI()
         app.include_router(upscale.create_upscale_router(upscale.UpscaleConfig(
-            require_auth=lambda: None, transport=httpx.MockTransport(foto_scale), folder=self.folder)))
+            require_auth=lambda: None, transport=httpx.MockTransport(worker), folder=self.folder)))
         self.api = TestClient(app)
 
     def put(self, body, offset, total):

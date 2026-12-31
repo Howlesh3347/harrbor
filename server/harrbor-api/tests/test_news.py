@@ -65,7 +65,7 @@ class NewsTests(unittest.TestCase):
 
     def test_what_is_left(self):
         left = lambda: self.api.get("/api/v1/news/pictures").json()["left"]  # noqa: E731
-        self.assertEqual(left(), {"waiting": 0, "gigapixel": 0, "still": 0, "hours": 0, "paused": False}, "an older Foto Scale")
+        self.assertEqual(left(), {"waiting": 0, "gigapixel": 0, "still": 0, "hours": 0, "paused": False}, "an older worker")
         self.state = {"counts": {"waiting": 99, "upscaling": 4}, "progress": time.time() - 7200, "remind_hours": 3, "paused": True}
         got = left()
         self.assertAlmostEqual(got.pop("still"), 7200, delta=5)

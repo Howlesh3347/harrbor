@@ -261,12 +261,16 @@ if sudo docker ps --format '{{.Names}}' | grep -q '^runtipi-db$'; then
   sudo docker exec runtipi-db pg_dump -U tipi tipi > "$STAGE_DIR/runtipi.sql"
 fi
 
-# 2c. Atomic copies of the server apps' own SQLite databases (Wealthfolio)
-sudo python3 - <<'PY' "$STAGE_DIR" /opt/harrbor/runtipi/app-data
+# 2c. Atomic copies of the server apps' own SQLite databases (Wealthfolio), and
+#     of Photos: its library and the queue of its worker
+sudo python3 - <<'PY' "$STAGE_DIR" /opt/harrbor/runtipi/app-data \
+  "$DATA_DIR/library/photos.db" /opt/harrbor/harrbor-api/worker/jobs.db
 import pathlib, sqlite3, sys
 stage, root = map(pathlib.Path, sys.argv[1:3])
-for path in sorted(root.glob("harrbor/wealthfolio/data/profiles/*/app.db")):
-    target = stage / f"wealthfolio-{path.parent.name}.db"
+copies = {path: f"wealthfolio-{path.parent.name}.db" for path in sorted(root.glob("harrbor/wealthfolio/data/profiles/*/app.db"))}
+copies |= {path: f"photos-{path.name}" for path in map(pathlib.Path, sys.argv[3:]) if path.is_file()}
+for path, name in copies.items():
+    target = stage / name
     src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
     dst = sqlite3.connect(target)
     src.backup(dst)

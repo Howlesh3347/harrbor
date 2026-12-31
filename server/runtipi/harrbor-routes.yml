@@ -1,8 +1,8 @@
 # Copy to traefik/dynamic/.
 # harrbor-retired-worker: replaces the background script the previous dashboard
 #   left in browsers with one that removes itself (harrbor-api).
-# foto-scale-extension: the browser extension has no Harrbor sign-in. These
-#   addresses check Foto Scale's own token instead; the rest stays signed in.
+# photos-extension: browser extensions from before Photos had its own. They have
+#   a token instead of a Harrbor sign-in; harrbor-api passes them on.
 # runtipi-page: Runtipi's own page can install and remove everything, so the
 #   Harrbor password and code come before its own sign-in.
 http:
@@ -14,13 +14,13 @@ http:
       middlewares:
         - harrbor-retired-worker
       service: harrbor-api
-    foto-scale-extension:
+    photos-extension:
       rule: "Host(`foto-scale.harrbor.com`) && PathPrefix(`/api/ext/`)"
       priority: 1000
       entryPoints:
         - websecure
       tls: {}
-      service: foto-scale-extension
+      service: harrbor-api
     runtipi-page:
       rule: "Host(`harrbor.com`) || Host(`runtipi.harrbor.com`)"
       entryPoints:
@@ -43,7 +43,3 @@ http:
       loadBalancer:
         servers:
           - url: "http://harrbor-api:8080"
-    foto-scale-extension:
-      loadBalancer:
-        servers:
-          - url: "http://foto-scale_harrbor-foto-scale-1:8765"

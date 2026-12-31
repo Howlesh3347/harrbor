@@ -183,8 +183,9 @@ class FakeLibrary implements PhotoLibrary {
     required String mode,
     String album = '',
     bool whole = true,
+    bool dropOriginal = false,
   }) async =>
-      done.add('work $pictures $mode "$album" ${whole ? 'whole' : 'only'}');
+      done.add('work $pictures $mode "$album" ${whole ? 'whole' : 'only'}${dropOriginal ? ' drop' : ''}');
 
   @override
   Future<List<Picture>> search(String words) async {
@@ -366,4 +367,7 @@ class FakeAutomation implements Automation {
 
   @override
   Future<void> extension(String kind, File to) async => done.add('extension $kind');
+
+  @override
+  Future<String> connection() async => 'https://api.example.com#hp_1';
 }

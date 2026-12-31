@@ -83,7 +83,7 @@ class Gigapixel {
       await _ask<bool>('open', file.path) ?? false;
 }
 
-/// Gigapixel did not do what was expected. Said to Foto Scale as it is.
+/// Gigapixel did not do what was expected. Said to the server as it is.
 class GigapixelProblem implements Exception {
   const GigapixelProblem(this.message, {this.forAll = false});
 
@@ -229,15 +229,15 @@ enum UpscaleWhen {
   static UpscaleWhen of(String name) => values.asNameMap()[name] ?? ask;
 }
 
-/// Lets Gigapixel upscale what waits in Foto Scale, in the background.
+/// Lets Gigapixel upscale what waits in Automation, in the background.
 ///
 /// With [UpscaleWhen.ask] it asks once, see [UpscaleQuestion], and starts when
 /// you call [process]. That counts until the queue is empty.
 ///
 /// All of them go into Gigapixel's own queue one after another, in the order of
-/// Foto Scale. Each picture gets a folder of its own. Gigapixel puts the result
+/// The server. Each picture gets a folder of its own. Gigapixel puts the result
 /// beside it once it has come from Topaz's computers. The folder is deleted when
-/// Foto Scale says that the result is in Immich, not before.
+/// The server says that the result is in Photos, not before.
 ///
 /// When Gigapixel closes, what it had not finished is lost. Those pictures wait
 /// for your word again, and are then sent once more.
@@ -302,7 +302,7 @@ class UpscaleWorker extends ChangeNotifier {
 
   int get rendering => _rendering.length;
 
-  /// Waiting in Foto Scale.
+  /// Waiting in Automation.
   int get waiting => _waiting;
   int _waiting = 0;
   int _toldAbout = 0;
@@ -448,7 +448,7 @@ class UpscaleWorker extends ChangeNotifier {
         if (_problem.isNotEmpty) break;
       }
     } on Exception {
-      // No connection, or no Foto Scale. The next turn tries again.
+      // No connection, or no worker. The next turn tries again.
     } finally {
       _busy = false;
       if (!_ended) notifyListeners();
@@ -533,7 +533,7 @@ class UpscaleWorker extends ChangeNotifier {
     return true;
   }
 
-  /// Results that Foto Scale has but Immich does not have yet.
+  /// Results that the server has but Photos does not have yet.
   bool _handing = false;
 
   /// Deletes the folders of pictures that are in Immich, and anything left over
@@ -558,7 +558,7 @@ class UpscaleWorker extends ChangeNotifier {
         case 'gone':
           await _drop(id, run);
         case 'failed':
-          break; // Kept: you can try again in Foto Scale.
+          break; // Kept: you can try again in Automation.
         default:
           _handing = true;
       }

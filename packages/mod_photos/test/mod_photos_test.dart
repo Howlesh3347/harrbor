@@ -528,6 +528,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(library.done, ['work [p1] upscale_reduce "A Scene to Remember" whole']);
     await forget(tester);
+
+    await tester.longPress(tile(1));
+    await tester.pumpAndSettle();
+    await tester.tap(button('chosen_automate'));
+    await tester.pumpAndSettle();
+    await tester.tap(button('work_drop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(library.done.last, 'work [p1] upscale_reduce "" whole drop');
+    await forget(tester);
   });
 
   testWidgets('albums: adding, making, renaming, deleting', (tester) async {
@@ -743,6 +754,20 @@ void main() {
     await tester.tap(button('rule_r1'));
     await settle(tester);
     expect(find.text('No rules yet'), findsOneWidget);
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text']);
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.ensureVisible(button('extension_code'));
+    await settle(tester);
+    await tester.tap(button('extension_code'));
+    await settle(tester);
+    expect(copied, ['https://api.example.com#hp_1']);
+    await forget(tester);
     await tester.tap(button('page_back'));
     await settle(tester);
     expect(button('job_2'), findsOneWidget);

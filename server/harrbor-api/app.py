@@ -2,7 +2,7 @@
 
 Uses SQLite for lightweight preference sync, live encrypted Google Drive file
 browsing, photo library indexing with automatic WebP thumbnails and stacking
-(replacing Immich Server), cross-platform Foto Scale job queueing, zero-custody
+(replacing Immich Server), zero-custody
 host telemetry, logs,
 and upstream Umbrel release/commit tracking.
 """
@@ -13,7 +13,6 @@ import base64
 import colorsys
 import hashlib
 import hmac
-import io
 import json
 import os
 import platform
@@ -31,7 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib import request as urlrequest
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
 
 try:
@@ -97,33 +96,6 @@ def init_db() -> None:
                 CREATE TABLE IF NOT EXISTS settings (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     payload_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS photos (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    drive_path TEXT NOT NULL,
-                    thumb_path TEXT NOT NULL DEFAULT '',
-                    sha256 TEXT NOT NULL DEFAULT '',
-                    width INTEGER NOT NULL DEFAULT 0,
-                    height INTEGER NOT NULL DEFAULT 0,
-                    size_bytes INTEGER NOT NULL DEFAULT 0,
-                    is_stacked INTEGER NOT NULL DEFAULT 0,
-                    upscaled_drive_path TEXT NOT NULL DEFAULT '',
-                    upscaled_label TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS foto_jobs (
-                    id TEXT PRIMARY KEY,
-                    file_name TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    model TEXT NOT NULL DEFAULT 'wonder4',
-                    scale TEXT NOT NULL DEFAULT 'x6',
-                    status TEXT NOT NULL DEFAULT 'queued',
-                    progress REAL NOT NULL DEFAULT 0.0,
-                    dimensions_label TEXT NOT NULL DEFAULT '',
-                    error_message TEXT,
-                    created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS server_logs (
@@ -469,15 +441,6 @@ def auth_setup(
         "session_id": session_id,
         "totp_enabled": False,
     }
-
-
-def require_legacy_media() -> None:
-    """Gate removed Photos/Foto Scale endpoints behind HARRBOR_ENABLE_LEGACY_MEDIA=1."""
-    if os.environ.get("HARRBOR_ENABLE_LEGACY_MEDIA", "0").strip() != "1":
-        raise HTTPException(
-            status_code=status.HTTP_410_GONE,
-            detail="This module endpoint is disabled. Set HARRBOR_ENABLE_LEGACY_MEDIA=1 to re-enable.",
-        )
 
 
 @app.post("/api/v1/auth/login")
@@ -968,34 +931,6 @@ def _resolve_logical_drive_path(logical_path: str) -> tuple[Path, bool, str]:
     return target, read_only, normalized
 
 
-def _photos_dir() -> Path:
-    return GDRIVE_PERSONAL_PATH / "Photos"
-
-
-def _thumbs_dir() -> Path:
-    return _photos_dir() / "_thumbs"
-
-
-def _safe_filename(name: str) -> str:
-    stem = Path(name).name.replace("..", "_").replace("/", "_").replace("\\", "_")
-    return stem or f"image_{uuid.uuid4().hex[:8]}.webp"
-
-
-def _generate_thumbnail(source_bytes: bytes, dest_thumb: Path) -> tuple[int, int]:
-    """Create a 420px WebP thumbnail and return `(width, height)` of the source."""
-    if Image is None:
-        return 0, 0
-    dest_thumb.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(io.BytesIO(source_bytes)) as img:
-        orig_w, orig_h = img.size
-        thumb = img.copy()
-        if thumb.mode not in ("RGB", "RGBA"):
-            thumb = thumb.convert("RGB")
-        thumb.thumbnail((420, 420))
-        thumb.save(dest_thumb, format="WEBP", quality=82, method=4)
-        return orig_w, orig_h
-
-
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {
@@ -1208,421 +1143,6 @@ def files_mkdir(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 # --- Photos Index, Upload, Thumbnails & Streaming (Replaces Immich Server) ---
-
-
-@app.get("/api/v1/photos", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def list_photos() -> dict[str, Any]:
-    with _db_lock:
-        conn = _connect()
-        try:
-            rows = conn.execute(
-                "SELECT * FROM photos ORDER BY created_at DESC"
-            ).fetchall()
-            items = []
-            for row in rows:
-                d = dict(row)
-                d["is_stacked"] = bool(d["is_stacked"])
-                items.append(d)
-            return {"photos": items}
-        finally:
-            conn.close()
-
-
-@app.post("/api/v1/photos/register", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def register_photo(payload: dict[str, Any]) -> dict[str, Any]:
-    title = str(payload.get("title", "")).strip()
-    drive_path = str(payload.get("drive_path", "")).strip()
-    if not title or not drive_path:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Both 'title' and 'drive_path' are required",
-        )
-    sha256 = str(payload.get("sha256", "")).strip()
-    stack_with_id = str(payload.get("stack_with_id", "")).strip()
-    upscaled_label = str(payload.get("upscaled_label", "Wonder 4 · 6x")).strip()
-
-    with _db_lock:
-        conn = _connect()
-        try:
-            if stack_with_id:
-                existing = conn.execute(
-                    "SELECT id FROM photos WHERE id = ?", (stack_with_id,)
-                ).fetchone()
-                if not existing:
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail="Target photo for stacking not found",
-                    )
-                conn.execute(
-                    "UPDATE photos SET is_stacked = 1, upscaled_drive_path = ?, upscaled_label = ? WHERE id = ?",
-                    (drive_path, upscaled_label, stack_with_id),
-                )
-                conn.commit()
-                return {"ok": True, "stacked": True, "id": stack_with_id}
-
-            if sha256:
-                dup = conn.execute(
-                    "SELECT id FROM photos WHERE sha256 = ?", (sha256,)
-                ).fetchone()
-                if dup:
-                    return {"ok": True, "duplicate": True, "id": dup["id"]}
-
-            photo_id = f"ph_{uuid.uuid4().hex[:12]}"
-            conn.execute(
-                """
-                INSERT INTO photos (id, title, drive_path, thumb_path, sha256, width, height, size_bytes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    photo_id,
-                    title,
-                    drive_path,
-                    str(payload.get("thumb_path", "")),
-                    sha256,
-                    int(payload.get("width", 0)),
-                    int(payload.get("height", 0)),
-                    int(payload.get("size_bytes", 0)),
-                    _utc_now(),
-                ),
-            )
-            conn.commit()
-            return {"ok": True, "duplicate": False, "id": photo_id}
-        finally:
-            conn.close()
-
-
-@app.post("/api/v1/photos/upload", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-async def upload_photo(
-    file: UploadFile = File(...),
-    title: str = Form(default=""),
-    stack_with_id: str = Form(default=""),
-    upscaled_label: str = Form(default="Wonder 4 · 6x"),
-    compress_webp: bool = Form(default=True),
-) -> dict[str, Any]:
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file is empty",
-        )
-    sha256 = hashlib.sha256(raw_bytes).hexdigest()
-
-    if not stack_with_id:
-        with _db_lock:
-            conn = _connect()
-            try:
-                dup = conn.execute(
-                    "SELECT id FROM photos WHERE sha256 = ?", (sha256,)
-                ).fetchone()
-                if dup:
-                    return {"ok": True, "duplicate": True, "id": dup["id"]}
-            finally:
-                conn.close()
-
-    _photos_dir().mkdir(parents=True, exist_ok=True)
-    safe_name = _safe_filename(file.filename or "upload.png")
-    photo_id = f"ph_{uuid.uuid4().hex[:12]}"
-    out_bytes = raw_bytes
-    out_ext = Path(safe_name).suffix.lower() or ".webp"
-    width, height = 0, 0
-
-    if compress_webp and Image is not None:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            width, height = img.size
-            converted = img.convert("RGB") if img.mode not in ("RGB", "RGBA") else img
-            buf = io.BytesIO()
-            converted.save(buf, format="WEBP", quality=90, method=4)
-            out_bytes = buf.getvalue()
-            out_ext = ".webp"
-
-    stored_name = f"{photo_id}{out_ext}"
-    dest_file = _photos_dir() / stored_name
-    dest_file.write_bytes(out_bytes)
-    logical_drive_path = f"/Personal-Harrbor/Photos/{stored_name}"
-
-    if stack_with_id:
-        with _db_lock:
-            conn = _connect()
-            try:
-                existing = conn.execute(
-                    "SELECT id FROM photos WHERE id = ?", (stack_with_id,)
-                ).fetchone()
-                if not existing:
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail="Target photo for stacking not found",
-                    )
-                conn.execute(
-                    "UPDATE photos SET is_stacked = 1, upscaled_drive_path = ?, upscaled_label = ? WHERE id = ?",
-                    (logical_drive_path, upscaled_label, stack_with_id),
-                )
-                conn.commit()
-                return {
-                    "ok": True,
-                    "stacked": True,
-                    "id": stack_with_id,
-                    "drive_path": logical_drive_path,
-                    "size_bytes": len(out_bytes),
-                }
-            finally:
-                conn.close()
-
-    thumb_name = f"{photo_id}.webp"
-    thumb_file = _thumbs_dir() / thumb_name
-    tw, th = _generate_thumbnail(out_bytes, thumb_file)
-    if width == 0:
-        width, height = tw, th
-    logical_thumb_path = f"/Personal-Harrbor/Photos/_thumbs/{thumb_name}"
-
-    display_title = title.strip() or Path(safe_name).stem.replace("_", " ").replace("-", " ")
-    with _db_lock:
-        conn = _connect()
-        try:
-            conn.execute(
-                """
-                INSERT INTO photos (id, title, drive_path, thumb_path, sha256, width, height, size_bytes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    photo_id,
-                    display_title,
-                    logical_drive_path,
-                    logical_thumb_path,
-                    sha256,
-                    width,
-                    height,
-                    len(out_bytes),
-                    _utc_now(),
-                ),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-    _log_event("photos", "INFO", f"Uploaded {photo_id} ({_format_size(len(out_bytes))}).")
-    return {
-        "ok": True,
-        "duplicate": False,
-        "id": photo_id,
-        "title": display_title,
-        "drive_path": logical_drive_path,
-        "thumb_path": logical_thumb_path,
-        "size_bytes": len(out_bytes),
-    }
-
-
-@app.post("/api/v1/photos/scan", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def scan_photos() -> dict[str, Any]:
-    photos_root = _photos_dir()
-    if not photos_root.exists():
-        return {"ok": True, "added": 0}
-    added = 0
-    for child in sorted(photos_root.iterdir()):
-        if not child.is_file() or child.suffix.lower() not in IMAGE_EXTS:
-            continue
-        logical = f"/Personal-Harrbor/Photos/{child.name}"
-        with _db_lock:
-            conn = _connect()
-            try:
-                if conn.execute(
-                    "SELECT id FROM photos WHERE drive_path = ? OR upscaled_drive_path = ?",
-                    (logical, logical),
-                ).fetchone():
-                    continue
-            finally:
-                conn.close()
-        raw = child.read_bytes()
-        sha = hashlib.sha256(raw).hexdigest()
-        photo_id = f"ph_{uuid.uuid4().hex[:12]}"
-        thumb_file = _thumbs_dir() / f"{photo_id}.webp"
-        w, h = _generate_thumbnail(raw, thumb_file)
-        with _db_lock:
-            conn = _connect()
-            try:
-                conn.execute(
-                    """
-                    INSERT INTO photos (id, title, drive_path, thumb_path, sha256, width, height, size_bytes, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        photo_id,
-                        child.stem,
-                        logical,
-                        f"/Personal-Harrbor/Photos/_thumbs/{photo_id}.webp",
-                        sha,
-                        w,
-                        h,
-                        len(raw),
-                        _utc_now(),
-                    ),
-                )
-                conn.commit()
-                added += 1
-            finally:
-                conn.close()
-    return {"ok": True, "added": added}
-
-
-@app.get("/api/v1/photos/{photo_id}/thumb", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def get_photo_thumb(photo_id: str) -> FileResponse:
-    with _db_lock:
-        conn = _connect()
-        try:
-            row = conn.execute(
-                "SELECT thumb_path, drive_path FROM photos WHERE id = ?", (photo_id,)
-            ).fetchone()
-        finally:
-            conn.close()
-    if not row:
-        raise HTTPException(status_code=404, detail="Photo not found")
-    for candidate in (row["thumb_path"], row["drive_path"]):
-        if not candidate:
-            continue
-        target, _, _ = _resolve_logical_drive_path(candidate)
-        if target.exists() and target.is_file():
-            return FileResponse(target)
-    raise HTTPException(status_code=404, detail="Thumbnail file missing")
-
-
-@app.get("/api/v1/photos/{photo_id}/file", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def get_photo_file(
-    photo_id: str,
-    variant: str = Query(default="original"),
-) -> FileResponse:
-    with _db_lock:
-        conn = _connect()
-        try:
-            row = conn.execute(
-                "SELECT drive_path, upscaled_drive_path FROM photos WHERE id = ?",
-                (photo_id,),
-            ).fetchone()
-        finally:
-            conn.close()
-    if not row:
-        raise HTTPException(status_code=404, detail="Photo not found")
-    logical = (
-        row["upscaled_drive_path"]
-        if variant == "upscaled" and row["upscaled_drive_path"]
-        else row["drive_path"]
-    )
-    target, _, _ = _resolve_logical_drive_path(logical)
-    if target.exists() and target.is_file():
-        return FileResponse(target)
-    raise HTTPException(status_code=404, detail="Image file missing")
-
-
-@app.delete("/api/v1/photos/{photo_id}", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def delete_photo(photo_id: str) -> dict[str, Any]:
-    with _db_lock:
-        conn = _connect()
-        try:
-            cur = conn.execute("DELETE FROM photos WHERE id = ?", (photo_id,))
-            conn.commit()
-            if cur.rowcount == 0:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Photo not found",
-                )
-            return {"ok": True, "deleted": photo_id}
-        finally:
-            conn.close()
-
-
-# --- Cross-Platform Foto Scale & Gigapixel Queue ---
-
-
-@app.get("/api/v1/fotosuper/jobs", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def list_foto_jobs() -> dict[str, Any]:
-    with _db_lock:
-        conn = _connect()
-        try:
-            rows = conn.execute(
-                "SELECT * FROM foto_jobs ORDER BY created_at DESC"
-            ).fetchall()
-            jobs = [dict(row) for row in rows]
-            pending = sum(1 for j in jobs if j["status"] == "queued")
-            return {"jobs": jobs, "pending_count": pending}
-        finally:
-            conn.close()
-
-
-@app.post("/api/v1/fotosuper/jobs", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def create_foto_job(payload: dict[str, Any]) -> dict[str, Any]:
-    file_name = str(payload.get("file_name", "")).strip()
-    if not file_name:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="'file_name' is required",
-        )
-    job_id = f"job_{uuid.uuid4().hex[:10]}"
-    now = _utc_now()
-    action = str(payload.get("action", "cloudUpscale"))
-    model = str(payload.get("model", "wonder4"))
-    scale = str(payload.get("scale", "x6"))
-    dimensions_label = str(
-        payload.get("dimensions_label")
-        or (
-            f"{model} · {scale} → WebP q90"
-            if action == "cloudUpscale"
-            else "Compress only → WebP q90"
-        )
-    )
-    with _db_lock:
-        conn = _connect()
-        try:
-            conn.execute(
-                """
-                INSERT INTO foto_jobs (id, file_name, action, model, scale, status, progress, dimensions_label, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, 'queued', 0.0, ?, ?, ?)
-                """,
-                (job_id, file_name, action, model, scale, dimensions_label, now, now),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-    _log_event("fotosuper", "INFO", f"Queued job {job_id} ({file_name}).")
-    return {"ok": True, "id": job_id, "status": "queued"}
-
-
-@app.patch("/api/v1/fotosuper/jobs/{job_id}", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def update_foto_job(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    allowed_status = {"queued", "processing", "completed", "failed"}
-    with _db_lock:
-        conn = _connect()
-        try:
-            row = conn.execute("SELECT * FROM foto_jobs WHERE id = ?", (job_id,)).fetchone()
-            if not row:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Job not found",
-                )
-            new_status = str(payload.get("status", row["status"]))
-            if new_status not in allowed_status:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Invalid job status",
-                )
-            new_progress = max(0.0, min(1.0, float(payload.get("progress", row["progress"]))))
-            new_error = payload.get("error_message", row["error_message"])
-            conn.execute(
-                "UPDATE foto_jobs SET status = ?, progress = ?, error_message = ?, updated_at = ? WHERE id = ?",
-                (new_status, new_progress, new_error, _utc_now(), job_id),
-            )
-            conn.commit()
-            return {"ok": True, "id": job_id, "status": new_status, "progress": new_progress}
-        finally:
-            conn.close()
-
-
-@app.post("/api/v1/fotosuper/jobs/clear-completed", dependencies=[Depends(require_auth), Depends(require_legacy_media)])
-def clear_completed_foto_jobs() -> dict[str, Any]:
-    with _db_lock:
-        conn = _connect()
-        try:
-            cur = conn.execute("DELETE FROM foto_jobs WHERE status = 'completed'")
-            conn.commit()
-            return {"ok": True, "removed": cur.rowcount}
-        finally:
-            conn.close()
 
 
 # --- Look Media: Wallpapers & Dynamic Brand Accent ---
@@ -2022,13 +1542,16 @@ app.include_router(create_oidc_router(immich_sign_in))
 # --- Pictures shared from the phone ---
 
 from share import ShareConfig, create_share_router  # noqa: E402
+from worker import URL, Worker, WorkerConfig, create_worker_router, repeat  # noqa: E402
+
+WORKER_URL = os.environ.get("HARRBOR_PHOTOS_WORKER_URL", URL)
 
 app.include_router(
     create_share_router(
         ShareConfig(
             require_auth=require_auth,
             log_event=_log_event,
-            foto_scale_url=os.environ.get("HARRBOR_FOTO_SCALE_URL", "http://foto-scale_harrbor-foto-scale-1:8765"),
+            worker_url=WORKER_URL,
         )
     )
 )
@@ -2039,19 +1562,42 @@ app.include_router(
 from photos import ImmichLibrary, PhotosConfig, create_photos_router  # noqa: E402
 
 from automation import AutomationConfig, create_automation_router  # noqa: E402
+from library_copy import IMMICH, OWN, Copy, InUse  # noqa: E402
+from own_library import OwnLibrary  # noqa: E402
 
-_pictures = ImmichLibrary(
+_photos_every = float(os.environ.get("HARRBOR_PHOTOS_AHEAD", "0"))
+_own_library = OwnLibrary(
+    folder=Path(os.environ.get("HARRBOR_PHOTOS_FOLDER", "/photos/library")),
+    data=sign_in.config.data_dir / "library",
+    timezone=os.environ.get("HARRBOR_PHOTOS_TIMEZONE", "UTC"),
+)
+_immich_library = ImmichLibrary(
     url=os.environ.get("HARRBOR_IMMICH_URL", "http://immich_migrated-immich-1:2283"),
     sign_in=immich_sign_in.own_session,
     session_file=sign_in.config.data_dir / "immich_session",
 )
+library_in_use = InUse(sign_in.config.data_dir / "library" / "in-use", {OWN: _own_library, IMMICH: _immich_library})
+library_copy = Copy(_immich_library, _own_library)
+_worker = Worker(WORKER_URL)
+
+
+def _look_after_pictures() -> None:
+    if library_in_use.name == OWN:
+        _own_library.empty_old_trash()
+    else:
+        library_copy.run()
+
+
+app.include_router(create_worker_router(WorkerConfig(
+    library=library_in_use, token_file=sign_in.config.data_dir / "worker" / "token", worker_url=WORKER_URL)))
 app.include_router(
     create_photos_router(
         PhotosConfig(
             require_auth=require_auth,
-            library=_pictures,
+            library=library_in_use,
             cache_dir=sign_in.config.data_dir / "photos",
-            ahead_every=float(os.environ.get("HARRBOR_PHOTOS_AHEAD", "0")),
+            ahead_every=_photos_every,
+            worker=_worker,
         )
     )
 )
@@ -2059,13 +1605,16 @@ app.include_router(
     create_automation_router(
         AutomationConfig(
             require_auth=require_auth,
-            library=_pictures,
+            library=library_in_use,
             file=sign_in.config.data_dir / "automation.json",
-            worker_url=os.environ.get("HARRBOR_FOTO_SCALE_URL", "http://foto-scale_harrbor-foto-scale-1:8765"),
-            every=60 if os.environ.get("HARRBOR_PHOTOS_AHEAD") else 0,
+            worker=_worker,
+            address=sign_in.config.public_url,
+            every=60 if _photos_every else 0,
         )
     )
 )
+if _photos_every:
+    repeat(_photos_every, _look_after_pictures, "photos-library")
 
 # --- What Harrbor adds to other apps ---
 

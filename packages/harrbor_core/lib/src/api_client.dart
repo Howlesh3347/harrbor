@@ -328,73 +328,6 @@ class HarrborApiClient {
     return _requestJson('GET', '/api/v1/files/quota');
   }
 
-  /// Fetches indexed photo metadata from SQLite.
-  Future<List<Map<String, dynamic>>> fetchPhotos() async {
-    final json = await _requestJson('GET', '/api/v1/photos');
-    final raw = json['photos'];
-    if (raw is List) {
-      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
-    }
-    return const [];
-  }
-
-  String photoThumbUrl(String photoId) =>
-      '${config.normalizedBaseUrl}/api/v1/photos/$photoId/thumb';
-
-  String photoFileUrl(String photoId, {bool upscaled = false}) =>
-      '${config.normalizedBaseUrl}/api/v1/photos/$photoId/file?variant=${upscaled ? 'upscaled' : 'original'}';
-
-  /// Fetches cross-platform Foto Scale queue jobs.
-  Future<List<Map<String, dynamic>>> fetchFotoJobs() async {
-    final json = await _requestJson('GET', '/api/v1/fotosuper/jobs');
-    final raw = json['jobs'];
-    if (raw is List) {
-      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
-    }
-    return const [];
-  }
-
-  Future<Map<String, dynamic>> enqueueFotoJob({
-    required String fileName,
-    required String action,
-    required String model,
-    required String scale,
-    String? dimensionsLabel,
-  }) {
-    return _requestJson(
-      'POST',
-      '/api/v1/fotosuper/jobs',
-      body: {
-        'file_name': fileName,
-        'action': action,
-        'model': model,
-        'scale': scale,
-        if (dimensionsLabel != null) 'dimensions_label': dimensionsLabel,
-      },
-    );
-  }
-
-  Future<Map<String, dynamic>> updateFotoJob(
-    String jobId, {
-    required String status,
-    double? progress,
-    String? errorMessage,
-  }) {
-    return _requestJson(
-      'PATCH',
-      '/api/v1/fotosuper/jobs/$jobId',
-      body: {
-        'status': status,
-        if (progress != null) 'progress': progress,
-        if (errorMessage != null) 'error_message': errorMessage,
-      },
-    );
-  }
-
-  Future<Map<String, dynamic>> clearCompletedFotoJobs() {
-    return _requestJson('POST', '/api/v1/fotosuper/jobs/clear-completed');
-  }
-
   // --- Password & Optional TOTP 2FA Auth ---
 
   Future<Map<String, dynamic>> fetchAuthStatus() {
@@ -605,11 +538,11 @@ class HarrborApiClient {
       _requestJson('POST', '/api/v1/files/archive/extract',
           body: {'path': path, 'destination': destination});
 
-  /// Where a picture shared from the phone can go: Foto Scale and its albums.
+  /// Where a picture shared from the phone can go: Photos and its albums.
   Future<Map<String, dynamic>> shareTargets() =>
       _requestJson('GET', '/api/v1/share');
 
-  /// Hands a picture to Foto Scale. [choice] is one of those [shareTargets]
+  /// Hands a picture to Photos. [choice] is one of those [shareTargets]
   /// names.
   /// Returns its number there, to follow it with [pictureNews].
   Future<int?> sharePicture(
@@ -640,8 +573,8 @@ class HarrborApiClient {
     }
   }
 
-  /// How pictures are getting on in Foto Scale: number to state. `finished`
-  /// means that it is in Immich, `gone` that Foto Scale knows it no more.
+  /// How pictures are getting on in Automation: number to state. `finished`
+  /// means that it is in Photos, `gone` that the server knows it no more.
   Future<Map<int, String>> pictureNews(Iterable<int> ids) async {
     final json = await _requestJson('GET', '/api/v1/news/pictures?ids=${ids.join(',')}');
     return {
@@ -650,7 +583,7 @@ class HarrborApiClient {
     };
   }
 
-  /// Foto Scale's queue for the PC with Gigapixel.
+  /// The queue for the PC with Gigapixel.
   Future<Map<String, dynamic>> upscale(
     String method,
     String path, {

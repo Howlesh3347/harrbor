@@ -41,13 +41,13 @@ void main() {
 
   testWidgets('an app can ask for the password only', (tester) async {
     await open(tester);
-    await tester.tap(inRow('foto-scale', find.text('Password and code')));
+    await tester.tap(inRow('photo-lab', find.text('Password and code')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Password only').last);
     await tester.pumpAndSettle();
-    expect(server.calls.last, 'PUT sign-in/apps/foto-scale');
+    expect(server.calls.last, 'PUT sign-in/apps/photo-lab');
     expect(server.lastBody, {'mode': 'password'});
-    expect(inRow('foto-scale', find.text('Password only')), findsOneWidget);
+    expect(inRow('photo-lab', find.text('Password only')), findsOneWidget);
     // Runtipi has nothing to choose.
     expect(inRow('runtipi', find.byIcon(Icons.lock_outline_rounded)), findsOneWidget);
     expect(inRow('runtipi', find.text('Password and code')), findsOneWidget);

@@ -1,5 +1,5 @@
 """What the phone and the PC want to know without being opened: how pictures are
-getting on in Foto Scale, and what can be updated.
+getting on in Automation, and what can be updated.
 """
 
 from __future__ import annotations
@@ -14,12 +14,14 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 RELEASES_EVERY = 900.0  # seconds; GitHub allows 60 questions an hour
 
+from worker import URL
+
 
 @dataclass(frozen=True)
 class NewsConfig:
     require_auth: Callable[..., Any]
     installed_apps: Callable[[], dict[str, Any]]
-    foto_scale_url: str = "http://foto-scale_harrbor-foto-scale-1:8765"
+    worker_url: str = URL
     releases_url: str = "https://api.github.com/repos/Howlesh3347/harrbor/releases?per_page=5"
     transport: httpx.BaseTransport | None = None
     clock: Callable[[], float] = time.monotonic
@@ -39,7 +41,7 @@ def create_news_router(config: NewsConfig) -> APIRouter:
         """The pictures asked for, and those that were finished or failed after `since`."""
         wanted = {int(i) for i in ids.split(",")[:200] if i.strip().isdigit()}
         try:
-            reply = http.get(f"{config.foto_scale_url}/api/status", params={"limit": 200})
+            reply = http.get(f"{config.worker_url}/api/status", params={"limit": 200})
             reply.raise_for_status()
             state = reply.json()
             jobs = state["jobs"]
@@ -73,7 +75,7 @@ def create_news_router(config: NewsConfig) -> APIRouter:
     @router.get("/pictures/{job}/preview")
     def preview(job: int) -> Response:
         try:
-            reply = http.get(f"{config.foto_scale_url}/api/jobs/{job}/thumb")
+            reply = http.get(f"{config.worker_url}/api/jobs/{job}/thumb")
         except httpx.HTTPError:
             raise HTTPException(status_code=503, detail="Automation is not running on your server.")
         if reply.status_code != 200:

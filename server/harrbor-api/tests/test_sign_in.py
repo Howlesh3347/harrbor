@@ -33,7 +33,7 @@ _folder = tempfile.TemporaryDirectory()
 app_module = _load_api(f"{_folder.name}/harrbor.db", _folder.name)
 
 API = "https://api.harrbor.com"
-FOTO = "https://foto-scale.harrbor.com/library?sort=new&x=1"
+OTHER = "https://wealthfolio.harrbor.com/library?sort=new&x=1"
 PASSWORD = "correct horse battery"
 SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 
@@ -47,7 +47,7 @@ def logo(colour="#FF8800", around="#FFFFFF"):
 
 
 class FakeRuntipi:
-    apps = [("foto-scale:harrbor", "Foto Scale", True), ("immich:migrated", "Immich", False), ("open:migrated", "Open", False)]
+    apps = [("wealthfolio:harrbor", "Wealthfolio", True), ("immich:migrated", "Immich", False), ("open:migrated", "Open", False)]
 
     # Runtipi adds the port it listens on behind our entrance.
     port = ":8543"
@@ -116,7 +116,7 @@ class SignInTests(unittest.TestCase):
     def code(self):
         return app_module._totp_at(SECRET, int(time.time() // 30))
 
-    def router(self, browser, address=FOTO, method="GET"):
+    def router(self, browser, address=OTHER, method="GET"):
         """What Runtipi's router asks before it opens an app."""
         url = urlsplit(address)
         return browser.get("/sign-in/check", headers={
@@ -126,7 +126,7 @@ class SignInTests(unittest.TestCase):
     def challenge(self, answer):
         return re.search(r'name="challenge" value="([^"]+)"', answer.text).group(1)
 
-    def sign_in(self, browser, to=FOTO, code=None):
+    def sign_in(self, browser, to=OTHER, code=None):
         first = browser.post("/sign-in", data={"to": to, "password": PASSWORD}, headers={"origin": API})
         if first.status_code == 303:
             return first
@@ -141,22 +141,22 @@ class SignInTests(unittest.TestCase):
     def test_visitor_signs_in_and_lands_where_they_were_going(self):
         away = self.router(self.browser)
         self.assertEqual(away.status_code, 302)
-        self.assertEqual(away.headers["location"], f"{API}/sign-in?to={quote(FOTO, safe='')}")
+        self.assertEqual(away.headers["location"], f"{API}/sign-in?to={quote(OTHER, safe='')}")
         page = self.browser.get(away.headers["location"])
-        self.assertIn("Sign in to Foto Scale", page.text)
-        self.assertIn("/sign-in/logo/foto-scale", page.text)
-        self.assertIn(sign_in_module.LOOKS["foto-scale"].page, page.text)
+        self.assertIn("Sign in to Wealthfolio", page.text)
+        self.assertIn("/sign-in/logo/wealthfolio", page.text)
+        self.assertIn(sign_in_module.LOOKS["wealthfolio"].page, page.text)
         self.assertIn("max-width:336px;text-align:center", page.text)
         done = self.sign_in(self.browser)
-        self.assertEqual((done.status_code, done.headers["location"]), (303, FOTO))
+        self.assertEqual((done.status_code, done.headers["location"]), (303, OTHER))
         cookie = done.headers["set-cookie"].lower()
         for part in ("domain=harrbor.com", "secure", "httponly", "samesite=lax"):
             self.assertIn(part, cookie)
         self.assertEqual(self.router(self.browser).status_code, 200)
-        self.assertEqual(self.browser.get(away.headers["location"]).headers["location"], FOTO)
+        self.assertEqual(self.browser.get(away.headers["location"]).headers["location"], OTHER)
 
     def test_wrong_password_and_wrong_code_open_nothing(self):
-        wrong = self.browser.post("/sign-in", data={"to": FOTO, "password": "nope"})
+        wrong = self.browser.post("/sign-in", data={"to": OTHER, "password": "nope"})
         self.assertEqual(wrong.status_code, 401)
         self.assertIn("That password is not right.", wrong.text)
         wrong = self.sign_in(self.browser, code="000000" if self.code() != "000000" else "111111")
@@ -165,30 +165,30 @@ class SignInTests(unittest.TestCase):
         self.assertEqual(self.router(self.browser).status_code, 302)
 
     def test_password_alone_is_not_enough_before_the_code(self):
-        first = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD})
+        first = self.browser.post("/sign-in", data={"to": OTHER, "password": PASSWORD})
         self.assertNotIn("set-cookie", first.headers)
         self.assertEqual(self.router(self.browser).status_code, 302)
 
     def test_challenge_cannot_be_made_up_or_used_twice(self):
-        made_up = self.browser.post("/sign-in", data={"to": FOTO, "challenge": "ch_x", "code": self.code()})
+        made_up = self.browser.post("/sign-in", data={"to": OTHER, "challenge": "ch_x", "code": self.code()})
         self.assertEqual(made_up.status_code, 401)
-        first = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD})
-        data = {"to": FOTO, "challenge": self.challenge(first), "code": self.code()}
+        first = self.browser.post("/sign-in", data={"to": OTHER, "password": PASSWORD})
+        data = {"to": OTHER, "challenge": self.challenge(first), "code": self.code()}
         self.assertEqual(self.browser.post("/sign-in", data=data).status_code, 303)
         self.assertEqual(self.new_browser().post("/sign-in", data=data).status_code, 401)
 
     def test_code_is_asked_in_six_slots(self):
-        first = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD})
+        first = self.browser.post("/sign-in", data={"to": OTHER, "password": PASSWORD})
         self.assertEqual(first.text.count("<i></i>"), 6)
         self.assertIn('autocomplete="one-time-code"', first.text)
         # Only the page's own script may run.
         nonce = re.search(r'<script nonce="([^"]+)"', first.text).group(1)
         self.assertIn(f"script-src 'nonce-{nonce}'", first.headers["content-security-policy"])
-        self.assertNotIn("<script", self.browser.get("/sign-in", params={"to": FOTO}).text)
+        self.assertNotIn("<script", self.browser.get("/sign-in", params={"to": OTHER}).text)
 
     def test_recovery_code_has_its_own_step_with_letters(self):
-        first = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD})
-        data = {"to": FOTO, "challenge": self.challenge(first), "code": ""}
+        first = self.browser.post("/sign-in", data={"to": OTHER, "password": PASSWORD})
+        data = {"to": OTHER, "challenge": self.challenge(first), "code": ""}
         step = self.browser.post("/sign-in", data={**data, "recovery": "1"})
         self.assertIn("Recovery code", step.text)
         self.assertNotIn("inputmode", step.text)
@@ -202,14 +202,14 @@ class SignInTests(unittest.TestCase):
 
     def test_repeated_wrong_passwords_are_stopped(self):
         for _ in range(10):
-            self.browser.post("/sign-in", data={"to": FOTO, "password": "nope"})
-        blocked = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD})
+            self.browser.post("/sign-in", data={"to": OTHER, "password": "nope"})
+        blocked = self.browser.post("/sign-in", data={"to": OTHER, "password": PASSWORD})
         self.assertEqual(blocked.status_code, 429)
         self.assertIn("Wait a minute", blocked.text)
 
     def test_links_never_lead_to_another_site(self):
-        for bad in ("https://evil.com/", "http://foto-scale.harrbor.com/", "https://harrbor.com.evil.com/", "https://evilharrbor.com/",
-                    "https://harrbor.com@evil.com/", "https://foto-scale.harrbor.com:8443/", "javascript:alert(1)", "//evil.com",
+        for bad in ("https://evil.com/", "http://wealthfolio.harrbor.com/", "https://harrbor.com.evil.com/", "https://evilharrbor.com/",
+                    "https://harrbor.com@evil.com/", "https://wealthfolio.harrbor.com:8443/", "javascript:alert(1)", "//evil.com",
                     "https://evil.com\\@harrbor.com/", "https://harrbor.com\n.evil.com/", "https://harrbor.com:x/", ""):
             with self.subTest(bad):
                 self.assertFalse(self.gate.allowed(bad))
@@ -217,14 +217,14 @@ class SignInTests(unittest.TestCase):
         self.assertEqual(self.browser.get("/sign-in", params={"to": "https://evil.com/"}).headers["location"], "https://harrbor.com/")
 
     def test_address_is_never_run_as_part_of_the_page(self):
-        page = self.browser.get("/sign-in", params={"to": 'https://foto-scale.harrbor.com/"><script>x</script>'})
+        page = self.browser.get("/sign-in", params={"to": 'https://wealthfolio.harrbor.com/"><script>x</script>'})
         self.assertNotIn("<script", page.text)
         self.assertIn("default-src 'none'", page.headers["content-security-policy"])
         self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
         self.assertEqual(page.headers["cache-control"], "no-store")
 
     def test_other_sites_cannot_send_the_form(self):
-        answer = self.browser.post("/sign-in", data={"to": FOTO, "password": PASSWORD}, headers={"origin": "https://evil.com"})
+        answer = self.browser.post("/sign-in", data={"to": OTHER, "password": PASSWORD}, headers={"origin": "https://evil.com"})
         self.assertEqual(answer.status_code, 403)
 
     def test_sending_data_without_a_session_is_refused_not_redirected(self):
@@ -234,10 +234,10 @@ class SignInTests(unittest.TestCase):
 
     def test_password_only_applies_at_once_and_only_to_that_app(self):
         _, auth = self.device()
-        answer = self.browser.put("/api/v1/sign-in/apps/foto-scale", json={"mode": "password"}, headers=auth)
-        self.assertEqual({a["app"]: a["mode"] for a in answer.json()["apps"]}["foto-scale"], "password")
+        answer = self.browser.put("/api/v1/sign-in/apps/wealthfolio", json={"mode": "password"}, headers=auth)
+        self.assertEqual({a["app"]: a["mode"] for a in answer.json()["apps"]}["wealthfolio"], "password")
         done = self.sign_in(self.browser)
-        self.assertEqual((done.status_code, done.headers["location"]), (303, FOTO))
+        self.assertEqual((done.status_code, done.headers["location"]), (303, OTHER))
         self.assertEqual(self.router(self.browser).status_code, 200)
         # Runtipi and anything unknown still want the code, and only the code.
         for strict in ("https://runtipi.harrbor.com/", "https://harrbor.com/", "https://unknown.harrbor.com/"):
@@ -252,12 +252,12 @@ class SignInTests(unittest.TestCase):
         # Back to both: a browser with only the password is asked again.
         other = self.new_browser()
         self.sign_in(other)
-        self.browser.put("/api/v1/sign-in/apps/foto-scale", json={"mode": "both"}, headers=auth)
+        self.browser.put("/api/v1/sign-in/apps/wealthfolio", json={"mode": "both"}, headers=auth)
         self.assertEqual(self.router(other).status_code, 302)
         self.assertEqual(self.router(self.browser).status_code, 200)
 
     def test_code_step_belongs_to_the_browser_that_asked(self):
-        self.gate.set_mode("foto-scale", "password")
+        self.gate.set_mode("wealthfolio", "password")
         self.sign_in(self.browser)
         page = self.browser.get("/sign-in", params={"to": "https://harrbor.com/"})
         stolen = self.new_browser().post("/sign-in", data={"to": "https://harrbor.com/", "challenge": self.challenge(page), "code": self.code()})
@@ -266,11 +266,11 @@ class SignInTests(unittest.TestCase):
     def test_choices(self):
         _, auth = self.device()
         apps = {a["app"]: a for a in self.browser.get("/api/v1/sign-in/apps", headers=auth).json()["apps"]}
-        self.assertEqual(apps["foto-scale"]["choices"], ["both", "password"])
+        self.assertEqual(apps["wealthfolio"]["choices"], ["both", "password"])
         self.assertEqual(apps["runtipi"]["choices"], ["both"])
         self.assertEqual(apps["open"]["choices"], ["own"])
         self.assertEqual((apps["immich"]["mode"], apps["immich"]["connected"]), ("own", False))
-        for app, mode, status in (("foto-scale", "none", 400), ("runtipi", "password", 400), ("nope", "both", 404), ("immich", "both", 409)):
+        for app, mode, status in (("wealthfolio", "none", 400), ("runtipi", "password", 400), ("nope", "both", 404), ("immich", "both", 409)):
             self.assertEqual(self.browser.put(f"/api/v1/sign-in/apps/{app}", json={"mode": mode}, headers=auth).status_code, status, app)
 
     def test_codes_off_means_password_everywhere(self):
@@ -284,13 +284,13 @@ class SignInTests(unittest.TestCase):
 
     # From the Harrbor app.
 
-    def open_from_harrbor(self, browser, auth, to=FOTO):
+    def open_from_harrbor(self, browser, auth, to=OTHER):
         return browser.get(browser.post("/api/v1/sign-in/ticket", json={"to": to}, headers=auth).json()["url"])
 
     def test_harrbor_opens_apps_without_asking(self):
         sid, auth = self.device()
-        link = self.browser.post("/api/v1/sign-in/ticket", json={"to": FOTO}, headers=auth).json()["url"]
-        self.assertEqual(self.browser.get(link).headers["location"], FOTO)
+        link = self.browser.post("/api/v1/sign-in/ticket", json={"to": OTHER}, headers=auth).json()["url"]
+        self.assertEqual(self.browser.get(link).headers["location"], OTHER)
         self.assertEqual(self.router(self.browser).status_code, 200)
         # The link worked once.
         thief = self.new_browser()
@@ -314,10 +314,10 @@ class SignInTests(unittest.TestCase):
 
     def test_tickets_need_harrbor_and_stay_on_this_server(self):
         _, auth = self.device()
-        self.assertEqual(self.browser.post("/api/v1/sign-in/ticket", json={"to": FOTO}).status_code, 401)
+        self.assertEqual(self.browser.post("/api/v1/sign-in/ticket", json={"to": OTHER}).status_code, 401)
         self.assertEqual(self.browser.post("/api/v1/sign-in/ticket", json={"to": "https://evil.com"}, headers=auth).status_code, 400)
         with mock.patch.object(sign_in_module, "TICKET_SECONDS", -1):
-            old = self.browser.post("/api/v1/sign-in/ticket", json={"to": FOTO}, headers=auth).json()["url"]
+            old = self.browser.post("/api/v1/sign-in/ticket", json={"to": OTHER}, headers=auth).json()["url"]
         self.assertEqual(self.browser.get(old).headers["location"], f"{API}/sign-in")
 
     def test_browser_session_is_no_key_to_harrbor(self):
@@ -362,7 +362,7 @@ class SignInTests(unittest.TestCase):
             self.assertEqual(img.getpixel((img.width // 2, img.height // 2))[3], 255)
         with Image.open(io.BytesIO(sign_in_module.cut_out(logo(around="#101018")))) as img:
             self.assertEqual(img.size, (192, 192))
-        self.assertEqual(self.browser.get("/sign-in/logo/foto-scale").headers["content-type"], "image/png")
+        self.assertEqual(self.browser.get("/sign-in/logo/wealthfolio").headers["content-type"], "image/png")
         self.assertEqual(self.browser.get("/sign-in/logo/harrbor").status_code, 200)
         self.assertEqual(self.browser.get("/sign-in/logo/nope").status_code, 404)
 
@@ -478,7 +478,7 @@ class SignInTests(unittest.TestCase):
 
     def test_immich_wants_the_code_too_unless_it_is_password_only(self):
         auth = self.connect_immich()
-        self.gate.set_mode("foto-scale", "password")
+        self.gate.set_mode("wealthfolio", "password")
         self.sign_in(self.browser)
         self.assertIn("/sign-in", self.browser.get("/oidc/authorize", params=self.ask()).headers["location"])
         self.browser.put("/api/v1/sign-in/apps/immich", json={"mode": "password"}, headers=auth)

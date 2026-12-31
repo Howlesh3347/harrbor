@@ -20,4 +20,3 @@ Each module is an isolated Dart/Flutter package under `packages/mod_*` implement
 - `mod_system` (protected) — Bento telemetry gauges, filterable copyable log console, backup summary, and upstream Umbrel release watcher.
 - `mod_files` (removable) — Cloud file explorer layered on `StorageProvider`, enforcing `/Personal-Harrbor` (RW) vs. `/Work-Nextcloud` (read-only).
 - `mod_photos` (removable) — Immich client UI with date-grouped timeline, variable zoom density, arrow-free swipe viewer with direct Back exit, and stacked Before/After compare slider.
-- `mod_fotosuper` (removable) — Cross-platform Foto Scale and Gigapixel queue UI (Wonder 4, 6x, WebP q90, compress-only mode, worker startup mode).

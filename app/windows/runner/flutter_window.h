@@ -51,7 +51,7 @@ class FlutterWindow : public Win32Window {
   bool ShowNotice(const std::string& title, const std::string& message);
   void RemoveNotice();
 
-  // Topaz Gigapixel, which upscales pictures for Foto Scale.
+  // Topaz Gigapixel, which upscales pictures for Automation.
   std::unique_ptr<Gigapixel> gigapixel_;
 };
 

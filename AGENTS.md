@@ -32,7 +32,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | What an app asks for when it opens | `AppSignInGroup`, `packages/harrbor_core/lib/src/app_sign_in.dart`; server: `sign_in.py` (page and check), `oidc.py` (Immich) | mode per app; the page takes the app's logo and colours (`LOOKS`) |
 | What Harrbor adds to a server app | `AppFeaturesGroup`, `app_features.dart`; server: `features.py`; the changes themselves: `server/immich`, `server/wealthfolio` | every added feature has a switch here, and says what it relies on |
 | Controls of a full-screen app | `HarrborEdgePanel` | side and height of its tab; Home, open apps, Reload, Window and nothing more |
-| What other apps share with Harrbor | `ShareApp` (started by `shareMain`, beside Harrbor), `ShareScreen`, `ShareInbox`, `ShareSheetActivity.kt`, `ShareShortcuts.kt`; pictures sent without asking: `ShareActivity.kt`, `Outbox.kt`; server: `share.py` | where it can go; the choices, and whether to ask, come from Foto Scale. `.ShareActivity` keeps its name: Android remembers its place in the share menu by it |
+| What other apps share with Harrbor | `ShareApp` (started by `shareMain`, beside Harrbor), `ShareScreen`, `ShareInbox`, `ShareSheetActivity.kt`, `ShareShortcuts.kt`; pictures sent without asking: `ShareActivity.kt`, `Outbox.kt`; server: `share.py` | where it can go; the choices, and whether to ask, come from the photos worker. `.ShareActivity` keeps its name: Android remembers its place in the share menu by it |
 | Notification on the phone | `Notifications.show` (`Notifications.kt`), filled by `NoticeJob`, `PictureNews`, `UpdateNews`; server: `notices.py`, `news.py` | its kind, picture and buttons. Tapping leads through `_openNoticeApp` |
 | Another program on the PC that Harrbor works | `Gigapixel` (`gigapixel.cpp` looks, presses and opens by name, never with the mouse) and `UpscaleWorker`; server: `upscale.py` | the program and what is pressed. Your window stays in front, and nothing is pressed while you use the program yourself |
 | App icon | `HarrborAppIcon`, logos through `HarrborLogo` | symbol, colour, logo; the rim and the highlight are always the same |
@@ -52,7 +52,7 @@ Everything on screen belongs to a category, and each category has exactly **one 
 | Search box | `HarrborSearchField` | width, hint |
 | Picture, grid of pictures | `LayeredPicture`, `PhotoGrid`, `PhotoViewer`, `CompareView` in `mod_photos`; zooming by `aves_magnifier` (from Aves, kept like the original) | `PhotoLibrary` is all the app knows of where pictures are kept, `Library` in `photos.py` the same on the server. Nothing else may name Immich |
 | Something new in Photos | a `PhotosSection` in `PhotosPanel` | icon, name, its page. Not a second app |
-| Work done by itself on pictures | `Automation`, `AutomationView` in `mod_photos`, `automation.py` on the server | the program behind it (Foto Scale) is named nowhere in the app |
+| Work done by itself on pictures | `Automation`, `AutomationView` in `mod_photos`, `automation.py` on the server | the program behind it (`harrbor-photos-worker`) is named nowhere in the app |
 | Uploads into Photos | `Uploads`, `PhotoLibrary.upload` | what to do, album; in pieces, goes on after a break |
 | Setting of Photos | `PhotosPrefs`, `PhotosSettings` | key, usual value |
 | Something done with pictures | `PhotoActions` in `mod_photos`, the same from the grid, its menu and the viewer; server: the changes in `Library` | deleting can be undone; for good only from the trash, after asking |

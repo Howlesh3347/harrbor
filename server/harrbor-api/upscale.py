@@ -1,7 +1,7 @@
-"""Foto Scale's queue for the PC that has Topaz Gigapixel.
+"""The photos worker's queue for the PC that has Topaz Gigapixel.
 
 Harrbor on that PC takes a picture, lets Gigapixel upscale it and brings the
-result back. Foto Scale itself is only reachable inside the server.
+result back. The worker itself is only reachable inside the server.
 """
 
 from __future__ import annotations
@@ -23,11 +23,13 @@ from starlette.concurrency import run_in_threadpool
 # entrance takes 100 MB at a time.
 MAX_BYTES = 2 * 1024**3
 
+from worker import URL
+
 
 @dataclass(frozen=True)
 class UpscaleConfig:
     require_auth: Callable[..., Any]
-    foto_scale_url: str = "http://foto-scale_harrbor-foto-scale-1:8765"
+    worker_url: str = URL
     transport: httpx.BaseTransport | None = None
     folder: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "harrbor-upscaled")
 
@@ -35,7 +37,7 @@ class UpscaleConfig:
 def create_upscale_router(config: UpscaleConfig) -> APIRouter:
     router = APIRouter(prefix="/api/v1/upscale", dependencies=[Depends(config.require_auth)])
     http = httpx.Client(
-        base_url=config.foto_scale_url, transport=config.transport, timeout=httpx.Timeout(600.0, connect=3.0)
+        base_url=config.worker_url, transport=config.transport, timeout=httpx.Timeout(600.0, connect=3.0)
     )
 
     def ask(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
@@ -93,7 +95,7 @@ def create_upscale_router(config: UpscaleConfig) -> APIRouter:
 
     @router.put("/{job}/result")
     async def result(job: int, request: Request, offset: int, total: int) -> dict[str, Any]:
-        """One piece of the finished picture. The last one hands it to Foto Scale."""
+        """One piece of the finished picture. The last one hands it to the worker."""
         if not 0 < total <= MAX_BYTES:
             raise HTTPException(status_code=413, detail="The picture is too large.")
         config.folder.mkdir(parents=True, exist_ok=True)

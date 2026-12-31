@@ -247,7 +247,7 @@ class PhotoActions {
       message: whole && pictures.length == 1
           ? 'If it is a stack, the version that suits is used.'
           : null,
-      content: _WorkChooser(choices: choices, albums: albums, order: order),
+      content: _WorkChooser(choices: choices, albums: albums, order: order, canDrop: true),
       actions: const [
         HarrborDialogAction(label: 'Cancel', result: false),
         HarrborDialogAction(label: 'Start', result: true, variant: HarrborButtonVariant.primary),
@@ -255,7 +255,13 @@ class PhotoActions {
     );
     if (send != true) return false;
     return _try('Not started', () async {
-      await library.sendToWork(pictures, mode: order.mode, album: order.album, whole: whole);
+      await library.sendToWork(
+        pictures,
+        mode: order.mode,
+        album: order.album,
+        whole: whole,
+        dropOriginal: order.dropOriginal,
+      );
       _say(
         'Handed to Automation',
         message: many(pictures.length),
@@ -387,6 +393,7 @@ class _Order {
 
   /// Its name, or empty.
   String album;
+  bool dropOriginal = false;
 }
 
 class _WorkChooser extends StatefulWidget {
@@ -395,12 +402,16 @@ class _WorkChooser extends StatefulWidget {
     required this.albums,
     required this.order,
     this.albumTitle = 'Album for the result',
+    this.canDrop = false,
   });
 
   final Map<String, String> choices;
   final List<Album> albums;
   final _Order order;
   final String albumTitle;
+
+  /// Whether the picture it starts with may go when the result is there.
+  final bool canDrop;
 
   @override
   State<_WorkChooser> createState() => _WorkChooserState();
@@ -437,6 +448,16 @@ class _WorkChooserState extends State<_WorkChooser> {
               onChanged: (album) => setState(() => widget.order.album = album),
             ),
           ),
+          if (widget.canDrop)
+            HarrborSettingsRow(
+              title: 'Delete the original afterwards',
+              subtitle: 'It goes to the trash when the result is there.',
+              trailing: Switch(
+                key: const ValueKey('work_drop'),
+                value: widget.order.dropOriginal,
+                onChanged: (on) => setState(() => widget.order.dropOriginal = on),
+              ),
+            ),
         ],
       );
 }

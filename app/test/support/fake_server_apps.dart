@@ -26,7 +26,7 @@ class FakeServerApps {
 
   /// The shared sign-in: what each app asks for.
   final Map<String, Map<String, Object?>> signIns = {
-    'foto-scale': {'name': 'Foto Scale', 'mode': 'both', 'choices': ['both', 'password']},
+    'photo-lab': {'name': 'Photo Lab', 'mode': 'both', 'choices': ['both', 'password']},
     'immich': {
       'name': 'Immich',
       'mode': 'own',
@@ -39,7 +39,7 @@ class FakeServerApps {
   };
   bool codes = true;
 
-  /// Foto Scale, for pictures shared from the phone.
+  /// Photos, for pictures shared from the phone.
   Map<String, dynamic> shareTargets = {
     'ready': true,
     'problem': '',

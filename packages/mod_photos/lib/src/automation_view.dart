@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:harrbor_core/harrbor_core.dart';
 import 'package:harrbor_design/harrbor_design.dart';
 import 'package:material_ui/material_ui.dart';
@@ -602,6 +603,20 @@ class _AutomationSettingsState extends State<AutomationSettings> {
     });
   }
 
+  void _copyCode() => unawaited(
+        _try(() async {
+          await Clipboard.setData(ClipboardData(text: await widget.automation.connection()));
+          if (mounted) {
+            showHarrborToast(
+              context,
+              title: 'Code copied',
+              message: 'Paste it in the options of the extension.',
+              icon: Icons.content_copy_rounded,
+            );
+          }
+        }),
+      );
+
   void _getExtension(String kind) => unawaited(
         _try(() async {
           final folder = await widget.outlet.folder();
@@ -811,6 +826,16 @@ class _AutomationSettingsState extends State<AutomationSettings> {
                     onPressed: () => _getExtension('firefox'),
                   ),
                 ],
+              ),
+            ),
+            HarrborSettingsRow(
+              title: 'Connect it',
+              subtitle: 'The code belongs to you. Paste it once in the options of the extension.',
+              trailing: HarrborButton(
+                key: const ValueKey('extension_code'),
+                label: 'Copy code',
+                compact: true,
+                onPressed: _copyCode,
               ),
             ),
           ],

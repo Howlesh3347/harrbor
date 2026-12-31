@@ -263,6 +263,7 @@ abstract class PhotoLibrary {
     required String mode,
     String album = '',
     bool whole = true,
+    bool dropOriginal = false,
   });
 }
 
@@ -533,8 +534,15 @@ class ServerPhotoLibrary implements PhotoLibrary {
     required String mode,
     String album = '',
     bool whole = true,
+    bool dropOriginal = false,
   }) =>
-      _do('work', {'pictures': pictures, 'mode': mode, 'name': album, 'whole': whole});
+      _do('work', {
+        'pictures': pictures,
+        'mode': mode,
+        'name': album,
+        'whole': whole,
+        'drop_original': dropOriginal,
+      });
 
   Future<void> _keep(File file, Uint8List bytes) async {
     try {

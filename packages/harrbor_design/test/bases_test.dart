@@ -51,7 +51,7 @@ void main() {
         Column(
           children: [
             for (final (name, choices) in [
-              ('Foto Scale', 2),
+              ('Photo Lab', 2),
               ('Immich', 3),
               ('Wealthfolio', 2),
               ('Runtipi', 1),
@@ -81,7 +81,7 @@ void main() {
         tester.getRect(find.byType(Switch)).right.round(),
       };
       expect(right, {(width - 18).round()}, reason: 'one edge at $width');
-      for (final name in ['Foto Scale', 'Immich', 'Wealthfolio', 'Runtipi']) {
+      for (final name in ['Photo Lab', 'Immich', 'Wealthfolio', 'Runtipi']) {
         final row = find.ancestor(of: find.text(name), matching: find.byType(HarrborSettingsRow));
         final value = find.descendant(of: row, matching: find.text('Password and code'));
         expect(tester.getCenter(value).dy, closeTo(tester.getCenter(find.text(name)).dy, 1),

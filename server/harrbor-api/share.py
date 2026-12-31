@@ -1,8 +1,4 @@
-"""Pictures shared from the phone, handed to Foto Scale.
-
-Foto Scale puts them in Immich, as they are or enlarged first. It has its own
-connection to Immich, so Harrbor needs none.
-"""
+"""Pictures shared from the phone, handed to the photos worker (worker.py)."""
 
 from __future__ import annotations
 
@@ -15,27 +11,24 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-# Foto Scale's own limit.
+from worker import URL
+
+# The worker's own limit.
 MAX_BYTES = 200 * 1024 * 1024
-# What Foto Scale offers by itself, before it can say so (0.3).
-BEFORE = [
-    {"id": "send", "title": "Save", "about": ""},
-    {"id": "process", "title": "Upscale", "about": "Saved in Immich when it is done"},
-]
 
 
 @dataclass(frozen=True)
 class ShareConfig:
     require_auth: Callable[..., Any]
     log_event: Callable[[str, str, str], None]
-    foto_scale_url: str = "http://foto-scale_harrbor-foto-scale-1:8765"
+    worker_url: str = URL
     transport: httpx.BaseTransport | None = None
 
 
 def create_share_router(config: ShareConfig) -> APIRouter:
     router = APIRouter(prefix="/api/v1", dependencies=[Depends(config.require_auth)])
     http = httpx.Client(
-        base_url=config.foto_scale_url, transport=config.transport, timeout=httpx.Timeout(120.0, connect=3.0)
+        base_url=config.worker_url, transport=config.transport, timeout=httpx.Timeout(120.0, connect=3.0)
     )
 
     def ask(path: str) -> dict[str, Any]:
@@ -48,25 +41,19 @@ def create_share_router(config: ShareConfig) -> APIRouter:
 
     @router.get("/share")
     def targets() -> dict[str, Any]:
-        """Whether Foto Scale can take pictures now, and Immich's albums."""
+        """Whether pictures can be taken now, what can be done with them, and the albums."""
         try:
-            if not ask("/api/status").get("immich_ready"):
-                return {"ready": False, "problem": "Photos on your server needs a key first.", "albums": []}
-            albums = ask("/api/albums")
+            albums, offered = ask("/api/albums"), ask("/api/choices")
         except HTTPException as error:
             return {"ready": False, "problem": error.detail, "albums": []}
-        direct = None
-        try:
-            offered = ask("/api/choices")
-            choices, direct = offered["share"], offered.get("direct")
-        except (HTTPException, KeyError):
-            choices = BEFORE
+        if albums.get("error"):
+            return {"ready": False, "problem": str(albums["error"]), "albums": []}
         return {
             "ready": True,
             "problem": "",
-            "choices": [{**c, **({"to": "Automation"} if c.get("to") else {})} for c in choices],
-            # What the phone does without asking, set in Foto Scale. None: it asks.
-            "direct": direct,
+            "choices": offered["share"],
+            # What the phone does without asking. None: it asks.
+            "direct": offered.get("direct"),
             "albums": [{"id": str(a["id"]), "name": str(a["name"])} for a in albums.get("albums") or []],
         }
 
@@ -102,7 +89,7 @@ def create_share_router(config: ShareConfig) -> APIRouter:
             raise HTTPException(status_code=400, detail="Automation does not know this choice.")
         if reply.status_code != 201:
             raise HTTPException(status_code=502, detail="This picture was not taken.")
-        config.log_event("share", "INFO", f"Picture sent to Foto Scale ({mode}).")
+        config.log_event("share", "INFO", f"Picture shared ({mode}).")
         return {"job": reply.json().get("job")}
 
     @router.post("/app/opening")

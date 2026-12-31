@@ -73,7 +73,6 @@ class Look:
 LOOKS = {
     "harrbor": Look(),
     "immich": Look("#0A0A0A", "#1A1A1C", "#38383C", "#E5E7EB", "#A3A3A3", "#ADCBFA", "#101828"),
-    "foto-scale": Look("#151821", "#1D202C", "#383D52", "#EEF0F7", "#A0A7BF", "#FFB155", "#241705"),
     "wealthfolio": Look("#1A1712", "#28241B", "#4A4333", "#F7EFE0", "#B8AD97", "#F2DDB4", "#2E2818"),
 }
 

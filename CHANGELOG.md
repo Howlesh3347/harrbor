@@ -3,6 +3,20 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2026-12-31
+
+### Added
+- The server has a library of its own for Photos: ordinary files on Google Drive, in a folder for each month, with albums, stacks, favourites, trash, dates and previews. It follows Immich, which stays in use until you change over.
+- Automate: delete the original afterwards.
+- One code connects the browser extension, copied from the settings of Automation.
+
+### Changed
+- The program on the server that enlarges and reduces pictures is part of Photos now, `harrbor-photos-worker`. It has no page and no name of its own, and gets pictures from Photos instead of from Immich.
+- Tags in Immich no longer start work. Use Automate in Photos, or a rule for an album.
+
+### Removed
+- The first photo and upscaling lists of the server, which nothing used any more.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

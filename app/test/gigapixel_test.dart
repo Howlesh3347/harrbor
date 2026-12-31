@@ -7,7 +7,7 @@ import 'package:harrbor_core/harrbor_core.dart';
 
 import 'support/fake_gigapixel.dart';
 
-/// Foto Scale's queue.
+/// The server's queue.
 class _Queue extends HarrborApiClient {
   _Queue() : super(config: const HarrborServerConfig(baseUrl: 'https://example.com'));
 
@@ -19,7 +19,7 @@ class _Queue extends HarrborApiClient {
   String type = 'jpg';
   bool refuses = false;
 
-  /// What Foto Scale has, but Immich does not yet.
+  /// What the server has, but Photos does not yet.
   final Set<int> onTheirWay = {};
   bool slowImmich = false;
 
@@ -275,7 +275,7 @@ void main() {
     await w.check();
     expect(gigapixel.list.single.scale.single, '4.94x');
     expect(gigapixel.sent, hasLength(1));
-    expect(queue.said.last, contains('4.94x'), reason: 'the scale is said in Foto Scale');
+    expect(queue.said.last, contains('4.94x'), reason: 'the scale is told to the server');
     queue
       ..waiting.add(3)
       ..factor = 3.62;

@@ -9,6 +9,8 @@ services:
       HARRBOR_GOTENBERG_URL: http://harrbor-gotenberg:3000
       # Seconds between looks for new pictures, to have them ready for Photos.
       HARRBOR_PHOTOS_AHEAD: "600"
+      # Local time, for the folders and dates of pictures.
+      HARRBOR_PHOTOS_TIMEZONE: Asia/Karachi
     depends_on:
       - gotenberg
     volumes:
@@ -20,6 +22,8 @@ services:
       - /opt/harrbor/harrbor-mcp/ctl:/mcp-ctl
       # The switches of what Harrbor adds to Immich.
       - /opt/harrbor/immich/web:/immich-web
+      # The pictures of Photos, in "library" (server/photos).
+      - /mnt/harrbor-photos:/photos:rw,rslave
     ports:
       - "127.0.0.1:8080:8080"
     # The second network lets Harrbor manage the server apps in Runtipi. It is
@@ -27,6 +31,20 @@ services:
     networks:
       - default
       - runtipi
+
+  # Enlarges pictures and makes them smaller, for Photos. Reached by harrbor-api
+  # only (server/photos).
+  photos-worker:
+    image: ghcr.io/howlesh3347/photos-worker:0.7.0
+    container_name: harrbor-photos-worker
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Karachi
+    volumes:
+      - ./worker:/data
+      - ./data/worker:/link:ro
+    mem_limit: 3g
+    cpus: 1.5
 
   # Converts Office documents to PDF for the Files viewer. Not exposed outside
   # the Docker network; LibreOffice starts on the first request.

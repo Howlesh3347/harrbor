@@ -1,4 +1,4 @@
-"""Pictures shared from the phone reach Foto Scale whole."""
+"""Pictures shared from the phone reach the photos worker whole."""
 
 import unittest
 from unittest import mock
@@ -16,16 +16,14 @@ class ShareTests(unittest.TestCase):
         self.direct = {"choice": "save", "album": "last"}
         self.choices = [{"id": "save", "title": "Save", "about": ""}]
 
-        def foto_scale(request):
+        def worker(request):
             if self.down:
                 raise httpx.ConnectError("no")
             path = request.url.path
-            if path == "/api/status":
-                return httpx.Response(200, json={"immich_ready": self.ready})
             if path == "/api/albums":
-                return httpx.Response(200, json={"albums": [{"id": "a1", "name": "Trips", "count": 2}], "error": None})
+                return httpx.Response(200, json={"albums": [{"id": "a1", "name": "Trips", "count": 2}], "error": None if self.ready else "Photos is not reachable"})
             if path == "/api/choices":
-                return httpx.Response(200, json={"share": self.choices, "direct": self.direct}) if self.choices else httpx.Response(404)
+                return httpx.Response(200, json={"share": self.choices, "direct": self.direct})
             self.got.append(request.read())
             if b"delete" in self.got[-1]:
                 return httpx.Response(400, json={"error": "no"})
@@ -33,16 +31,14 @@ class ShareTests(unittest.TestCase):
 
         app = FastAPI()
         app.include_router(share.create_share_router(share.ShareConfig(
-            require_auth=lambda: None, log_event=lambda *a: self.log.append(a), transport=httpx.MockTransport(foto_scale))))
+            require_auth=lambda: None, log_event=lambda *a: self.log.append(a), transport=httpx.MockTransport(worker))))
         self.api = TestClient(app)
 
     def test_says_what_can_be_chosen(self):
         self.assertEqual(self.api.get("/api/v1/share").json(), {
             "ready": True, "problem": "", "choices": self.choices, "direct": self.direct, "albums": [{"id": "a1", "name": "Trips"}]})
-        self.choices = None
-        self.assertEqual([c["id"] for c in self.api.get("/api/v1/share").json()["choices"]], ["send", "process"])
         self.ready = False
-        self.assertIn("needs a key", self.api.get("/api/v1/share").json()["problem"])
+        self.assertIn("not reachable", self.api.get("/api/v1/share").json()["problem"])
         self.down = True
         self.assertFalse(self.api.get("/api/v1/share").json()["ready"])
 

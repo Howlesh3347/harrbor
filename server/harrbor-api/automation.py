@@ -1,7 +1,6 @@
 """Automation in Harrbor's Photos: what waits, what is done, its settings, and rules.
 
-The work itself is done by Foto Scale, which runs beside Harrbor and has no
-page of its own in Harrbor any more. Nothing here shows its name.
+The work itself is done by the photos worker, see worker.py.
 """
 
 from __future__ import annotations
@@ -17,11 +16,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from photos import MODES, WORK_TAGS, Library
+from photos import MODES, Library
+from worker import Worker, repeat
 
 # What can be set in Photos. Keys and addresses are not among them.
 SETTINGS = (
@@ -35,11 +34,10 @@ class AutomationConfig:
     require_auth: Callable[..., Any]
     library: Library
     file: Path
-    worker_url: str
+    worker: Worker
     # Where the browser extension sends pictures.
-    address: str = "https://foto-scale.harrbor.com"
+    address: str = "https://api.harrbor.com"
     every: float = 0
-    transport: httpx.BaseTransport | None = None
 
 
 class Rule(BaseModel):
@@ -56,9 +54,9 @@ class Link(BaseModel):
 class Rules:
     """"Whatever is put in this album": looks for new pictures there."""
 
-    def __init__(self, file: Path, library: Library) -> None:
-        self._file, self._library, self._guard = file, library, threading.Lock()
-        # Seen once. A result that is just being saved has no tag and no stack yet,
+    def __init__(self, file: Path, library: Library, worker: Worker) -> None:
+        self._file, self._library, self._worker, self._guard = file, library, worker, threading.Lock()
+        # Seen once. A result that is just being saved is not known and has no stack yet,
         # so a picture counts as new when it is the same a look later.
         self._once: set[tuple[str, str]] = set()
 
@@ -114,10 +112,9 @@ class Rules:
                     continue
                 # A stack has its other version already, and one that has been
                 # through Automation is not sent again.
-                if not video and stack == 1 and not self._library.picture(picture)["work"]:
-                    tag = f"{WORK_TAGS}/{MODES[rule['mode']]}/{names[rule['album']].replace('/', '-').strip()}"
-                    self._library.tag([picture], tag, None)
-                    started += 1
+                if not video and stack == 1 and not self._worker.state(picture):
+                    about = {"id": picture, "name": self._library.picture(picture)["name"]}
+                    started += self._worker.order([about], rule["mode"], {"id": rule["album"], "name": names[rule["album"]]})
                 with self._guard:
                     # Noted one by one, so a restart does not begin again.
                     now = self._read()
@@ -130,22 +127,7 @@ class Rules:
 
 def create_automation_router(config: AutomationConfig) -> APIRouter:
     router = APIRouter(prefix="/api/v1/automation", dependencies=[Depends(config.require_auth)])
-    http = httpx.Client(base_url=config.worker_url, transport=config.transport, timeout=httpx.Timeout(60.0, connect=3.0))
-    rules = Rules(config.file, config.library)
-
-    def ask(method: str, path: str, **more: Any) -> httpx.Response:
-        try:
-            answer = http.request(method, path, **more)
-        except httpx.HTTPError:
-            raise HTTPException(status_code=503, detail="Automation is not running on your server.")
-        if answer.status_code >= 400:
-            try:
-                why = str(answer.json()["error"]).strip()
-            except (ValueError, KeyError, TypeError):
-                why = ""
-            why = why[:1].upper() + why[1:] + ("" if why.endswith(".") else ".") if why else "That did not work."
-            raise HTTPException(status_code=answer.status_code if answer.status_code in (400, 404) else 502, detail=why)
-        return answer
+    rules, ask = Rules(config.file, config.library, config.worker), config.worker.ask
 
     @router.get("")
     def status(view: str = "todo", page: int = 1) -> dict[str, Any]:
@@ -224,6 +206,11 @@ def create_automation_router(config: AutomationConfig) -> APIRouter:
         rules.remove(rule)
         return all_rules()
 
+    @router.get("/connection")
+    def connection() -> dict[str, str]:
+        """What the browser extension is connected with, in one piece."""
+        return {"code": f"{config.address}#{ask('GET', '/api/settings/token').json()['token']}"}
+
     @router.get("/extension/{kind}")
     def extension(kind: str) -> Response:
         if kind not in ("chrome", "firefox"):
@@ -231,15 +218,7 @@ def create_automation_router(config: AutomationConfig) -> APIRouter:
         answer = ask("GET", f"/api/extension/{kind}", params={"address": config.address})
         return Response(answer.content, media_type="application/zip", headers={"Cache-Control": "no-store"})
 
-    def watch() -> None:
-        while True:
-            time.sleep(config.every)
-            try:
-                rules.look()
-            except (HTTPException, httpx.HTTPError, OSError, KeyError):
-                pass  # restarting, or not connected
-
     if config.every:
-        threading.Thread(target=watch, name="automation-rules", daemon=True).start()
+        repeat(config.every, rules.look, "automation-rules")
 
     return router

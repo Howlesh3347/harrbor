@@ -10,12 +10,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import automation
+from worker import Worker
 
 
 class FakeLibrary:
     def __init__(self):
         self.inside = {"a1": [], "a2": []}
-        self.work, self.stacks, self.tagged = {}, {}, []
+        self.stacks = {}
 
     def albums(self):
         return [{"id": "a1", "name": "Wall/papers"}, {"id": "a2", "name": "Other"}]
@@ -24,10 +25,7 @@ class FakeLibrary:
         return [[p, 1, 0, 1 if p.startswith("video") else 0, self.stacks.get(p, 1), False, "v", 0] for p in self.inside[album]]
 
     def picture(self, picture):
-        return {"work": self.work.get(picture, "")}
-
-    def tag(self, pictures, name, largest):
-        self.tagged.append((pictures, name, largest))
+        return {"name": f"{picture}.png"}
 
 
 class AutomationTests(unittest.TestCase):
@@ -35,6 +33,7 @@ class AutomationTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.library, self.asked, self.down = FakeLibrary(), [], False
+        self.orders, self.states = [], {}
         self.settings = {"upscale_model": "Wonder 4", "paused": False, "immich_key": "•••", "immich_url": "http://x", "capture_token": "t"}
 
         def worker(request):
@@ -48,6 +47,13 @@ class AutomationTests(unittest.TestCase):
                     "counts": {"queued": 1, "waiting": 2, "upscaling": 3, "upscaled": 4, "finished": 5, "failed": 6},
                     "jobs": [{"id": 7, "state": "finished", "mode": "upscale_reduce", "filename": "a.png", "reduced_from_mb": 88.9, "reduced_mb": 3.0,
                               "final_asset": "f", "orig_asset": "o", "width": 5, "thumb": True, "capture_secret": "x"}]})
+            if path == "/api/orders":
+                self.orders.append(json.loads(request.content))
+                return httpx.Response(201, json={"taken": 1})
+            if path.startswith("/api/pictures/"):
+                return httpx.Response(200, json={"state": self.states.get(path.split("/")[-1], "")})
+            if path == "/api/settings/token":
+                return httpx.Response(200, json={"token": "hp_abc"})
             if path == "/api/settings":
                 if request.method == "PUT":
                     self.settings |= json.loads(request.content)
@@ -60,11 +66,11 @@ class AutomationTests(unittest.TestCase):
 
         self.config = automation.AutomationConfig(
             require_auth=lambda: None, library=self.library, file=Path(folder.name) / "automation.json",
-            worker_url="http://worker", transport=httpx.MockTransport(worker))
+            worker=Worker("http://worker", httpx.MockTransport(worker)))
         app = FastAPI()
         app.include_router(automation.create_automation_router(self.config))
         self.api = TestClient(app)
-        self.rules = automation.Rules(self.config.file, self.library)
+        self.rules = automation.Rules(self.config.file, self.library, self.config.worker)
 
     def test_the_queue(self):
         told = self.api.get("/api/v1/automation?view=finished&page=2").json()
@@ -80,7 +86,6 @@ class AutomationTests(unittest.TestCase):
         self.down = True
         answer = self.api.get("/api/v1/automation")
         self.assertEqual(answer.status_code, 503)
-        self.assertNotIn("Foto Scale", answer.text)
 
     def test_settings_without_keys(self):
         told = self.api.get("/api/v1/automation/settings").json()
@@ -90,6 +95,7 @@ class AutomationTests(unittest.TestCase):
             self.assertEqual(self.api.put("/api/v1/automation/settings", json={key: "x"}).status_code, 400)
 
     def test_links_and_the_extension(self):
+        self.assertEqual(self.api.get("/api/v1/automation/connection").json(), {"code": "https://api.harrbor.com#hp_abc"})
         self.assertEqual(self.api.post("/api/v1/automation/links", json={"url": "https://x.com/1"}).json(), {"job": 9})
         self.assertEqual(self.api.post("/api/v1/automation/links", json={"url": "file:///etc"}).status_code, 400)
         self.assertEqual(self.api.get("/api/v1/automation/extension/chrome").content, b"zip")
@@ -101,11 +107,12 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual((told[0]["name"], told[0]["label"]), ("Wall/papers", "Upscale and reduce size"))
         self.assertEqual(self.rules.look(), 0, "what was there stays as it is")
         self.library.inside["a1"] = ["old", "new", "video", "stack", "done"]
-        self.library.stacks["stack"], self.library.work["done"] = 2, "Finished"
+        self.library.stacks["stack"], self.states["done"] = 2, "finished"
         self.assertEqual(self.rules.look(), 0, "may be a result that is being saved")
         self.assertEqual(self.rules.look(), 1)
-        self.assertEqual(self.library.tagged, [(["new"], "Foto Scale/Upscale and reduce size/Wall-papers", None)])
-        again = automation.Rules(self.config.file, self.library)
+        self.assertEqual(self.orders, [{"pictures": [{"id": "new", "name": "new.png"}], "mode": "upscale_reduce", "drop_original": False,
+                                        "album": {"id": "a1", "name": "Wall/papers"}}])
+        again = automation.Rules(self.config.file, self.library, self.config.worker)
         self.assertEqual((again.look(), again.look()), (0, 0), "not again after a restart")
 
     def test_rules_change(self):
