@@ -347,8 +347,9 @@ class _SignInScreenState extends State<SignInScreen> {
                       ),
                     ],
                     const SizedBox(height: 22),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
                       children: [
                         if (_mode == _SignInMode.twoFactor) ...[
                           HarrborButton(
@@ -356,7 +357,6 @@ class _SignInScreenState extends State<SignInScreen> {
                             variant: HarrborButtonVariant.ghost,
                             onPressed: _busy ? null : () => _show(_SignInMode.password),
                           ),
-                          const SizedBox(width: 8),
                           HarrborButton(
                             key: const ValueKey('signin_use_recovery'),
                             label: 'Use a recovery code',
