@@ -1,0 +1,1 @@
+*/2 * * * * root /usr/local/bin/nextcloud-work-watchdog.sh

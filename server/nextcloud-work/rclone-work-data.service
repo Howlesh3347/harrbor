@@ -1,0 +1,27 @@
+[Unit]
+Description=rclone encrypted Google Drive mount for Team Nextcloud (data)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=ubuntu
+ExecStart=/opt/harrbor/bin/rclone mount gdrive-crypt:Work-Nextcloud-Data /mnt/work/data \
+  --config=/home/ubuntu/.config/rclone/rclone.conf \
+  --cache-dir=/var/cache/rclone-work/data \
+  --allow-other --uid=33 --gid=33 --umask=007 \
+  --vfs-cache-mode=full \
+  --vfs-cache-max-size=25G \
+  --vfs-cache-max-age=720h \
+  --vfs-write-back=5s \
+  --dir-cache-time=12h \
+  --poll-interval=30s \
+  --log-level=NOTICE
+ExecStop=/bin/fusermount3 -uz /mnt/work/data
+Restart=always
+RestartSec=10
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,76 @@
+# Restoring is only worth something when it works: makes a small server, backs it
+# up the real way and restores that on a new machine.
+name: Restore
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'server/restore/**'
+      - 'server/backups/**'
+      - 'server/nextcloud-work/**'
+      - 'server/runtipi/**'
+      - 'server/harrbor-api/docker-compose.yml'
+      - 'server/harrbor-api/Dockerfile'
+      - 'tests/restore/**'
+      - '.github/workflows/restore.yml'
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: restore-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04-arm  # like the live server
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo --preserve-env=GITHUB_ACTIONS bash tests/restore/make_server.sh /srv/backup
+      - if: failure()
+        run: sudo docker ps -a; for c in $(sudo docker ps -aq); do sudo docker logs --tail 30 $c; done; sudo journalctl -n 80 --no-pager
+      - run: sudo tar cf backup.tar -C /srv backup drive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-backup
+          path: backup.tar
+          retention-days: 2
+
+  restore:
+    needs: backup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {machine: ubuntu-24.04, mode: trial, number: 1}
+          - {machine: ubuntu-24.04-arm, mode: real, number: 2}
+          - {machine: ubuntu-24.04, mode: real, number: 2}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-backup
+      - run: sudo tar xf backup.tar -C /srv
+      - name: Restore as ${{ matrix.mode }}
+        run: |
+          cat > again.sh <<'RUN'
+          code=0
+          sudo env HR_MODE=${{ matrix.number }} HR_REPOSITORY=/srv/backup HR_BACKUP_PASSWORD=test-backup-password HR_SNAPSHOT=1 \
+            HR_LEAST_DISK=12 HR_TEAM_ADDRESS=http://127.0.0.1:9 HR_HARRBOR_ADDRESS=http://127.0.0.1:9 HR_BRANCH=${{ github.ref_name }} \
+            bash server/restore/restore.sh || code=$?
+          [ "$code" = "${{ matrix.mode == 'trial' && 10 || 0 }}" ]
+          RUN
+          bash again.sh
+      - name: Look for what was there
+        run: sudo bash tests/restore/check_restored.sh ${{ matrix.mode }}
+      - name: Starting it again changes nothing
+        run: bash again.sh
+      - if: failure()
+        run: sudo tail -150 /var/log/harrbor-restore.log; sudo docker ps -a; for c in $(sudo docker ps -aq); do echo "== $c"; sudo docker logs --tail 25 $c; done; sudo journalctl -p warning -n 60 --no-pager

@@ -1,8 +1,12 @@
-# Team Nextcloud (Isolated Work Stack)
+# Team Nextcloud (the work stack)
 
-Runs completely isolated from personal Harrbor data:
+A copy of what runs in `/opt/harrbor/nextcloud-work`, apart from Harrbor's data:
 
-- **No ONLYOFFICE Document Server** (teammates edit locally via ONLYOFFICE Desktop).
-- **One-way storage isolation:** Mounts only `/mnt/gdrive/Work-Nextcloud` — never `/Personal-Harrbor`.
-- Bound strictly to `127.0.0.1:8081` (expose via Cloudflare Tunnel on a work subdomain such as `work.harrbor.com`).
-- Includes `mariadb:11`, `redis:7-alpine`, and `nextcloud:30-apache` (ARM64-native).
+- Nextcloud with MariaDB and Redis, only on `127.0.0.1:8081`. The Cloudflare
+  tunnel leads to it.
+- The Word editor used inside Strata, only on `127.0.0.1:8082`.
+- Files are on Google Drive through `rclone-work-data.service`, in
+  `Work-Nextcloud-Data` only, never `Personal-Harrbor`.
+- `nextcloud-work-users-to-drive.sh` puts the files of new users there, and
+  `nextcloud-work-watchdog.sh` restarts Nextcloud when it stops answering. Both
+  go in `/usr/local/bin`, and `cron/` in `/etc/cron.d`.

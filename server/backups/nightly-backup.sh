@@ -134,6 +134,7 @@ payload = {
         "Strata uploads, templates & downloads",
         "Nextcloud database, settings & apps",
         "Harrbor API & MCP code, data & databases",
+        "Server apps made here (Wealthfolio)",
         "Drive encryption keys, service & schedule configs",
     ],
     "snapshots": trimmed,
@@ -250,14 +251,14 @@ PY
 fi
 
 # 2. Consistent MariaDB dump for Team Nextcloud
-if sudo docker ps --format '{{.Names}}' | grep -q '^harrbor-nextcloud-db$'; then
+if grep -q '^harrbor-nextcloud-db$' <<< "$(sudo docker ps --format '{{.Names}}')"; then
   sudo docker exec harrbor-nextcloud-db sh -c \
     'mariadb-dump --single-transaction --quick -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' \
     > "$STAGE_DIR/nextcloud.sql"
 fi
 
 # 2b. Consistent dump of Runtipi's database (which apps are installed, and how)
-if sudo docker ps --format '{{.Names}}' | grep -q '^runtipi-db$'; then
+if grep -q '^runtipi-db$' <<< "$(sudo docker ps --format '{{.Names}}')"; then
   sudo docker exec runtipi-db pg_dump -U tipi tipi > "$STAGE_DIR/runtipi.sql"
 fi
 
@@ -277,6 +278,13 @@ for path, name in copies.items():
     dst.close()
     src.close()
 PY
+
+# 2d. Server apps that are made on this server and can be downloaded nowhere.
+install -d "$STAGE_DIR/images"
+for image in $(sudo docker ps --format '{{.Image}}' | grep '^harrbor/' | sort -u || true); do
+  name="${image#harrbor/}"
+  sudo docker save "$image" > "$STAGE_DIR/images/${name/:/-}.tar"
+done
 
 crontab -l > "$STAGE_DIR/crontab-ubuntu.txt" 2>/dev/null || true
 
@@ -326,7 +334,7 @@ RC=0
   --exclude='/opt/harrbor/nextcloud-work/html/data/nextcloud.log*' \
   --exclude='/opt/harrbor/harrbor-mcp/.venv' \
   --exclude='/opt/harrbor/runtipi/repos' --exclude='/opt/harrbor/runtipi/logs' \
-  --exclude='/opt/harrbor/runtipi/data/postgres' \
+  --exclude='/opt/harrbor/runtipi/data/postgres' --exclude='/opt/harrbor/runtipi/backups' \
   --exclude='/opt/harrbor/harrbor-api/data/library/previews' \
   --exclude='__pycache__' --exclude='.pytest_cache' \
   "${BACKUP_PATHS[@]}" || RC=$?

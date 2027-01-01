@@ -37,5 +37,29 @@ services:
       NEXTCLOUD_TRUSTED_DOMAINS: "${NEXTCLOUD_TRUSTED_DOMAINS:-localhost 127.0.0.1 urbanscape.space}"
     volumes:
       - ./html:/var/www/html
-      # Strict one-way isolation: mount ONLY /Work-Nextcloud (NEVER /Personal-Harrbor)
-      - /mnt/gdrive/Work-Nextcloud:/var/www/work-drive:rslave
+      # PHP stability settings (kept outside the container so a rebuild can't lose them)
+      - ./zz-nc-stability.ini:/usr/local/etc/php/conf.d/zz-nc-stability.ini:ro
+      # Google Drive, work folders only (NEVER /Personal-Harrbor):
+      #   /mnt/work/data = Work-Nextcloud-Data (user files + Strata)
+      # The parent is mounted so the links come back by themselves after rclone restarts.
+      - /mnt/work:/var/www/work:rslave
+
+  # Word editor used inside Strata. Reached at office.urbanscape.space (Cloudflare tunnel -> 127.0.0.1:8082).
+  # It holds no reports: Strata keeps them. Pinned so an update can't change it by surprise.
+  onlyoffice:
+    image: onlyoffice/documentserver@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+    container_name: harrbor-onlyoffice
+    restart: unless-stopped
+    stop_grace_period: 60s
+    ports:
+      - "127.0.0.1:8082:80"
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET}
+      JWT_HEADER: AuthorizationJwt
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      PLUGINS_ENABLED: "false"
+    volumes:
+      - ./onlyoffice/strata-plugin:/var/www/onlyoffice/documentserver/sdkjs-plugins/strata:ro
+      - ./onlyoffice/fonts:/var/www/onlyoffice/Data/custom-fonts:ro
+    mem_limit: 3g

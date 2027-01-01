@@ -1,0 +1,22 @@
+[Unit]
+Description=Read-only Google Drive mount of personal Harrbor files, used only by the nightly backup
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=ubuntu
+ExecStart=/opt/harrbor/bin/rclone mount gdrive-crypt:Personal-Harrbor /mnt/backup-ro/personal \
+  --config=/home/ubuntu/.config/rclone/rclone.conf \
+  --allow-other --read-only \
+  --vfs-cache-mode=off \
+  --dir-cache-time=5m \
+  --poll-interval=30s \
+  --log-level=NOTICE
+ExecStop=/bin/fusermount3 -uz /mnt/backup-ro/personal
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -3,6 +3,12 @@
 All notable changes to Harrbor Native are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Restore everything on a new server, with Nextcloud and Strata: double-click Restore Harrbor and answer its questions. A trial makes a separate copy to look at first (`server/restore`).
+- The nightly backup holds the server apps that are made on the server.
+
 ## [0.30.0] - 2026-12-31
 
 ### Added

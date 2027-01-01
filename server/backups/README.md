@@ -13,3 +13,6 @@
 1. Copy `.env.example` to `/opt/harrbor/backups/.env`, fill in your Hetzner Storage Box SFTP URL and encryption passphrase, and lock permissions (`chmod 600 .env`).
 2. Initialize the repository once: `source .env && restic init`.
 3. Add a nightly cron entry (`0 3 * * * /opt/harrbor/backups/nightly-backup.sh >> /var/log/harrbor-backup.log 2>&1`).
+
+## 3. Restore
+`server/restore` puts everything back on a new server. `restore-backup.sh` only unpacks a backup into a folder to look at.

@@ -1,0 +1,1 @@
+*/2 * * * * root /usr/local/bin/nextcloud-work-users-to-drive.sh >> /var/log/nextcloud-users-to-drive.log 2>&1

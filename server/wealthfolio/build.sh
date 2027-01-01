@@ -3,6 +3,7 @@
 #   build.sh <version> <revision>      e.g. build.sh 3.14.1 1
 # The image stays here: it is a changed copy, so it is not published anywhere.
 # Limited to one and a half processors and 6 GB, so other services keep working.
+# HARRBOR_BUILD_CPUS gives it more, on a server that does nothing else yet.
 set -euo pipefail
 VERSION=$1 REVISION=$2 HERE=$(cd "$(dirname "$0")" && pwd)
 IMAGE="harrbor/wealthfolio:$VERSION-h$REVISION"
@@ -11,7 +12,7 @@ trap 'docker rm -f harrbor-wf-check >/dev/null 2>&1 || true; rm -rf "$WORK"' EXI
 "$HERE/prepare.sh" "$VERSION" "$WORK/source"
 
 docker buildx inspect harrbor >/dev/null 2>&1 || docker buildx create --name harrbor \
-  --driver docker-container --driver-opt memory=6g --driver-opt cpu-period=100000 --driver-opt cpu-quota=150000
+  --driver docker-container --driver-opt memory=6g --driver-opt cpu-period=100000 --driver-opt "cpu-quota=$(awk -v n="${HARRBOR_BUILD_CPUS:-1.5}" 'BEGIN {print int(n * 100000)}')"
 docker buildx build --builder harrbor --load -t "$IMAGE" "$WORK/source"
 
 # It has to start and answer before anything uses it.
