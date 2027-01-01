@@ -518,7 +518,14 @@ open_addresses() {
   cd "$HOME_DIR/cloudflared"
   docker compose up -d
   cd "$HOME_DIR/direct"
-  docker compose up -d
+  local try
+  for try in 1 2 3 4; do
+    docker compose up -d && return 0
+    echo "Try $try: this uses port 443 now:"
+    ss -ltnp 'sport = :443'
+    sleep 15
+  done
+  return 1
 }
 
 view_trial() { # lets the owner's PC reach Wealthfolio, through its own connection only
