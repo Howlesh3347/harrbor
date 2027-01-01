@@ -26,6 +26,24 @@ permissions:
   contents: read
 
 jobs:
+  starter:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/restore/starter.ps1
+        shell: pwsh
+
+  # Harrbor's own copy of Wealthfolio, made on a processor the live server does
+  # not have. Takes long, so only each month or by hand.
+  wealthfolio:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[wealthfolio]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: HARRBOR_BUILD_CPUS=4 bash server/wealthfolio/build.sh 3.14.1 2
+
   backup:
     runs-on: ubuntu-24.04-arm  # like the live server
     timeout-minutes: 60
