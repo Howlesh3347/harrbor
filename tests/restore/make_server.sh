@@ -9,12 +9,16 @@ SOURCE=$(cd "$(dirname "$0")/../.." && pwd)
 H=/opt/harrbor
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -qy restic rclone fuse3 python3-venv
+apt-get install -qy restic rclone fuse3 python3-venv unzip
 id ubuntu || useradd -m -s /bin/bash -U ubuntu
 usermod -aG docker ubuntu
 echo 'ubuntu ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/91-test
 install -d -o ubuntu -g ubuntu $H $H/bin $H/backups $H/harrbor-mcp/data $H/harrbor-mcp/ctl $H/runtipi
-install -m 755 "$(command -v rclone)" $H/bin/rclone
+# Ubuntu's own rclone cannot be read by the backup, so the newer one is used.
+case "$(uname -m)" in x86_64) kind=amd64 ;; *) kind=arm64 ;; esac
+curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-linux-$kind.zip"
+unzip -qo /tmp/rclone.zip -d /tmp
+install -m 755 /tmp/rclone-v1.76.1-linux-$kind/rclone $H/bin/rclone
 
 # "Google Drive": a folder, behind the same name.
 install -d -o ubuntu -g ubuntu /srv/drive/Personal-Harrbor/Photos/2026/12 /srv/drive/Work-Nextcloud /srv/drive/Work-Nextcloud-Data/Users
@@ -106,4 +110,6 @@ chown -R ubuntu:ubuntu $H/backups $H/bin
 printf '0 3 * * * /opt/harrbor/backups/nightly-backup.sh\n1 1 1 1 * true # strata-test\n' | crontab -u ubuntu -
 sudo -u ubuntu env RESTIC_PASSWORD=test-backup-password restic init -r "$OUT"
 sudo -u ubuntu $H/backups/nightly-backup.sh
+# Every file was read.
+python3 -c "import json; s = json.load(open('$H/harrbor-api/data/backup_status.json')); assert s['last_status'] == 'ok' and not s['last_error'], s"
 chmod -R a+rX "$OUT"

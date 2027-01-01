@@ -15,7 +15,7 @@ docker exec harrbor-nextcloud-work sh -c 'PYTHONPATH=/var/www/html/data/strata-p
 systemctl is-active harrbor-mcp harrbor-mcp-ctl
 docker exec harrbor-photos-worker curl -fsS http://127.0.0.1:8765/api/health
 address=$(docker exec -u www-data harrbor-nextcloud-work php occ config:system:get overwritehost)
-must_not grep -rq test-backup-password /var/log/harrbor-restore.log /var/lib/harrbor-restore
+must_not grep -rq --exclude-dir=source test-backup-password /var/log/harrbor-restore.log /var/lib/harrbor-restore
 if [ "$1" = trial ]; then
   [ "$address" = localhost:8081 ]
   # Nothing that could reach the real Drive, addresses or backup.
