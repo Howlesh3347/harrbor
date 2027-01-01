@@ -100,7 +100,7 @@ echo 'CLOUDFLARE_TUNNEL_TOKEN=not-a-real-one' >$H/cloudflared/.env
 
 # The real nightly backup.
 install -d -o ubuntu -g ubuntu "$OUT"
-cp "$SOURCE"/server/backups/*.sh $H/backups/
+install -m 755 "$SOURCE"/server/backups/*.sh $H/backups/
 printf 'RESTIC_REPOSITORY=%s\nRESTIC_PASSWORD=test-backup-password\n' "$OUT" >$H/backups/.env
 chown -R ubuntu:ubuntu $H/backups $H/bin
 printf '0 3 * * * /opt/harrbor/backups/nightly-backup.sh\n1 1 1 1 * true # strata-test\n' | crontab -u ubuntu -
